@@ -1169,5 +1169,95 @@ class TestShapeLens(unittest.TestCase):
         self.assertIn("or changes an exported signature", types_round)
 
 
+def frontmatter(skill: str) -> dict:
+    """The `key: value` lines of a skill's frontmatter. Every value is one plain line: a
+    continuation line, a block scalar or a quoted value fails here, so the size tests below
+    never measure a fragment of a description."""
+    text = (SHIPGATE / "skills" / skill / "SKILL.md").read_text()
+    head = text.split("---\n", 2)[1]
+    meta = {}
+    for line in head.splitlines():
+        key, sep, value = line.partition(": ")
+        if not (sep and key.replace("-", "").isalpha() and value and value[0] not in "|>\"'"):
+            raise AssertionError(f"{skill}: not a one-line plain `key: value`: {line!r}")
+        meta[key] = value
+    return meta
+
+
+SKILLS = sorted(p.parent.name for p in (SHIPGATE / "skills").glob("*/SKILL.md"))
+DESCRIPTION_MAX = 600
+LISTING_MAX = 5000
+# ADR 0039: each trigger phrase has one owner skill. The phrase stands in its owner's
+# description and in no other model-visible description.
+TRIGGER_OWNERS = {
+    "before a push or an MR/PR": "review",
+    "regression risk": "review",
+    "re-review a fix round": "review",
+    "could affect or break": "route-and-map",
+    "which files depend on": "route-and-map",
+    "where new logic belongs": "route-and-map",
+    "where a bug lives": "structured-debug",
+    "stack trace": "structured-debug",
+    "confirm the tests pass": "verify",
+    "tell me when it's done": "verify",
+    "what's next": "feature",
+    "resumes work": "feature",
+    "merged": "feature",
+    "sweep": "feature",
+    "what do we know about": "knowledge-base",
+    "triage the ledger": "knowledge-base",
+    "worker brief": "model-tiers",
+}
+# Phrases a skill gave up (ADR 0039), with the skill that held them: no description holds
+# them now. Review owns the ask in its own words, "before a push or an MR/PR" above.
+MOVED = {"before opening a PR": "route-and-map"}
+
+
+def norm(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+class TestSkillDescriptions(unittest.TestCase):
+    """ADR 0039 and ADR 0040 (FR-001 to FR-004, SC-001): the listing the model reads."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.meta = {s: frontmatter(s) for s in SKILLS}
+        cls.visible = {s: m["description"] for s, m in cls.meta.items()
+                       if m.get("disable-model-invocation") != "true"}
+
+    def test_setup_is_invoked_by_the_user_only(self):
+        self.assertEqual(self.meta["setup"].get("disable-model-invocation"), "true")
+        self.assertNotIn("setup", self.visible)
+        self.assertEqual(sorted(self.visible), sorted(s for s in SKILLS if s != "setup"))
+
+    def test_each_description_is_at_most_600_characters(self):
+        for skill, desc in self.visible.items():
+            with self.subTest(skill=skill):
+                self.assertLessEqual(len(desc), DESCRIPTION_MAX)
+
+    def test_the_listing_is_at_most_5000_characters(self):
+        self.assertLessEqual(sum(len(d) for d in self.visible.values()), LISTING_MAX)
+
+    def test_each_trigger_phrase_has_one_owner(self):
+        for phrase, owner in TRIGGER_OWNERS.items():
+            with self.subTest(phrase=phrase):
+                holders = sorted(s for s, d in self.visible.items() if norm(phrase) in norm(d))
+                self.assertEqual(holders, [owner])
+
+    def test_a_moved_phrase_left_its_old_owner(self):
+        for phrase, old_owner in MOVED.items():
+            with self.subTest(phrase=phrase):
+                self.assertIn(old_owner, self.visible)
+                holders = [s for s, d in self.visible.items() if norm(phrase) in norm(d)]
+                self.assertEqual(holders, [])
+
+    def test_the_texts_that_point_at_setup_ask_the_user_to_run_it(self):
+        feature = flat((SHIPGATE / "skills/feature/SKILL.md").read_text())
+        self.assertIn("ask the user to run `/shipgate:setup`", feature)
+        readme = flat((SHIPGATE / "README.md").read_text())
+        self.assertIn("runs only when you invoke it", readme)
+
+
 if __name__ == "__main__":
     unittest.main()

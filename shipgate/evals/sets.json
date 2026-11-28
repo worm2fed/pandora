@@ -65,7 +65,11 @@
     "50-neg-review-trivial",
     "56-neg-design-already-designed",
     "57-neg-design-adr-question",
-    "67-big-neg-one-line"
+    "67-big-neg-one-line",
+    "83-verify-tell-me-done",
+    "84-review-re-review-fix",
+    "85-kb-recall-probe",
+    "86-feature-resume"
   ],
   "parked": [
     "78-clarify-exec-fully-specified",

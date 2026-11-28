@@ -172,7 +172,7 @@ harness 2.1.332) are the cost table of
 [shipgate/evals/README.md](../../../shipgate/evals/README.md) ("Cost (measured ...)").
 In sum, 3 runs per case, from the unrounded costs: the kept set's bare arm 14.70 USD on
 Opus and 29.78 on Fable, its with arm 25.60 and 52.65, the guards' with arm 2.50 and
-5.33, all 19 probes 8.51 and 17.50. A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
+5.33, the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
 the account's 5-hour window by one percent, so a full set on both models side by side can
 fill it: count the window before you start a set.
 Set `--max-cost-usd` on every run.

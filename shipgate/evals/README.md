@@ -212,8 +212,9 @@ unrounded costs, so it can differ from the sum of the printed cells by 0.01 or 0
 | 77 | kept | 0.82 | 1.36 | 1.64 | 2.73 |
 | **sum** | | 14.70 | 28.09 | 51.73 | 67.34 |
 
-Probes, 3 runs each with `--max-turns 4`: all 19 cost 8.51 USD on Opus and 17.50 USD on
-Fable. A negative probe costs 0.35 to 0.52 USD on Opus and 0.71 to 1.19 USD on Fable;
+Probes, 3 runs each with `--max-turns 4`: the 19 probes of 2026-11-27 cost 8.51 USD on Opus
+and 17.50 USD on Fable. Since 0.39.0 the set holds 23: 83 to 86 are positive probes, like
+08 to 10. A negative probe costs 0.35 to 0.52 USD on Opus and 0.71 to 1.19 USD on Fable;
 the three probes whose skill fires (08, 09, 10) cost 0.57 to 0.83 USD on Opus and 1.18 to
 1.67 USD on Fable.
 
