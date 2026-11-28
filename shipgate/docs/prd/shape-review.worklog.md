@@ -2,7 +2,7 @@
 type: worklog
 title: "Worklog: The review raises shape findings, and astrolabe states the shape rules"
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-11-28
 tags:
   - worklog
   - shipgate
@@ -19,7 +19,7 @@ related:
 # Worklog: The review raises shape findings, and astrolabe states the shape rules
 
 > Design + build plan companion to `./shape-review.md` (#87). Three deliverables: D1
-> astrolabe 0.5.0, D2 shipgate 0.39.0, D3 the paid eval run. D1 and D2 are separate branches,
+> astrolabe 0.5.0, D2 shipgate 0.40.0, D3 the paid eval run. D1 and D2 are separate branches,
 > PRs and version bumps. D1 ships first and is usable before D2 exists.
 
 ---
@@ -76,27 +76,29 @@ three homes for the rules, and the research note compares them on measured count
 | `tests/test_signals.py`, `tests/test_workflow_scripts.py`, `tests/test_prose.py` | the tests below |
 | `evals/79-review-shape-lens/`, `evals/sets.json` | the planned eval case, in `parked` |
 | `docs/glossary.md` | "shape finding", "type surface" |
-| `CHANGELOG.md`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | 0.38.1 → 0.39.0 |
+| `CHANGELOG.md`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | 0.38.1 → 0.40.0 |
 
 ## Type surface, computed (the lead's point 1)
 
 Step 1 already runs `signals.py hotspots --diff <base> --blast --json`. That call computes the
-flag too, so the review spends no extra call. `signals.py` reads the diff once more with
-`git diff -U0` over the same range (committed and uncommitted changes) and reads each
-untracked code file in full. It skips blank lines and comment lines. A changed line is an
-added or a removed line. For each file it records the family and whether a changed line
-declares something:
+flag too, so the review spends no extra call. `signals.py` takes the changed files of the
+same range (committed and uncommitted changes) and the untracked files, and records each
+file's family. The family alone decides: no line of a file is read (the user's decision of
+2026-11-28, ADR 0037 amendment).
 
-| Family | Files | A changed line counts when it declares |
-| --- | --- | --- |
-| TypeScript and JavaScript | `.ts .tsx .mts .cts .js .jsx .mjs .cjs .vue .svelte`; a `.d.ts` file counts in full | an interface, type, enum, class or namespace; an exported function, const or let; a schema builder (`object`, `union`, `enum`, `literal`, `discriminatedUnion` on a zod, io-ts, yup, joi or typebox namespace); `defineProps` or `defineEmits` with a type |
-| Python | `.py .pyi` | a class; a public `def` (name without a leading `_`); a module-level UPPER_CASE constant; `TypeAlias`, `TypedDict`, `NamedTuple`, `Protocol`, `Literal[`, `Enum`, `@dataclass` |
-| Go | `.go` | a `type`; an exported func or method; an exported const or var |
-| Rust | `.rs` | a struct, enum, trait, type or union; a `pub` fn, const or static |
-| JVM and .NET | `.java .kt .kts .scala .cs .fs .swift` | a class, interface, enum, record, struct, object, trait or protocol; a public or protected method signature |
-| Interface definitions | `.proto .graphql .gql .thrift .avsc .avdl`, `*.schema.json`, `openapi.*`, `swagger.*` | any changed line |
-| No type surface | `.md .rst .txt .adoc`; `.json .yml .yaml .toml .ini .cfg .lock .env*`; CI paths (`.github/`, `.gitlab-ci.yml`, `.circleci/`); `.sql` and files under a `migrations` directory; `.css .scss .html`; images and fonts; `.sh .bash .zsh .ps1` | nothing |
-| Unknown | any other file | `null` |
+| Family | Files |
+| --- | --- |
+| TypeScript and JavaScript | `.ts .tsx .mts .cts .js .jsx .mjs .cjs .vue .svelte` |
+| Python | `.py .pyi` |
+| Go | `.go` |
+| Rust | `.rs` |
+| JVM and .NET | `.java .kt .kts .scala .cs .fs .swift` |
+| Interface definitions | `.proto .graphql .gql .thrift .avsc .avdl`, `*.schema.json`, `openapi.*`, `swagger.*` |
+| No type surface | `.md .rst .txt .adoc`; `.json .yml .yaml .toml .ini .cfg .lock .env*`; CI paths (`.github/`, `.gitlab-ci.yml`, `.circleci/`); `.sql` and files under a `migrations` directory; `.css .scss .html`; images and fonts; `.sh .bash .zsh .ps1` |
+| Unknown | any other file |
+
+A file of the first six rows has type surface, a file of "No type surface" has none, and an
+unknown file is `null`.
 
 The interface-definition patterns are checked before the "no type surface" row, because a
 schema file is JSON or YAML.
@@ -109,12 +111,12 @@ is unknown, `false` when every file has none. The review skill reads it:
 - `null` → name it too, and say which unknown files made it run: the review errs toward
   looking;
 - `false` → no shape finder;
-- signals unavailable → name it, and say why in one line.
+- `type_surface` null or missing → name it, and say why in one line.
 
 The rule list lives in `signals.py` only. The review skill names the key and the three values,
-not the patterns, so the two cannot drift. `test_signals.py` pins one fixture repository per
-family, an untracked file, a removed declaration, a comment-only change, a docs-only diff and
-an unknown extension. The scripts stay Python 3.9 compatible.
+not the lists, so the two cannot drift. `test_signals.py` pins one fixture repository per
+family, an untracked file, a removed file, a body-only change, a docs-only diff and an unknown
+extension. The scripts stay Python 3.9 compatible.
 
 ## Step 2: the sentences that change (the lead's point 2)
 
@@ -202,7 +204,8 @@ A review of a diff with type surface, on the workflow path:
 3. The Find phase runs every finder in parallel. The shape finder loads the style skills,
    reads the diff, the pre-existing types it touches and the type across a crossed boundary,
    and returns findings with `shape` objects and a `clean` list.
-4. Dedupe merges a shape finding and a canon finding at one line, keeping both lenses. A
+4. Dedupe never merges a shape finding with any finding, another shape finding or a canon
+   finding included: each keeps its own lens, severity, text, proof and refuter rule. A
    shape-lens finding with its proof skips the floor.
 5. The Verify phase sends the BLOCKER/HIGH candidates to refuters; a refuter of a shape-lens
    finding gets the shape refutation rule.
@@ -260,8 +263,8 @@ finding".
 - Public repository: no text of the other review, no private name, path, tracker id or person
   in any file, test, fixture or commit message. Every deliverable ends with the grep, and a
   hit is a blocker.
-- Version bumps: astrolabe 0.5.0 and shipgate 0.39.0, each with its `marketplace.json` entry
-  in the same change. shipgate's release gets the tag `shipgate--v0.39.0` once on `main`.
+- Version bumps: astrolabe 0.5.0 and shipgate 0.40.0, each with its `marketplace.json` entry
+  in the same change. shipgate's release gets the tag `shipgate--v0.40.0` once on `main`.
 - Release notes: shipgate's in `CHANGELOG.md` only; astrolabe's in its README Status section.
 - No hook changes, so the hook contract and its security review are not touched.
 - Tests: shipgate's three foreground runs; astrolabe's own discover run.
@@ -300,23 +303,23 @@ ships first and needs nothing from D2; D2 needs nothing from D1's release.
 - [x] T005 — SKILL.md: the core's shape group, the routing row, non-negotiable 1's comment sentence — file(s): `astrolabe/skills/astrolabe/SKILL.md` — done when: its T001 anchors pass and the core grows by at most 15 lines
 - [x] T006 — release: README Status 0.5.0; plugin.json and marketplace.json 0.5.0; root CLAUDE.md names `python3 -m unittest discover -s astrolabe/tests` — file(s): `astrolabe/README.md`, `astrolabe/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `CLAUDE.md` — done when: both version strings read 0.5.0
 - [x] T007 — verify D1: astrolabe's tests pass; the research note's table names a 0.5.0 rule for each of the 14 kinds (SC-006); the private-name grep over the diff is empty — file(s): `shipgate/docs/research/2026-11-27-shape-review.md` — done when: all three hold, with the commands in a verify-run
-- [ ] T008 — STOP after D1: review D1, then ask the user's commit go and publish go for its own PR; D1 is usable by workers and the canon lens as soon as it merges — file(s): none — done when: the user answered
+- [x] T008 — STOP after D1: review D1, then ask the user's commit go and publish go for its own PR; D1 is usable by workers and the canon lens as soon as it merges — file(s): none — done when: the user answered
 
 ## D2 — shipgate 0.39.0
 
-- [ ] T010 — type-surface tests first: one fixture repository per family, an untracked file, a removed declaration, a comment-only change, a docs-only diff, an unknown extension, and the three top-level values — file(s): `shipgate/tests/test_signals.py` — done when: the new cases fail on 0.38.1
-- [ ] T011 — `type_surface` in `hotspots --diff` — file(s): `shipgate/scripts/signals.py` — done when: T010 passes and the existing signals tests still pass, on Python 3.9 syntax
-- [ ] T012 — workflow contract tests first: the `shape` definition; the finder prompt carries scope, the 9 questions, format, scoring and the comment sentence, and the style-skill line only with `styleSkills`; the refuter block for a shape-lens finding; a shape finding at confidence 55 with its proof survives; `shape.proposed` unclipped; `clean` per lens; `doNotFlag` reaches the shape finder; a shape and a canon finding at one line merge; `styleSkills` with only `shape` logs no warning — file(s): `shipgate/tests/test_workflow_scripts.py` — done when: the new cases fail on 0.38.1
-- [ ] T013 — the script: the lens, the two blocks, the schema fields, the floor rule, the survivor and return fields, the warning fix — file(s): `shipgate/skills/review/references/review-workflow.js` — done when: T012 passes and the existing workflow tests still pass
-- [ ] T014 — prose pins first: the review skill's trigger and three values, the re-review rule, the `doNotFlag` step, the Step 2 added sentence and paragraph; the agent's `shape` row; design's style load; implement's own-edit sentence and types-round lens; the four identical copies of "A comment is no fix for a shape finding."; the neutral list at most 10 lines — file(s): `shipgate/tests/test_prose.py` — done when: the new pins fail on 0.38.1
-- [ ] T015 — the agent: the `shape` row, the abstraction clause moved, the shape paragraph, the description — file(s): `shipgate/agents/code-reviewer.md` — done when: its T014 pins pass
-- [ ] T016 — the review skill: Step 1 trigger and `lenses`, re-review, `doNotFlag` from earlier rounds; Step 2 sentences; Step 6 pointer — file(s): `shipgate/skills/review/SKILL.md` — done when: its T014 pins pass
-- [ ] T017 [P] — design: load the style skills before deciding a shape; a declarations task covers a changed exported signature — file(s): `shipgate/skills/design/SKILL.md` — done when: its T014 pins pass
-- [ ] T018 [P] — implement: the own-edit sentence in the style callout; the types round runs `lenses: ['shape']` — file(s): `shipgate/skills/implement/SKILL.md` — done when: its T014 pins pass
-- [ ] T019 — eval case 79, planned: a TypeScript fixture with four planted defects (type design, ownership, duplicates, placement) and one sound decoy, no style skill in the config; prompt; graders per defect, the decoy, the clean list and the verdict; a script grader that counts no Edit or Write; `parked` in sets.json — file(s): `shipgate/evals/79-review-shape-lens/`, `shipgate/evals/sets.json` — done when: `test_eval_fixtures.py` builds it and `test_eval_graders.py` passes on canned traces; nothing runs it
-- [ ] T020 [P] — glossary: "shape finding", "type surface" — file(s): `shipgate/docs/glossary.md` — done when: each term is defined once
-- [ ] T021 — release: CHANGELOG 0.39.0; plugin.json and marketplace.json 0.39.0 — file(s): `shipgate/CHANGELOG.md`, `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` — done when: both version strings read 0.39.0
-- [ ] T022 — verify D2: the three foreground test runs pass; the private-name grep over the diff is empty — file(s): none — done when: the verify-run names the three commands with exit 0
+- [x] T010 — type-surface tests first: one fixture repository per family, an untracked file, a removed declaration, a comment-only change, a docs-only diff, an unknown extension, and the three top-level values — file(s): `shipgate/tests/test_signals.py` — done when: the new cases fail on 0.38.1
+- [x] T011 — `type_surface` in `hotspots --diff` — file(s): `shipgate/scripts/signals.py` — done when: T010 passes and the existing signals tests still pass, on Python 3.9 syntax
+- [x] T012 — workflow contract tests first: the `shape` definition; the finder prompt carries scope, the 9 questions, format, scoring and the comment sentence, and the style-skill line only with `styleSkills`; the refuter block for a shape-lens finding; a shape finding at confidence 55 with its proof survives; `shape.proposed` unclipped; `clean` per lens; `doNotFlag` reaches the shape finder; a shape and a canon finding at one line stay two records (Decisions 3 and 4); `styleSkills` with only `shape` logs no warning — file(s): `shipgate/tests/test_workflow_scripts.py` — done when: the new cases fail on 0.38.1
+- [x] T013 — the script: the lens, the two blocks, the schema fields, the floor rule, the survivor and return fields, the warning fix — file(s): `shipgate/skills/review/references/review-workflow.js` — done when: T012 passes and the existing workflow tests still pass
+- [x] T014 — prose pins first: the review skill's trigger and three values, the re-review rule, the `doNotFlag` step, the Step 2 added sentence and paragraph; the agent's `shape` row; design's style load; implement's own-edit sentence and types-round lens; the four identical copies of "A comment is no fix for a shape finding."; the neutral list at most 10 lines — file(s): `shipgate/tests/test_prose.py` — done when: the new pins fail on 0.38.1
+- [x] T015 — the agent: the `shape` row, the abstraction clause moved, the shape paragraph, the description — file(s): `shipgate/agents/code-reviewer.md` — done when: its T014 pins pass
+- [x] T016 — the review skill: Step 1 trigger and `lenses`, re-review, `doNotFlag` from earlier rounds; Step 2 sentences; Step 6 pointer — file(s): `shipgate/skills/review/SKILL.md` — done when: its T014 pins pass
+- [x] T017 [P] — design: load the style skills before deciding a shape; a declarations task covers a changed exported signature — file(s): `shipgate/skills/design/SKILL.md` — done when: its T014 pins pass
+- [x] T018 [P] — implement: the own-edit sentence in the style callout; the types round runs `lenses: ['shape']` — file(s): `shipgate/skills/implement/SKILL.md` — done when: its T014 pins pass
+- [x] T019 — eval case 79, planned: a TypeScript fixture with four planted defects (type design, ownership, duplicates, placement) and one sound decoy, no style skill in the config; prompt; graders per defect, the decoy, the clean list and the verdict; a script grader that counts no Edit or Write; `parked` in sets.json — file(s): `shipgate/evals/79-review-shape-lens/`, `shipgate/evals/sets.json` — done when: `test_eval_fixtures.py` builds it and `test_eval_graders.py` passes on canned traces; nothing runs it
+- [x] T020 [P] — glossary: "shape finding", "type surface" — file(s): `shipgate/docs/glossary.md` — done when: each term is defined once
+- [x] T021 — release: CHANGELOG 0.39.0; plugin.json and marketplace.json 0.39.0 — file(s): `shipgate/CHANGELOG.md`, `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` — done when: both version strings read 0.39.0
+- [x] T022 — verify D2: the three foreground test runs pass; the private-name grep over the diff is empty — file(s): none — done when: the verify-run names the three commands with exit 0
 - [ ] T023 — STOP after D2: review D2, then ask the user's commit go and publish go; after the merge, `claude plugin tag --push` in `shipgate/` — file(s): none — done when: the user answered
 
 ## D3 — the paid eval run
@@ -404,17 +407,59 @@ ships first and needs nothing from D2; D2 needs nothing from D1's release.
   - L6: the self-check's "the named illegal state" has no antecedent inside astrolabe.
   - L7: the host-name form covers 8 top-level domains; the macOS and Linux home-path branches have no self-test case.
 
+- 2026-11-28 — D2 build: a worker (Opus) wrote T010 and T011; the orchestrator wrote the
+  script, the prose and the eval case. Test-first proof: the worker's first run of the 17
+  type-surface cases exited 1 (15 errors on the missing key, 2 failures); the workflow
+  cases failed 21 times and errored 4 times in 13 tests, and the prose pins failed 11 times
+  in 12 tests. Each count is in its task's verify-run.
+- 2026-11-28 — T011: `type_surface` reads the diff with plumbing `git diff-index -p -U0`,
+  not porcelain `git diff`, because porcelain can rewrite `.git/index` and break the
+  no-write contract. A changed line also counts when its hunk header opens a type: the
+  table alone gave `false` for a new field in an existing interface, class or struct, the
+  most common shape change. A function body edit stays no surface.
+- 2026-11-28 — T011: the worker added small rows to the table (TypeScript `export {`,
+  `export *`, `export default`; Python `IntEnum`, `StrEnum`, `Flag`; a Go `type (` block;
+  Kotlin `fun` and Scala `def` with no `private`). Open, not built: Python dunder methods
+  (`__init__`) are no surface; F# and Scala `type`, Kotlin `typealias` are not listed;
+  `Makefile`, `Dockerfile` and other files with no known family give `null`, so the lens
+  runs.
+- 2026-11-28 — T014: the cap on the 9 neutral questions is pinned twice: in the rendered
+  finder prompt (`test_workflow_scripts.py`) and in the script's list (`test_prose.py`).
+- 2026-11-28 — T018: the types round's trigger also says "or changes an exported
+  signature", and its skip line matches, so design and implement say the same.
+- 2026-11-28 — T019: case 79 runs on the agents path (no `orchestration.review` in its
+  config), as case 74 does. Its script grader counts an edit under `src/` only, because the
+  review writes its round into the worklog under `docs/`.
+
+- 2026-11-28 — Decision 1, the user's answer through the lead: `type_surface` decides by
+  file family only. The line-level net (the declaration patterns, the hunk-header rule, the
+  patch parse and the full reads of untracked files) and its tests are removed; N1, N2, N4,
+  N5, N11 and N14 of review round 6 close by this removal. ADR 0037 carries an amendment
+  dated 2026-11-28, and FR-009 and SC-003 say the family decides. The earlier T011 notes on
+  the hunk-header rule and the worker's extra patterns describe code that no longer exists.
+- 2026-11-28 — Decision 2, the lead's ruling on N3: the dedupe merges a shape-lens finding
+  only with a shape or canon finding, so a correctness finding at its line stays its own
+  record for Step 2 (FR-007).
+- 2026-11-28 — Decision 3, the lead's executive ruling on R1 of review round 7, replaces
+  Decision 2: the dedupe never merges a shape-lens finding with a finding of another lens,
+  canon included. The proof copy in `dedupe` is gone; a record keeps `shape` from `record()`.
+- 2026-11-28 — Decision 4, the lead's ruling on S1 of review round 8, completes Decision 3:
+  a shape-lens finding never merges with any finding, another shape finding included, so
+  each record's proof is its own finding's.
+- 2026-11-28 — Version: another teammate's change took shipgate 0.39.0 first, so D2 ships as
+  shipgate 0.40.0 (the lead's ruling). The plan's headings and task lines keep 0.39.0 as
+  history; the CHANGELOG heading, `plugin.json`, `marketplace.json` and the tag
+  `shipgate--v0.40.0` use 0.40.0.
+
 ## What changed
 
-- astrolabe states the shape rules for every signature and shared value: a closed set is a
-  union, one owner per value, one definition per concept, a signature that asks only for
-  what its body uses.
-- The core names these rules in non-negotiable 11. A cast may target only `unknown`, or a
-  type that a parser then narrows; untrusted input is parsed. A cast's comment never stands
-  in for fixing the type.
-- The type review checklist asks about owners, duplicates, signature width and return types,
-  and ends with a self-check for a proposed shape.
-- astrolabe has its own tests: `python3 -m unittest discover -s astrolabe/tests`.
+- The review gains a shape lens: on a diff with type surface it reports each state a type
+  allows that the domain forbids, with the current type and a proposed shape as code.
+- A shape finding survives the filter unless evidence shows the type already forbids the
+  state; "no caller builds it today" is no evidence, and a comment is no fix.
+- The review lists the declarations it checked and found sound, and a declined finding on
+  a pre-existing type is not raised again in the next round.
+- Design and the orchestrator's own code edits now load the configured style skill.
 
 ## Review round 1
 
@@ -543,3 +588,199 @@ finding.
 ### Rejected findings
 
 - `astrolabe/skills/astrolabe/references/domain-modeling.md:431` (LOW 25): "each caller proves the narrow type once" might read as re-validation; in context it is a type proof, and the next sentence names the precondition case.
+
+## Review round 5 (D2, round 1)
+
+Workflow run `wf_ebbe054b-3e6`, four lenses (correctness, conventions + design, simplicity +
+security, shape): 42 found, 42 after dedupe, 21 candidates, 2 refuters, 21 survivors, 0
+killed, 21 below the floor. A briefed security reviewer read 30 of 30 files: no BLOCKER, no
+HIGH, the confidentiality grep clean. Fixed in the working tree:
+
+- F1 HIGH `agents/code-reviewer.md:51` — the agents path gave the shape reviewer no questions; the review skill now pastes `shapeFinderBlock()` into its brief.
+- F2 MEDIUM `scripts/signals.py:1883` — `type_surface` resolved the diff base a second time; `cmd_hotspots` now passes one base to both reads.
+- F3 MEDIUM `scripts/signals.py:1789` — the type-opening pattern was spelled twice per family; `_TYPE_OPEN` holds it once.
+- F4 MEDIUM `references/review-workflow.js:42` — nothing capped a pre-existing shape finding; the script caps it at MEDIUM and logs it.
+- F5 MEDIUM `review/SKILL.md:271` — only the workflow path asked for the clean list; the shape paragraph asks on both paths.
+- F6 MEDIUM `docs/glossary.md:83` — the review-lens list lacked the shape lens.
+- F7 MEDIUM `scripts/signals.py:1874` — an unreadable untracked code file gave surface false; it gives null.
+- F8 MEDIUM `scripts/signals.py:1800` — the family set was a plain `str`; it is a `Literal` type.
+- F9 MEDIUM `scripts/signals.py:1787` — the comment said a method body edit is no surface; it now says inside a class every line counts, and a test pins it.
+- F10 MEDIUM `references/review-workflow.js:457` — a merged record could carry a shape proof under another lens's text; the proof now follows the text owner.
+- F11 MEDIUM `shipgate/README.md:211` — the README named only the canon lens; it names the shape lens and `type_surface`.
+- F12 MEDIUM `scripts/signals.py:2336` — the skill's "signals unavailable" rule clashed with a computed `type_surface`; the rule now reads a null or missing `type_surface`.
+- F13 LOW `review/SKILL.md:37` — an unwrapped long line (also design's paragraph).
+- F14 LOW `references/review-workflow.js:734` — `clean` listed every lens; it lists the lenses that returned one.
+- F15 LOW `review/SKILL.md:90` — the Step 1 heading now names the shape lens.
+- F16 LOW `agents/code-reviewer.md:110` — the report template now carries pre-existing.
+- F17 MEDIUM `scripts/signals.py:2359` — a git failure in `type_surface` failed the whole call; the flag is null instead.
+- F18 LOW `agents/code-reviewer.md:8` — the description says "when the diff has type surface".
+- F19 LOW `graders/verdict-not-ready.md:6` — case 79's regex matched "no blockers"; it no longer does.
+- F20 LOW `scripts/signals.py:1810` — the migrations check is case-blind.
+- F21 LOW `review/SKILL.md:358` — the consequence sentence is reworded so "under" attaches to "list".
+- F22 LOW `review/SKILL.md:122` — do-not-flag reads every rejected and deferred disposition, one line each in the orchestrator's words.
+- F23 LOW `shipgate/CHANGELOG.md:13` — `false` means no changed line declares anything.
+- F24 LOW `review/SKILL.md:463` — the fix-round pointer is its own paragraph.
+- F25 LOW `docs/glossary.md:103` — "canon lens finding".
+- F26 LOW `script-graders/no-src-edit.py:57` — the grader matches the fixture's code directories, not any `src` segment.
+- F27 LOW `agents/code-reviewer.md:53` — a sentence followed the research note's section 1 closely (security pass); reworded, with the CHANGELOG and glossary.
+- F28 LOW `references/review-workflow.js:247` — the consequence sentence followed section 1 closely; reworded.
+- F29 LOW `79-review-shape-lens/fixture.sh:227` — the checkout runs with no hooks path.
+- F30 LOW `prd/shape-review.worklog.md:5` — the front matter date.
+
+### Rejected findings
+
+- `references/review-workflow.js:67` (MEDIUM 70): a per-lens schema with `shape` required; the contract keeps `shape` optional, and `shapeOf` drops it from other lenses.
+- `references/review-workflow.js:478` (LOW 60): `compactShape` normalises agent output on purpose; it costs nothing.
+- `references/review-workflow.js:267` (LOW 50): the floor lift on two strings is the design; refuters and Step 2 read the type.
+- `references/review-workflow.js:482` (LOW 40): ADR 0037 keeps `proposed` whole; the skill now labels `shape` and `clean` as data.
+- `scripts/signals.py:1721` (LOW 45): `jvm` is an internal family label; a rename changes the JSON for no reader.
+- `review/SKILL.md:228` (LOW 50): the `lenses` line already adds `shape` by `type_surface`.
+- `scripts/signals.py:1891` (LOW 65): deferred: untracked files have no count cap, and `files` has no size cap (also the security pass).
+- `scripts/signals.py:1850` (LOW 50): deferred: the patch is read in full with no size cap; the fsmonitor note needs no fix (same as `diff_files`).
+- `scripts/signals.py:1756` (LOW 55): deferred: a test-only Python diff counts as surface, because each `def test_x` is public.
+
+## Review round 6 (D2, round 2)
+
+One reviewer carried all lenses over the round-5 fixes and read only files in this worktree.
+It confirmed 28 of F1 to F30. F13 is partly reopened (LOW) and F27 keeps a LOW residue. It
+raised 3 new MEDIUM findings, so the build stops here and the list goes to the lead (the
+lead's rule: a new MEDIUM or higher after fixes stops the build; a new gap in a pattern net
+goes to the lead as a removal proposal, not as the next patch).
+
+- F13 LOW `skills/design/SKILL.md:176` — reopened: one added line is still 116 characters.
+- F27 LOW `agents/code-reviewer.md:53` — residue: "carries its proof" still echoes the research note's section 1 (also the CHANGELOG and the glossary).
+- N1 MEDIUM `scripts/signals.py:1806` — a new member of a type nested in a namespace or module (a C# block namespace, a TypeScript module augmentation or namespace) gives no surface: the hunk header is the block opener.
+- N2 MEDIUM `scripts/signals.py:1772` — a new field in an existing zod or typebox schema gives no surface.
+- N3 MEDIUM `references/review-workflow.js:457` — when a correctness finding outranks a shape finding at one line, the merge drops the proposed shape, so Step 2 cannot list the consequence under it (FR-007).
+- N4 LOW `scripts/signals.py:1786` — an exported Go constant inside a `const ( … )` block gives no surface.
+- N5 LOW `scripts/signals.py:1769` — `export declare const` and `export declare function` in a `.ts` file give no surface.
+- N6 LOW `graders/verdict-not-ready.md:6` — "No must-fix findings remain. Ready." matches `must[- ]fix`.
+- N7 LOW `review/SKILL.md:124` — the do-not-flag sources and the decline step name only the Rejected findings heading, not Deferred findings.
+- N8 LOW `shipgate/README.md:211` — drops "abstractions" and the unreadable-file cause of `null`.
+- N9 LOW `review/SKILL.md:117` — the pasted `shapeFinderBlock()` asks for JSON fields, while the agent's template is markdown.
+- N10 LOW `review/SKILL.md:363` — lines over the wrap width (also `CHANGELOG.md:22`).
+- N11 LOW `scripts/signals.py:1862` — a tracked binary code file gives surface false; an untracked one gives null.
+- N12 LOW `tests/test_signals.py:1640` — some tests prove less than their names say (the schema test greps names; the git-failure test mocks the wrapper; the moved TypeScript namespace and Rust `type` patterns have no fixture).
+- N13 LOW `scripts/signals.py:1808` — `Family` is declared but no consumer takes it.
+- N14 LOW `scripts/signals.py:1768` — a plain line that starts with "module" counts as a TypeScript declaration.
+- N15 LOW `review/SKILL.md:36` — with no commit between rounds, `--diff` on the re-review covers the whole change, not the fix diff.
+
+## Review round 7 (D2, round 3)
+
+After the lead's three rulings (Deviations, 2026-11-28), one reviewer carried all lenses over
+their fix diff and read only files in this worktree. It closed N1, N2, N4, N5, N11, N13 and
+N14 by the removal, and N3, N6 to N10, N15, F13 and F27 by the fixes; N12 keeps a LOW residue
+(R7). It raised 1 new MEDIUM, so the build stops here and the list goes to the lead.
+
+- R1 MEDIUM `references/review-workflow.js:477` — when a canon finding outranks a shape finding at one line, the merge drops the shape object (the proof follows only a winning newcomer).
+- R2 LOW `shipgate/CHANGELOG.md:24` — the merge rule reads "only with a canon finding"; the code allows another shape finding too.
+- R3 LOW `references/review-workflow.js:478` — a winning shape finding with no `shape` erases an earlier shape finding's proof.
+- R4 LOW `scripts/signals.py:1715` — `_FAMILY_EXTS` is keyed by `Family`, so `none` or `unknown` could be written there.
+- R5 LOW `prd/shape-review.md:175` — SC-003 has a line over the wrap width.
+- R6 LOW `adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md:22` — the summary and the PRD's re-review assumption still say "changes a declaration".
+- R7 LOW `tests/test_signals.py:1572` — the git-failure test proves only the wrapper.
+- R8 LOW `tests/test_signals.py:1470` — `test_a_removed_declaration_counts` and some fixtures still describe the removed rule.
+- R9 LOW `scripts/signals.py:1732` — one blank line is missing before `surface_family`.
+- R10 LOW `adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md:148` — the amendment's no-surface list leaves out styles, shell scripts, images and fonts.
+- R11 LOW `agents/code-reviewer.md:122` — Verified-clean asks for 1 to 2 lines, the shape lens lists up to 10.
+- R12 LOW `references/review-workflow.js:241` — speculative: the scope sentence shares "uses or passes on" with the research note (it is FR-002's settled wording).
+
+### The lead's rulings on round 7
+
+- R1 — by removal: the dedupe never merges a shape-lens finding with a finding of any other lens, canon included. The proof-copy code and `delete hit.shape` go. Closes R1 and R3.
+- R2, R5, R6, R7, R8, R9, R10, R11 — fix.
+- R3 — closed by the R1 removal.
+- R4 — fix only if it is one line with no new type machinery; else reject with that reason.
+- R12 — rejected: FR-002's wording is settled.
+
+### Next session
+
+This session passed the 500k handoff threshold; a fresh session does the rest.
+
+1. R1 in `shipgate/skills/review/references/review-workflow.js`: make `mergeable` refuse any pair where one side is the shape lens and the other is not (canon included). Remove the proof copy and `delete hit.shape` in `dedupe`; `record()` keeps `shape` from `shapeOf`. Update the comment above `mergeable`.
+2. Tests in `shipgate/tests/test_workflow_scripts.py`: `test_a_shape_and_a_canon_finding_at_one_line_merge` becomes "a shape and a canon finding at one line stay two records" (each keeps its lens, severity, text; only the shape record has `shape` and gets the shape refuter rule). Keep `test_a_shape_and_a_correctness_finding_at_one_line_stay_two_records`.
+3. Text that says shape and canon merge: the worklog's Design, Data flow step 4; ADR 0037 (one line in the 2026-11-28 amendment, named as the lead's executive decision); ADR 0038 Consequences ("Shape findings and canon findings at one line merge in the dedupe"); `shipgate/skills/review/SKILL.md` (the workflow dedupe paragraph: "merges only with a shape or canon finding"); `shipgate/CHANGELOG.md` ("merges only with a canon finding", which is R2 too); grep the PRD and the glossary for "merge".
+4. The LOW fixes: R2 (with step 3), R5 rewrap SC-003, R6 amend the ADR 0037 summary and the PRD re-review assumption, R7 test `hotspots --diff` with a failing `ls-files` or rename the test to what it proves, R8 rename `test_a_removed_declaration_counts` to `test_a_removed_file_counts`, R9 one blank line before `surface_family`, R10 complete the amendment's no-surface list, R11 the Verified-clean line in `agents/code-reviewer.md` (the shape lens lists up to 10), R4 per the ruling.
+5. Verify: `test_workflow_scripts.py`, `test_prose.py`, `test_signals.py` alone first; then the three foreground runs (`-p 'test_[a-i]*.py'`, `'test_j*.py'`, `'test_[k-z]*.py'`) one after another with a temporary HOME and CLAUDE_CONFIG_DIR, and `python3 -m unittest discover -s astrolabe/tests`. A fresh verify-run after the last task-done.
+6. Review round 8: one reviewer, all lenses including shape, on the fix diff only (snapshot the tree with `git stash create` before the edits), its brief carrying the root CLAUDE.md "Public repo" section verbatim and "Read no file outside this worktree". A new MEDIUM or higher stops the session with the list to the lead. At a ready verdict: close every disposition, append the verdict, run the digest, send the lead the report (test counts, characters added per skill, agent and script file, the two `type_surface` samples, the digest), and stop at T023.
+
+## Review round 8 (D2, round 4)
+
+The fixes of the round-7 rulings, made in the working tree:
+
+- R1 MEDIUM `references/review-workflow.js:432` — `mergeable` lets a shape-lens finding merge only with another shape-lens finding; the proof copy and `delete hit.shape` are gone. The test is now `test_a_shape_and_a_canon_finding_at_one_line_stay_two_records`. The review skill, the CHANGELOG, ADR 0037 (the lead's executive decision, in the 2026-11-28 amendment), ADR 0038 and this worklog (Data flow step 4, T012, Decision 3) say so.
+- R2 LOW `shipgate/CHANGELOG.md:24` — closed with R1: no merge across lenses.
+- R3 LOW — closed by the R1 removal.
+- R4 LOW `scripts/signals.py:1715` — rejected: a key type without `none` and `unknown` needs a second `Literal` alias for the code families, which is new type machinery, and a plain `str` key loses the typed `_EXT_FAMILY`.
+- R5 LOW `prd/shape-review.md:175` — SC-003 rewrapped.
+- R6 LOW ADR 0037 summary and the PRD's re-review assumption — amended to "type surface", decided by the file family.
+- R7 LOW `tests/test_signals.py:1572` — the test runs `hotspots --diff` with a git whose `ls-files --others` fails, and compares the payload with a normal run.
+- R8 LOW `tests/test_signals.py:1471` — renamed to `test_a_removed_file_counts`, with a docstring.
+- R9 LOW `scripts/signals.py:1732` — two blank lines before `surface_family`.
+- R10 LOW ADR 0037 amendment — the no-surface list names style sheets and markup, shell scripts, images and fonts.
+- R11 LOW `agents/code-reviewer.md:117` — Verified-clean says the shape lens lists up to 10 sound declarations.
+- R12 LOW — rejected by the lead: FR-002's wording is settled.
+
+One reviewer carried all lenses over the fix diff (base: the snapshot taken before the edits)
+and read only files in this worktree. It closed R1 to R3 and R5 to R11, and it confirmed the
+reasons for rejecting R4 and R12. It raised 1 new MEDIUM, so the session stops here and the
+list goes to the lead (the lead's rule: no patch after a new MEDIUM).
+
+- S1 MEDIUM `references/review-workflow.js:432` — two shape-lens findings still merge (same line or same summary head). The proof copy is gone, so one record can carry finding B's severity and text with finding A's `shape`. A probe through the test harness printed `HIGH B: id is a bare string | proof.current: type Loan = { status: string; returnedAt?: Date }`. Also: a shape finding with no proof that comes first, plus one with its proof at confidence 55 at the same line, makes a record with no proof, so `hasShapeProof` is false and the record drops under the floor. This is the F10 class again. The reviewer proposes `return lens !== 'shape' && !entry.lenses.includes('shape')` (a shape finding never merges) and a test for two shape findings at one line.
+- S2 LOW `adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md:23` — the R6 amendment made the summary line 142 characters.
+- S3 LOW `tests/test_signals.py:1585` — the shim PATH adds the raw `os.environ['PATH']`, not `hermetic_env()`'s cleaned PATH, so a `codegraph` on the developer's PATH reaches the run with the broken git and not the control run.
+- S4 LOW `references/review-workflow.js:391` — the `shapeOf` comment says the text is a shape finding's, not that it belongs to the finding that owns the proof (closes with S1).
+- S5 LOW `prd/shape-review.worklog.md:312` — T012 still reads "merge" before the Decision 3 note.
+- S6 LOW `adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md:157` — "finding R1 of review round 7" is a worklog label; an ADR reader cannot follow it.
+- S7 LOW `prd/shape-review.worklog.md:704` — the R1 line cites `review-workflow.js:431`; `mergeable` starts at 432.
+
+### The lead's rulings on round 8
+
+- S1 — go: a shape-lens finding never merges with any finding, another shape finding included (Decision 4). S4 closes with it.
+- S2, S3, S5, S6, S7 — fix. R4's rejection stands.
+- Version: D2 ships as shipgate 0.40.0 (Deviations, 2026-11-28).
+
+## Review round 9 (D2, round 5)
+
+The fixes of the round-8 rulings, made in the working tree:
+
+- S1 MEDIUM `references/review-workflow.js:432` — `mergeable` returns `lens !== 'shape' && !entry.lenses.includes('shape')`. Two new tests: two shape findings at one line stay two records, each with its own text, severity and proof; a proofless shape finding first does not sink the one with its proof under the floor. The review skill, the CHANGELOG, ADR 0037, ADR 0038 and this worklog (Data flow step 4, Decision 4) say so.
+- S2 LOW ADR 0037 summary — rewrapped.
+- S3 LOW `tests/test_signals.py:1585` — the shim PATH builds on `hermetic_env()`'s PATH.
+- S4 LOW `references/review-workflow.js:391` — the comment says each record's proof is its own finding's.
+- S5 LOW worklog T012 — reads "stay two records (Decisions 3 and 4)".
+- S6 LOW ADR 0037 amendment — names the decision by its date and its reason, not by a worklog label.
+- S7 LOW worklog round 8 — R1 cites line 432.
+- Version: `plugin.json`, `marketplace.json` and the CHANGELOG heading read 0.40.0.
+
+One reviewer carried all lenses over the fix diff (base: the snapshot taken before the edits)
+and read only files in this worktree. It closed S1 to S7 and traced both new tests against
+the old rule (both fail there). The version change is partly closed. It raised 1 new MEDIUM,
+so the session stops here and the list goes to the lead (the last round by the teammate).
+
+- T1 MEDIUM `adr/0038-the-shape-rules-stay-in-astrolabe-and-shipgate-owns-the-review-contract.md:86` — the Consequences still say the shape lens ships in "shipgate 0.39.0"; the Deviations line keeps 0.39.0 only for the worklog's plan headings and task lines.
+- T2 LOW `prd/shape-review.worklog.md:267` — the compliance section still names the tag `shipgate--v0.39.0` (also the summary at line 22); neither is a heading or a task line, and line 452 names `shipgate--v0.40.0`.
+- T3 LOW `shipgate/CHANGELOG.md:24` — "each finding at its line stays its own record with its own proof" overstates: two correctness findings at that line still merge, and only shape findings carry a proof. Proposed: "so each shape finding stays its own record with its own proof".
+- T4 LOW `references/review-workflow.js:432` — simpler: `dedupe` pushes a shape finding as its own record and skips the maps, so `mergeable`, `firstMergeable` and the `lens` parameter go. No bug.
+- T5 LOW `tests/test_workflow_scripts.py:745` — the test reads survivors through a dict keyed by summary, so a duplicate record would pass; add `len(survivors) == 2`.
+- T6 LOW `adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md:158` — "the lead's executive decision" covers Decision 3 (executive) and Decision 4 (a ruling).
+- T7 LOW `skills/review/SKILL.md:334` — speculative, text older than this diff: the agents path's Step 2 does not say a shape finding is never merged by hand.
+
+### The lead's rulings on round 9
+
+- T1, T2 — fix: outside the worklog's plan headings and task lines, every 0.39.0 and `shipgate--v0.39.0` reads 0.40.0.
+- T3, T5, T6 — fix.
+- T7 — rejected: speculative, and the text is older than this diff.
+- No further reviewer round by a subagent: the orchestrator checks the fix diff line by line (text and one assert only).
+
+### Fixed in the working tree
+
+- T1 `adr/0038-the-shape-rules-stay-in-astrolabe-and-shipgate-owns-the-review-contract.md:86` — "shipgate 0.40.0".
+- T2 `prd/shape-review.worklog.md` — the summary, the D2 version row and the compliance section (with the tag) read 0.40.0; the D2 headings, T021 and the Deviations entry keep 0.39.0 as history.
+- T3 `shipgate/CHANGELOG.md:25` — "so each shape finding stays its own record with its own proof".
+- T5 `tests/test_workflow_scripts.py:745` — asserts two survivors.
+- T6 `adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md:158` — "The lead's decisions of 2026-11-28".
+
+### Deferred findings
+
+- T4 `references/review-workflow.js:432` (LOW 60): deferred, no bug: a shape finding can skip the merge maps; `mergeable` and `firstMergeable` then go.

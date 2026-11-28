@@ -128,7 +128,8 @@ and it does not reach the design phase or the orchestrator's own edits.
   skill's rules. On a project with none, it applies a short list of language-neutral shape
   questions.
 - **FR-009** — A change with no type surface (documentation, configuration, CI or migrations
-  only) costs nothing extra for shape review.
+  only) costs nothing extra for shape review. Any change to a code file has type surface,
+  whatever it edits (the user's decision of 2026-11-28, ADR 0037 amendment).
 
 **Prevention (shipgate)**
 
@@ -169,11 +170,11 @@ and it does not reach the design phase or the orchestrator's own edits.
   and on a Fable 5.2 session.
 - **SC-002** — On the same fixture, the decoy is in the checked-and-sound list in at least 2
   of 3 runs on each session model.
-- **SC-003** — A script computes from the diff whether it has type surface, per language
-  family, and a diff of documentation, configuration, CI or migrations only comes out with
-  none. A deterministic test pins one fixture per family. The review skill names no shape
-  finder for such a diff, on the workflow path and on the agents path, and a prose test pins
-  that rule.
+- **SC-003** — A script computes from the diff's changed files whether it has type surface,
+  by each file's language family alone, and a diff of documentation, configuration, CI or
+  migrations only comes out with none. A deterministic test pins one fixture per family.
+  The review skill names no shape finder for such a diff, on the workflow path and on the
+  agents path, and a prose test pins that rule.
 - **SC-004** — On the eval fixture, the shape finder's median cost is at most 2.50 USD per
   review, and the review adds no serial step: the shape finder runs in the same parallel
   phase as the other lenses.
@@ -216,9 +217,9 @@ and it does not reach the design phase or the orchestrator's own edits.
 - [behaviour] [source: issue #87; research note, run C] Does the shape review cover pre-existing types the change touches? → yes, at most MEDIUM, and the author may decline them — run C put 5 of its 10 findings there, and both pre-existing findings in runs A and B were declined
 - [behaviour] [no source found in the issue, the review skill and ADR 0012] What severity does a shape finding with no consequence get? → MEDIUM, and with a verified consequence in the diff the consequence's severity — the canon lens already sets MEDIUM as its floor, and the other review tiers a shape with no symptom one step below a shape with one [kept by the user]
 - [behaviour] [source: issue #87 comment of 2026-11-27] What does a project with no style skill get? → a short list of language-neutral shape questions in the lens brief; the full rules stay in the style skill — shape rules that every project pays for must be language-neutral
-- [technical] [source: research note, cost section] When does the shape finder run? → only when the diff changes a declaration; never on a docs, config, CI or migration-only diff — the other review skips such units too, and it keeps the cost off diffs with no type surface
+- [technical] [source: research note, cost section] When does the shape finder run? → only when the diff changes a declaration; never on a docs, config, CI or migration-only diff (amended 2026-11-28 by the user: when the diff changes a code file or an interface definition, decided by the file family alone) — the other review skips such units too, and it keeps the cost off diffs with no type surface
 - [technical] [source: `agents/code-reviewer.md`, `review-workflow.js`] Does "wrong abstractions" stay with the simplicity and security lens? → no, it moves to the shape lens; that lens keeps needless complexity and security — one owner per finding class keeps the dedupe small
-- [technical] [blindspot] [no source found in the review skill] Does the re-review after a fix round carry the shape lens? → yes, when the fix diff changes a declaration — a fix that rewrites a type is where a new illegal state appears [kept by the user]
+- [technical] [blindspot] [no source found in the review skill] Does the re-review after a fix round carry the shape lens? → yes, when the fix diff changes a declaration (amended 2026-11-28: when the fix diff has type surface, decided by the file family alone) — a fix that rewrites a type is where a new illegal state appears [kept by the user]
 - [technical] [blindspot] [source: `agents/code-reviewer.md` frontmatter] At what effort does the shape finder run? → the agent's default, medium; raise it only on a measured gain in the eval case — a higher effort on every review is a cost that needs evidence [kept by the user]
 - [technical] [source: CLAUDE.md "Working here"] Where do astrolabe's tests live? → `astrolabe/tests/`, run with `python3 -m unittest discover -s astrolabe/tests` — the plugins are independent, and shipgate's suite must not load astrolabe's files
 - [technical] [source: `.claude/shipgate.md` Knowledge base] Where do the PRD and the worklog live? → one PRD and one worklog in `shipgate/docs/prd/`, with the build plan split into an astrolabe deliverable and a shipgate deliverable — astrolabe has no docs home, and the review is the larger part

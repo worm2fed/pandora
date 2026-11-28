@@ -12,9 +12,41 @@ const LENS_DEFINITIONS = {
   'conventions+design':
     'conventions + design-alignment — matches repo patterns and the agreed design/worklog; flags drift from the chosen approach.',
   'simplicity+security':
-    'simplicity + security — needless complexity / wrong abstractions, plus OWASP-class weaknesses and (if relevant) prompt injection.',
+    'simplicity + security — needless complexity, plus OWASP-class weaknesses and (if relevant) prompt injection.',
   canon:
     'canon — the style canon the config names: every place the change breaks a rule the loaded style skill(s) state, scored as a convention violation, never as taste.',
+  shape:
+    'shape — type design, ownership, placement, duplicates and abstractions: each state a declaration in scope allows that the domain forbids, with the proposed shape as code.',
+}
+
+// The shape lens (#87, ADR 0037): language-neutral questions, the floor under any style skill.
+const SHAPE_QUESTIONS = [
+  'Closed sets: is each finite set of values a closed type (a union, an enum, a literal), not a string or a number?',
+  'States: can the type hold a field combination the domain forbids (all fields optional, a flag with one-branch fields, two ways to say "none")?',
+  'Meaning: does each type and each field carry one meaning for every reader?',
+  'Signatures: does each function take the narrowest input its body needs, and does its return type match every branch?',
+  'Owner: does each value, constant and derived value have one owner that the others read instead of recompute?',
+  'One definition: is each concept (a type, a predicate, a constant, a derived value) defined once?',
+  'Place: does each declaration sit in the layer and module that own it?',
+  'Boundary: is outside input parsed into a type where it enters, not cast or annotated?',
+  'Purpose: does each new abstraction\'s name say what it does, and does it remove more than it adds?',
+]
+const NO_COMMENT_FIX = 'A comment is no fix for a shape finding.'
+const SHAPE_FIELD_MAX = 600
+const CLEAN_MAX = 10
+const CLEAN_ENTRY_MAX = 200
+
+const SHAPE = {
+  type: 'object',
+  properties: {
+    current: { type: 'string' },
+    illegal_state: { type: 'string' },
+    proposed: { type: 'string' },
+    self_check: { type: 'string' },
+    pre_existing: { type: 'boolean' },
+  },
+  required: ['current', 'illegal_state', 'proposed', 'self_check', 'pre_existing'],
+  additionalProperties: false,
 }
 
 const FINDINGS = {
@@ -32,11 +64,13 @@ const FINDINGS = {
           summary: { type: 'string' },
           why: { type: 'string' },
           fix: { type: 'string' },
+          shape: SHAPE,
         },
         required: ['severity', 'confidence', 'file', 'summary', 'why', 'fix'],
         additionalProperties: false,
       },
     },
+    clean: { type: 'array', items: { type: 'string' }, maxItems: CLEAN_MAX },
   },
   required: ['findings'],
   additionalProperties: false,
@@ -195,12 +229,54 @@ function canonRefuterBlock() {
   ].join('\n')
 }
 
+function shapeFinderBlock() {
+  return [
+    ...(styleSkills.length
+      ? [
+          `Before you read the diff, load each style skill with the Skill tool: ${skillList()}.`,
+          'Apply the shape rules those skills state; the questions below are the floor under them.',
+        ]
+      : []),
+    'A declaration is a type, an interface, a schema, an exported signature, or a constant that more than one module reads.',
+    'Scope, three sets: the declarations the change adds or edits, at full severity; the pre-existing declarations the change only uses or passes on, at most MEDIUM and with `pre_existing` true, because the author may decline them; the type on the other side of a module or service boundary the change crosses, when that type is in this repository.',
+    'Read each declaration in scope in full, not only the diff lines.',
+    'Ask of each declaration in scope; a no is a finding:',
+    ...SHAPE_QUESTIONS.map((question, index) => `${index + 1}. ${question}`),
+    'Every finding fills `shape`: `current` quotes the declaration as it is now; `illegal_state` names one concrete state it allows that the domain forbids (or the second definition, the wrong owner, the wrong place); `proposed` is the new shape as code; `self_check` says in one sentence that the named state cannot be built in `proposed`, that `proposed` admits no new illegal state, and whether you type-checked it; `pre_existing` is true for a declaration the change only uses or passes on.',
+    'Score confidence on whether the current type admits the named state, which reading the type settles, never on whether a caller builds that state today.',
+    'A shape finding with no consequence is MEDIUM. If a line of this diff is already wrong because of the type, cite that line in `why` and take its severity.',
+    NO_COMMENT_FIX,
+    `List in \`clean\` (at most ${CLEAN_MAX}) the declarations you checked and found sound, one line each.`,
+  ].join('\n')
+}
+
+function shapeRefuterBlock() {
+  return [
+    'This finding names a state that a type allows; its `shape` quotes the type and proposes a new one.',
+    'Refute it only by citing the type or constructor that already forbids that state, or by showing that the proposed shape still admits it.',
+    '"No caller builds it today" and "the two values cannot differ" are no evidence.',
+    NO_COMMENT_FIX,
+  ].join('\n')
+}
+
+// Reading the type checks a shape-lens finding that quotes it and names the state, so the
+// confidence floor must not hide one (#87: one such finding was lost at 55).
+function hasShapeProof(finding) {
+  const proof = finding.shape
+  return Boolean(
+    proof &&
+      String(proof.current || '').trim() &&
+      String(proof.illegal_state || '').trim(),
+  )
+}
+
 function finderPrompt(lens) {
   const definition = LENS_DEFINITIONS[lens]
   return [
     `Review this change through ONE lens and nothing else: ${definition || lens}`,
     '',
     ...(lens === 'canon' ? [canonFinderBlock(), ''] : []),
+    ...(lens === 'shape' ? [shapeFinderBlock(), ''] : []),
     finderBrief,
     '',
     block('Do not flag (already logged and authorized)', doNotFlag),
@@ -227,10 +303,12 @@ function refuterPrompt(finding) {
       summary: finding.summary,
       why: finding.why,
       fix: finding.fix,
+      ...(finding.shape ? { shape: finding.shape } : {}),
     }),
     '```',
     '',
     ...((finding.lenses || []).includes('canon') ? [canonRefuterBlock(), ''] : []),
+    ...(finding.shape ? [shapeRefuterBlock(), ''] : []),
     'The finder was working from this brief:',
     finderBrief,
     '',
@@ -310,8 +388,14 @@ function isHigh(finding) {
   return finding.severity === 'BLOCKER' || finding.severity === 'HIGH'
 }
 
+// Only the shape lens's `shape` counts: it is what lifts a finding over the floor. A shape
+// finding never merges, so each record's proof is its own finding's.
+function shapeOf(finding) {
+  return finding.lens === 'shape' && finding.shape && typeof finding.shape === 'object' ? finding.shape : null
+}
+
 function record(finding) {
-  return {
+  const entry = {
     severity: finding.severity,
     confidence: finding.confidence,
     file: finding.file,
@@ -323,6 +407,9 @@ function record(finding) {
     alsoReported: [],
     textLens: finding.lens,
   }
+  const proof = shapeOf(finding)
+  if (proof) entry.shape = proof
+  return entry
 }
 
 function alsoReport(target, lens, summary) {
@@ -338,6 +425,23 @@ function alsoReport(target, lens, summary) {
 // line-less finding can only ever merge by summary. A newcomer's own keys are never registered
 // after a merge, which is what stops one merge from chaining unrelated findings together
 // through the other key. A merge never rewrites `file`: the first finder's spelling stays.
+// A shape-lens finding never merges with any finding, another shape finding included (#87):
+// each record keeps its own lens, severity, text, proof and refuter rule, and a correctness
+// bug that the proposed shape would rule out stays its own record, so Step 2 can list it
+// under the shape finding with both claims intact (FR-007).
+function mergeable(entry, lens) {
+  return lens !== 'shape' && !entry.lenses.includes('shape')
+}
+
+function firstMergeable(map, key, lens) {
+  return (map.get(key) || []).find((entry) => mergeable(entry, lens)) || null
+}
+
+function remember(map, key, entry) {
+  if (!map.has(key)) map.set(key, [])
+  map.get(key).push(entry)
+}
+
 function dedupe(findings) {
   const merged = []
   const byLocation = new Map()
@@ -347,7 +451,9 @@ function dedupe(findings) {
     const line = concreteLine(finding)
     const locationKey = line === null ? null : `${path}:${line}`
     const summaryKey = `${path}::${normalize(finding.summary)}`
-    const hit = (locationKey !== null && byLocation.get(locationKey)) || bySummary.get(summaryKey) || null
+    const hit =
+      (locationKey !== null && firstMergeable(byLocation, locationKey, finding.lens)) ||
+      firstMergeable(bySummary, summaryKey, finding.lens)
     if (hit) {
       if (!hit.lenses.includes(finding.lens)) hit.lenses.push(finding.lens)
       const strongest = Math.max(hit.confidence, finding.confidence)
@@ -371,8 +477,8 @@ function dedupe(findings) {
     }
     const entry = record(finding)
     merged.push(entry)
-    if (locationKey !== null) byLocation.set(locationKey, entry)
-    bySummary.set(summaryKey, entry)
+    if (locationKey !== null) remember(byLocation, locationKey, entry)
+    remember(bySummary, summaryKey, entry)
   }
   return merged
 }
@@ -385,8 +491,19 @@ function compactVote(vote) {
   return { reason: clip(vote.reason, 200), evidence: clip(vote.evidence, EVIDENCE_MAX) }
 }
 
+// The proposal stays whole: it is code the orchestrator reads and the author applies.
+function compactShape(proof) {
+  return {
+    current: clip(proof.current, SHAPE_FIELD_MAX),
+    illegal_state: clip(proof.illegal_state, SHAPE_FIELD_MAX),
+    proposed: proof.proposed === null || proof.proposed === undefined ? '' : String(proof.proposed),
+    self_check: clip(proof.self_check, SHAPE_FIELD_MAX),
+    pre_existing: Boolean(proof.pre_existing),
+  }
+}
+
 function compact(finding) {
-  return withRisk({
+  const entry = withRisk({
     severity: finding.severity,
     confidence: finding.confidence,
     file: finding.file,
@@ -397,6 +514,8 @@ function compact(finding) {
     lenses: finding.lenses.slice(),
     alsoReported: finding.alsoReported.slice(),
   }, finding)
+  if (finding.shape) entry.shape = compactShape(finding.shape)
+  return entry
 }
 
 // Killed findings carry their refuter votes once, under killed[].reasons — only a survivor
@@ -427,13 +546,21 @@ function belowFloorEntry(finding) {
   return Object.assign(entry, { why: clip(finding.why, 200), fix: clip(finding.fix, 200) })
 }
 
+function cleanList(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((entry) => typeof entry === 'string' && entry.trim() !== '')
+    .slice(0, CLEAN_MAX)
+    .map((entry) => clip(entry, CLEAN_ENTRY_MAX))
+}
+
 phase('Find')
 log(`finding through ${lenses.length} lens(es): ${lenses.join(', ')}`)
 for (const lens of lenses) {
   if (!LENS_DEFINITIONS[lens]) log(`unknown lens "${lens}" — using its name as the lens definition`)
 }
-if (styleSkills.length && !lenses.includes('canon')) {
-  log(`styleSkills (${styleSkills.join(', ')}) given without the canon lens — no reviewer loads them`)
+if (styleSkills.length && !lenses.includes('canon') && !lenses.includes('shape')) {
+  log(`styleSkills (${styleSkills.join(', ')}) given without the canon lens or the shape lens — no reviewer loads them`)
 }
 
 const reports = await parallel(
@@ -446,7 +573,9 @@ const reports = await parallel(
         label: `review:${lens}`,
         model,
       }).then((report) =>
-        report ? { lens, findings: (report.findings || []).filter(Boolean) } : null,
+        report
+          ? { lens, findings: (report.findings || []).filter(Boolean), clean: cleanList(report.clean), hasClean: Array.isArray(report.clean) }
+          : null,
       ),
   ),
 )
@@ -461,6 +590,7 @@ if (!live.length) {
     counts: { found: 0, deduped: 0, candidates: 0, refuters: 0, unverified: 0, survivors: 0, killed: 0 },
     coverage: { verify, refutersRequested: 0, refutersReported: 0, unverified: 0 },
     lensesRun: [],
+    clean: {},
     aborted: 'no lens finder returned',
   }
 }
@@ -468,12 +598,29 @@ if (live.length < lenses.length) {
   log(`${lenses.length - live.length} lens finder(s) returned nothing — reviewing on the rest`)
 }
 
-const raw = live.flatMap((report) => report.findings.map((f) => Object.assign({}, f, { lens: report.lens })))
+// A pre-existing declaration the change only uses or passes on is at most MEDIUM (ADR 0037).
+function capPreExisting(finding) {
+  const proof = shapeOf(finding)
+  if (!proof || !proof.pre_existing || (SEVERITY_RANK[finding.severity] || 0) <= SEVERITY_RANK.MEDIUM) {
+    return finding
+  }
+  log(`${finding.file}:${lineOf(finding)}: a pre-existing shape finding capped at MEDIUM (was ${finding.severity})`)
+  return Object.assign({}, finding, { severity: 'MEDIUM' })
+}
+
+const raw = live.flatMap((report) =>
+  report.findings.map((f) => capPreExisting(Object.assign({}, f, { lens: report.lens }))),
+)
 const deduped = dedupe(raw)
 log(`${raw.length} raw finding(s) → ${deduped.length} after dedupe`)
 
-const belowFloor = rank(deduped.filter((f) => f.confidence < floor))
-const candidates = rank(deduped.filter((f) => f.confidence >= floor))
+const overFloor = (f) => f.confidence >= floor || hasShapeProof(f)
+const belowFloor = rank(deduped.filter((f) => !overFloor(f)))
+const candidates = rank(deduped.filter(overFloor))
+const lifted = candidates.filter((f) => f.confidence < floor)
+if (lifted.length) {
+  log(`${lifted.length} shape finding(s) under the floor kept as candidates: each quotes its type and names the state`)
+}
 if (belowFloor.length) {
   log(
     `${belowFloor.length} finding(s) below the confidence floor of ${floor}, returned unverified as belowFloor: ` +
@@ -613,4 +760,5 @@ return {
     fileRisk.size ? { riskOrdered: true } : {},
   ),
   lensesRun: live.map((report) => report.lens),
+  clean: Object.fromEntries(live.filter((report) => report.hasClean).map((report) => [report.lens, report.clean])),
 }

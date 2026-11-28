@@ -24,7 +24,9 @@ One class per claim:
   of 72, which left the eval set, hold on the scaffolded fixtures.
 - ``TestProbeCases`` (FR-016 to FR-018, T026): the 19 probe cases and their probe.json.
 - ``TestFixtureCases`` (FR-019, T027): 13 and 72 are fixture-only; 12, 14 and 75 are gone.
-- ``TestSets`` (FR-028, SC-007, T035): sets.json covers the harness's 42 cases once each.
+- ``TestSets`` (FR-028, SC-007, T035): sets.json covers the harness's 43 cases once each.
+- ``TestCase79ShapeFixture`` (#87, T019): case 79's diff has type surface, its config names
+  no style skill, and its tree never names what it plants.
 
 Run from the repo root:
 
@@ -425,13 +427,59 @@ class TestFixtureCases(unittest.TestCase):
             self.assertEqual(sorted(EVALS.glob(prefix + "*")), [], prefix)
 
 
+class TestCase79ShapeFixture(ScaffoldCase):
+    """#87, T019: case 79 plants four shape defects and one sound decoy in a TypeScript diff,
+    with no style skill in the config, so the review's shape lens runs on its own questions.
+    The repo never names what it plants."""
+
+    GIVEAWAY = re.compile(r"decoy|planted|defect|illegal|shape|smell", re.I)
+    CHANGED = {"src/holds/types.ts", "src/holds/events.ts", "src/holds/place.ts",
+               "src/holds/ready.ts", "src/holds/notify.ts", "src/holds/holds.test.ts",
+               "src/http/routes.ts"}
+
+    def setUp(self):
+        super().setUp()
+        self.work, self.env = scaffold(case_dir("79-"), self.tmp)
+
+    def test_the_change_at_head_touches_the_planted_files(self):
+        diff = git(self.work, self.env, "diff", "--name-only", "main...HEAD")
+        self.assertEqual(diff.returncode, 0, diff.stderr)
+        self.assertEqual(set(diff.stdout.split()), self.CHANGED)
+
+    def test_the_config_names_no_style_skill(self):
+        config = (self.work / ".claude" / "shipgate.md").read_text(encoding="utf-8")
+        self.assertNotRegex(config, r"(?im)^#+\s*style")
+        self.assertFalse((self.work / ".claude" / "skills").exists())
+
+    def test_the_diff_has_type_surface(self):
+        proc = subprocess.run([sys.executable, str(SIGNALS), "hotspots", "--diff", "main",
+                               "--json", "--graph", "off", "--repo", str(self.work)],
+                              env=self.env, capture_output=True, text=True, timeout=120,
+                              check=False)
+        self.assertEqual(proc.returncode, 0, proc.stdout[-2000:] + proc.stderr[-2000:])
+        surface = json.loads(proc.stdout)["type_surface"]
+        self.assertIs(surface["value"], True)
+
+    def test_the_tree_and_commit_subjects_never_name_the_plan(self):
+        hits = []
+        for path in tree_files(self.work):
+            if path.suffix == ".db":
+                continue
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if self.GIVEAWAY.search(line):
+                    hits.append(f"{path.relative_to(self.work)}:{n}: {line.strip()}")
+        log = git(self.work, self.env, "log", "--format=%s")
+        hits += [f"commit subject: {s}" for s in log.stdout.splitlines() if self.GIVEAWAY.search(s)]
+        self.assertEqual(hits, [], "giveaways:\n" + "\n".join(hits))
+
+
 SETS = EVALS / "sets.json"
 EVAL_SETS = ("kept", "guards", "ablation-32", "parked")
 
 
 class TestSets(unittest.TestCase):
-    """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 42 cases, no case is
-    in two sets, the probe set is exactly the probe cases, and case 78 is parked."""
+    """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 43 cases, no case is
+    in two sets, the probe set is exactly the probe cases, and cases 78 and 79 are parked."""
 
     @classmethod
     def setUpClass(cls):
@@ -440,11 +488,11 @@ class TestSets(unittest.TestCase):
     def test_the_set_sizes(self):
         sizes = {k: len(v) for k, v in self.sets.items()}
         self.assertEqual(sizes, {"kept": 22, "guards": 2, "ablation-32": 17, "probes": 19,
-                                 "parked": 1})
+                                 "parked": 2})
 
     def test_the_eval_sets_are_exactly_the_harness_case_list(self):
         harness = sorted(d.name for d in EVALS.iterdir() if d.is_dir() and is_harness_case(d))
-        self.assertEqual(len(harness), 42, harness)
+        self.assertEqual(len(harness), 43, harness)
         named = sorted(c for s in EVAL_SETS for c in self.sets[s])
         self.assertEqual(named, harness)
 

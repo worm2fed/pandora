@@ -2,7 +2,7 @@
 type: adr
 title: "0037. A shape lens reviews the type surface and proposes the shape"
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-11-28
 tags:
   - adr
   - shipgate
@@ -20,9 +20,10 @@ related:
 # 0037. A shape lens reviews the type surface and proposes the shape
 
 > The review fan gains a fifth lens, `shape`, that runs in the same parallel phase when the
-> diff changes a declaration. Its findings carry the current type, the illegal state and the
-> proposed shape as code. A shape finding dies only on evidence that the named state cannot
-> be built, or that the proposal does not remove it.
+> diff has type surface (amended 2026-11-28: a changed code or interface file). Its findings
+> carry the current type, the illegal state and the proposed shape as code. A shape finding
+> dies only on evidence that the named state cannot be built, or that the proposal does not
+> remove it.
 
 **Status: accepted, 2026-11-27.** Every review with type surface pays for one more finder, and
 the review workflow's finding schema and return change. Both are one-way doors. The user chose
@@ -62,7 +63,8 @@ and to the review skill.
   file belongs to no known family. The orchestrator names `shape` on `true` and on `null`
   (the review errs toward looking), and on `false` it names no shape finder. The re-review
   after a fix round reads the same key over the fix diff. With the signals unavailable, the
-  orchestrator names `shape` and says why in one line.
+  orchestrator names `shape` and says why in one line. *Amended 2026-11-28: the value comes
+  from the file family alone (see the Amendment).*
 - **Rules.** When `styleSkills` is given, the shape finder loads each skill with the `Skill`
   tool before it reads the diff, as the canon finder does. It also carries a list of
   language-neutral shape questions, at most 10 lines, so a project with no style skill still
@@ -133,3 +135,26 @@ high.
 - Deterministic tests pin the lens text, the schema and the return. One eval case with four
   planted shape defects and one sound decoy measures it on both session models (about 15 to
   21 USD for 3 runs each), only on the lead's word.
+
+## Amendment, 2026-11-28: the trigger reads the file family only
+
+The user decided "by family only" in the lead's question dialog on 2026-11-28. The line-level
+detection above (one regex set per language family, a hunk-header rule for a line inside a
+type, full reads of untracked files) kept missing changes to a type's shape in review: a
+member of a type nested in a namespace or module, a new field in a schema builder, a Go
+`const ( )` block. Each fix would have been one more pattern, so the mechanism was removed.
+
+- `type_surface` lists each changed file, untracked files included, with its family. A file
+  of a code family or an interface definition has surface, whatever its change; a file of
+  documentation, configuration, CI, SQL, a migration, a style sheet or markup, a shell
+  script, an image or a font has none; any other file is unknown.
+  No line of a file is read.
+- `value` is `true` when any file has surface, `false` when every file has none, and `null`
+  when none has surface and one is unknown. The orchestrator's rule is unchanged: `shape`
+  on `true` and on `null`, no shape finder on `false`.
+- Cost: the shape finder now also runs on a code diff that only edits bodies, one more
+  finder at 0.9 to 2.2 USD a review, the same on an Opus and a Fable session. A diff of
+  documentation, configuration, CI or migrations only still costs nothing more (FR-009).
+- The lead's decisions of 2026-11-28: the dedupe never merges a shape-lens finding
+  with any finding, another shape finding or a canon finding included, so each record keeps
+  its own lens, severity, text, proof and refuter rule.

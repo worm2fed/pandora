@@ -47,6 +47,7 @@ function agent(prompt, opts) {
     phase: options.phase || null,
     effort: options.effort || null,
     model: options.model || null,
+    schema: options.schema || null,
   });
   return Promise.resolve(__respond(label));
 }
@@ -573,6 +574,229 @@ class ReviewCanonLens(ScriptCase):
         tools = {tool.strip() for tool in tools_line.split(":", 1)[1].split(",")}
         self.assertIn("Skill", tools)
         self.assertIn("**canon**", definition)
+
+
+def shape(**over) -> dict:
+    base = {
+        "current": "type Loan = { status: string; returnedAt?: Date }",
+        "illegal_state": 'status "returned" with no returnedAt',
+        "proposed": "type Loan = { type: 'open' } | { type: 'returned'; returnedAt: Date }",
+        "self_check": "a returned loan without a date cannot be built; no new state; not type-checked",
+        "pre_existing": False,
+    }
+    base.update(over)
+    return base
+
+
+class ReviewShapeLens(ScriptCase):
+    """#87, ADR 0037: the shape lens reviews the type surface and proposes the shape."""
+
+    script = REVIEW
+
+    def run_review(self, reports, verdicts=None, **overrides):
+        args = {"lenses": list(reports), "finderBrief": "diff: HEAD~1", "model": "opus"}
+        args.update(overrides)
+        return self.ok(args, {**finders(reports), **(verdicts or {})})
+
+    def prompt(self, out, label):
+        return next(c["prompt"] for c in out["calls"] if c["label"] == label)
+
+    def test_the_shape_lens_has_a_definition(self):
+        out = self.run_review({"shape": []}, verify="none")
+        prompt = self.prompt(out, "review:shape")
+        self.assertIn("ONE lens and nothing else: shape —", prompt)
+        self.assertFalse(any("unknown lens" in line for line in out["logs"]))
+
+    def test_the_shape_finder_carries_scope_questions_format_and_scoring(self):
+        out = self.run_review({"shape": [], "correctness": []}, verify="none",
+                              doNotFlag=["src/a.ts:3 — deferred: the legacy id stays a string"])
+        prompt = self.prompt(out, "review:shape")
+        for anchor in (
+            "pre-existing declarations the change only uses or passes on",
+            "at most MEDIUM",
+            "the other side of a module or service boundary",
+            "Ask of each declaration in scope",
+            "1. Closed sets: is each finite set of values a closed type",
+            "9. Purpose: does each new abstraction's name say what it does",
+            "`current`", "`illegal_state`", "`proposed`", "`self_check`", "`pre_existing`",
+            "Score confidence on whether the current type admits the named state",
+            "A comment is no fix for a shape finding.",
+            "`clean`",
+            "src/a.ts:3 — deferred: the legacy id stays a string",
+        ):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, prompt)
+        self.assertNotIn("Skill tool", prompt)
+        self.assertNotIn("Ask of each declaration", self.prompt(out, "review:correctness"))
+
+    def test_the_neutral_questions_stay_at_most_ten_lines(self):
+        prompt = self.prompt(self.run_review({"shape": []}, verify="none"), "review:shape")
+        numbered = [line for line in prompt.splitlines()
+                    if line[:1].isdigit() and ". " in line[:4]]
+        self.assertEqual(len(numbered), 9)
+        self.assertLessEqual(len(numbered), 10)
+
+    def test_the_shape_finder_loads_the_style_skills_only_when_given(self):
+        out = self.run_review({"shape": []}, verify="none", styleSkills=["astrolabe"])
+        prompt = self.prompt(out, "review:shape")
+        self.assertIn("load each style skill with the Skill tool: `astrolabe`", prompt)
+        self.assertIn("Ask of each declaration in scope", prompt)
+
+    def test_style_skills_with_only_the_shape_lens_log_no_warning(self):
+        out = self.run_review({"shape": []}, verify="none", styleSkills=["astrolabe"])
+        self.assertFalse(any("no reviewer loads them" in line for line in out["logs"]))
+
+    def test_a_refuter_of_a_shape_finding_gets_the_shape_rule(self):
+        reports = {
+            "shape": [finding(file="src/loan.ts", line=4, severity="HIGH",
+                              summary="loan status admits returned without a date",
+                              shape=shape())],
+            "correctness": [finding(file="src/b.ts", line=9, severity="HIGH",
+                                    summary="null deref on empty input")],
+        }
+        out = self.run_review(reports, {"refute:": verdict(refuted=False, evidence="")})
+        refuters = [c for c in out["calls"] if c["label"].startswith("refute:")]
+        mine = [c["prompt"] for c in refuters if c["label"].startswith("refute:src/loan.ts:4")]
+        other = [c["prompt"] for c in refuters if c["label"].startswith("refute:src/b.ts:9")]
+        self.assertEqual(len(mine), 2)
+        for prompt in mine:
+            self.assertIn("the type or constructor that already forbids that state", prompt)
+            self.assertIn('"No caller builds it today" and "the two values cannot differ" are no evidence.',
+                          prompt)
+            self.assertIn("A comment is no fix for a shape finding.", prompt)
+            self.assertIn("returnedAt: Date", prompt)
+        for prompt in other:
+            self.assertNotIn("A comment is no fix", prompt)
+
+    def test_a_shape_finding_with_its_proof_skips_the_floor(self):
+        reports = {"shape": [
+            finding(file="src/loan.ts", line=4, confidence=55, summary="proof", shape=shape()),
+            finding(file="src/loan.ts", line=8, confidence=55, summary="no proof"),
+        ]}
+        result = self.run_review(reports, verify="none")["result"]
+        self.assertEqual([s["summary"] for s in result["survivors"]], ["proof"])
+        self.assertEqual([b["summary"] for b in result["belowFloor"]], ["no proof"])
+
+    def test_another_lens_cannot_lift_a_finding_over_the_floor(self):
+        reports = {"correctness": [finding(confidence=55, summary="low", shape=shape())]}
+        result = self.run_review(reports, verify="none")["result"]
+        self.assertEqual(result["survivors"], [])
+        self.assertEqual(len(result["belowFloor"]), 1)
+
+    def test_a_survivor_keeps_the_proposal_unclipped(self):
+        long_code = "type Loan =\n" + "  | { type: 'state' }\n" * 80
+        reports = {"shape": [finding(line=4, why="w" * 900, shape=shape(
+            proposed=long_code, current="c" * 900))]}
+        survivor = self.run_review(reports, verify="none")["result"]["survivors"][0]
+        self.assertEqual(survivor["shape"]["proposed"], long_code)
+        self.assertLessEqual(len(survivor["shape"]["current"]), 601)
+        self.assertIs(survivor["shape"]["pre_existing"], False)
+        self.assertLessEqual(len(survivor["why"]), 301)
+
+    def test_clean_comes_back_per_lens(self):
+        responses = {
+            "review:shape": {"findings": [], "clean": ["Member: a closed union", "Shelf: one owner"]},
+            "review:correctness": {"findings": []},
+        }
+        out = self.ok({"lenses": ["shape", "correctness"], "finderBrief": "diff",
+                       "model": "opus", "verify": "none"}, responses)
+        # Only a finder that returned a `clean` list has an entry: [] means "found none sound".
+        self.assertEqual(out["result"]["clean"],
+                         {"shape": ["Member: a closed union", "Shelf: one owner"]})
+
+    def test_clean_is_capped_at_ten(self):
+        responses = {"review:shape": {"findings": [], "clean": [f"T{i}" for i in range(14)]}}
+        out = self.ok({"lenses": ["shape"], "finderBrief": "diff", "model": "opus",
+                       "verify": "none"}, responses)
+        self.assertEqual(len(out["result"]["clean"]["shape"]), 10)
+
+    def test_a_shape_and_a_canon_finding_at_one_line_stay_two_records(self):
+        """Each keeps its lens, severity, text and refuter rule; only shape has the proof."""
+        reports = {
+            "canon": [finding(file="src/loan.ts", line=4, severity="BLOCKER", confidence=95,
+                              summary="string where a union belongs")],
+            "shape": [finding(file="src/loan.ts", line=4, severity="HIGH",
+                              summary="status admits any text", shape=shape())],
+        }
+        out = self.run_review(reports, {"refute:": verdict(refuted=False, evidence="")},
+                              styleSkills=["astrolabe"])
+        by_lens = {tuple(s["lenses"]): s for s in out["result"]["survivors"]}
+        self.assertEqual(set(by_lens), {("canon",), ("shape",)})
+        canon, shaped = by_lens[("canon",)], by_lens[("shape",)]
+        self.assertEqual((canon["severity"], canon["summary"]),
+                         ("BLOCKER", "string where a union belongs"))
+        self.assertEqual((shaped["severity"], shaped["summary"]), ("HIGH", "status admits any text"))
+        self.assertNotIn("shape", canon)
+        self.assertEqual(shaped["shape"]["illegal_state"], shape()["illegal_state"])
+        refuters = [c for c in out["calls"] if c["label"].startswith("refute:")]
+        with_rule = ["A comment is no fix" in c["prompt"] for c in refuters]
+        self.assertEqual(sorted(with_rule), [False, False, True, True])
+
+    def test_two_shape_findings_at_one_line_stay_two_records(self):
+        """Each keeps its own text, severity and proof: no record joins one finding's claim
+        to another finding's type."""
+        reports = {"shape": [
+            finding(file="src/loan.ts", line=4, severity="MEDIUM", summary="A: status is text",
+                    shape=shape(current="type Loan = { status: string }")),
+            finding(file="src/loan.ts", line=4, severity="HIGH", summary="B: id is a bare string",
+                    shape=shape(current="type LoanId = string")),
+        ]}
+        survivors = self.run_review(reports, verify="none")["result"]["survivors"]
+        self.assertEqual(len(survivors), 2)
+        got = {s["summary"]: (s["severity"], s["shape"]["current"]) for s in survivors}
+        self.assertEqual(got, {"A: status is text": ("MEDIUM", "type Loan = { status: string }"),
+                               "B: id is a bare string": ("HIGH", "type LoanId = string")})
+
+    def test_a_proofless_shape_finding_first_does_not_sink_the_proof_under_the_floor(self):
+        reports = {"shape": [
+            finding(file="src/loan.ts", line=4, confidence=55, summary="no proof"),
+            finding(file="src/loan.ts", line=4, confidence=55, summary="proof", shape=shape()),
+        ]}
+        result = self.run_review(reports, verify="none")["result"]
+        self.assertEqual([s["summary"] for s in result["survivors"]], ["proof"])
+        self.assertEqual([b["summary"] for b in result["belowFloor"]], ["no proof"])
+
+    def test_a_shape_and_a_correctness_finding_at_one_line_stay_two_records(self):
+        """FR-007: Step 2 lists the bug under the shape finding, so both claims survive."""
+        reports = {
+            "correctness": [finding(file="src/loan.ts", line=4, severity="HIGH",
+                                    summary="off by one in the due date")],
+            "shape": [finding(file="src/loan.ts", line=4, confidence=55,
+                              summary="status admits any text", shape=shape())],
+        }
+        out = self.run_review(reports, {"refute:": verdict(refuted=False, evidence="")})
+        by_lens = {tuple(s["lenses"]): s for s in out["result"]["survivors"]}
+        self.assertEqual(set(by_lens), {("correctness",), ("shape",)})
+        self.assertEqual(by_lens[("correctness",)]["severity"], "HIGH")
+        self.assertNotIn("shape", by_lens[("correctness",)])
+        self.assertEqual(by_lens[("shape",)]["shape"]["proposed"], shape()["proposed"])
+        prompts = [c["prompt"] for c in out["calls"] if c["label"].startswith("refute:")]
+        self.assertTrue(prompts)
+        self.assertTrue(all("A comment is no fix" not in p for p in prompts))
+
+    def test_a_pre_existing_shape_finding_is_capped_at_medium(self):
+        reports = {"shape": [
+            finding(file="src/loan.ts", line=4, severity="BLOCKER", summary="old",
+                    shape=shape(pre_existing=True)),
+            finding(file="src/loan.ts", line=9, severity="HIGH", summary="new", shape=shape()),
+        ]}
+        out = self.run_review(reports, verify="none")
+        by_summary = {s["summary"]: s["severity"] for s in out["result"]["survivors"]}
+        self.assertEqual(by_summary, {"old": "MEDIUM", "new": "HIGH"})
+        self.assertTrue(any("capped at MEDIUM" in line for line in out["logs"]))
+
+    def test_the_schema_accepts_the_shape_object_and_clean(self):
+        out = self.run_review({"shape": []}, verify="none")
+        schema = next(c["schema"] for c in out["calls"] if c["label"] == "review:shape")
+        item = schema["properties"]["findings"]["items"]
+        self.assertNotIn("shape", item["required"])
+        proof = item["properties"]["shape"]
+        self.assertEqual(sorted(proof["required"]),
+                         ["current", "illegal_state", "pre_existing", "proposed", "self_check"])
+        self.assertEqual(proof["properties"]["pre_existing"], {"type": "boolean"})
+        self.assertFalse(proof["additionalProperties"])
+        self.assertEqual(schema["properties"]["clean"]["maxItems"], 10)
+        self.assertEqual(schema["required"], ["findings"])
 
 class ExploreWorkflow(ScriptCase):
     script = EXPLORE

@@ -19,6 +19,8 @@ other is a **build plan** they can execute task by task. Both live in one worklo
 > `$CLAUDE_CONFIG_DIR/shipgate.md` (else `~/.claude/shipgate.md`). They layer per section by
 > the rule in `config-template.md`'s header and the README's Configuration section; read them
 > first if present.
+> If the config's Style section names a style skill, invoke it before you decide a new type,
+> a changed signature or a declarations task.
 
 > **Journaled project — name the stream before you start.** A project is journaled when
 > the status brief is present, or `.claude/shipgate.json` exists and `journal.py config db`
@@ -168,15 +170,15 @@ project config declares. The worklog has two sections with different lifecycles:
   `file(s):`, or write `file(s): none`. The journal marks a UI task from those paths, and a
   UI task needs screenshots before `task-done`. So `design-committed` refuses a task line
   with neither form, and its refusal names that line.
-  This section is *living*: implementation
-  ticks the boxes and logs deviations here. A slice can **introduce new domain shapes**
-  (entities, value objects, error unions, command/handler signatures). Then plan a
-  **declarations task** ahead of that slice's body tasks. It holds types and signatures only,
-  with bodies throwing `unimplemented`. Its "done" is a test-inclusive type-check passing,
-  plus a review of the declarations alone (see `implement` — Types round). Scope it to the
-  slice, never the whole feature. A feature-wide types round is big design up front wearing a
-  functional hat. Keep the declarations task after exploration, because some shapes only
-  exist once the wire and DB reality are known.
+  This section is *living*: implementation ticks the boxes and logs deviations here. A slice
+  can **introduce new domain shapes** (entities, value objects, error unions, command/handler
+  signatures) or change an exported signature. Then plan a **declarations task** ahead of that
+  slice's body tasks. It holds types and signatures only, with bodies throwing `unimplemented`.
+  Its "done" is a test-inclusive type-check passing, plus a review of the declarations alone
+  (see `implement` — Types round). Scope it to the slice, never the whole feature. A
+  feature-wide types round is big design up front wearing a functional hat. Keep the
+  declarations task after exploration, because some shapes only exist once the wire and DB
+  reality are known.
 
 Order the build plan so dependencies are respected. Put setup/shared foundations first, then
 the feature slices, then polish. Verify that every PRD requirement (FR-###) and success
