@@ -2,6 +2,47 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.40.0 — the review raises shape findings (#87, ADR 0037, ADR 0038).
+
+**A fifth review lens, `shape`, reviews the type surface of a change (#87, ADR 0037).**
+It finds type design, ownership, placement, duplicates and abstractions: each state a
+declaration allows that the domain forbids. It runs in the same parallel phase as the other
+lenses, so it adds no wall time.
+- **Trigger.** `signals.py hotspots --diff --json` gains `type_surface`: per changed file,
+  untracked files included, its language family. A code file or an interface definition has
+  surface, whatever the change edits. `value` is `true`, `false` (docs, config, CI or
+  migrations only) or `null` (a file of no known family). The review adds the shape lens
+  unless `value` is `false`, so such a diff costs nothing more; a code diff that only edits
+  bodies pays for the finder too. The re-review after a fix round reads the same key.
+- **Scope.** The declarations the change adds or edits, at full severity; the
+  pre-existing declarations it only uses or passes on, at most MEDIUM (the script caps
+  them), which the author may decline; the type on the other side of a boundary it crosses.
+- **Format.** A shape finding states four things: the declaration as written, the
+  forbidden state, the replacement type as code, and the check that the replacement closes
+  that state. The workflow schema gains an optional `shape` object per finding and an
+  optional `clean` list per finder; a survivor keeps `shape.proposed` unclipped, and the
+  return carries `clean` per lens. A shape finding never merges with any finding, another
+  shape finding included, so each shape finding stays its own record with its own proof.
+- **Filter.** A shape-lens finding that quotes its type skips the confidence floor. A
+  refuter, and Step 2, kill one only on evidence that the type already forbids the state
+  or that the proposal still admits it. "No caller builds it today" is no evidence, and a
+  comment is no fix for a shape finding.
+- **Rules.** With the config's style skills, the shape finder loads them; with none, it
+  asks 9 language-neutral questions. "Wrong abstraction" moves from the simplicity +
+  security lens to the shape lens.
+- **Declines.** A declined shape finding is a `deferred` disposition; the next round's
+  `doNotFlag` carries every finding an earlier round rejected or deferred, with its reason.
+- Workflow cost: one more finder on a review with type surface, about 0.9 to 2.2 USD on an
+  Opus and a Fable session alike (both run finders on Opus).
+
+**The style skill reaches design and the orchestrator's own edits (#87, ADR 0038).** The
+design skill invokes the configured style skill before it decides a new type, a changed
+signature or a declarations task. The implement skill's style rule now covers the
+orchestrator's own code edits, a review fix round included. The types round also runs for
+a slice that changes an exported signature, and its review runs `lenses: ['shape']`.
+- **Evals.** Case 79 (four planted shape defects and one sound decoy, no style skill) is
+  built and parked; its paid run waits for a go.
+
 v0.39.0 — shorter skill descriptions, one owner per trigger phrase, and `setup` runs only
 on the user's command (#32, ADR 0039 and ADR 0040).
 

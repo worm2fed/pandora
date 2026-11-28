@@ -38,7 +38,8 @@ import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import (Any, Dict, Iterable, List, Literal, NamedTuple, Optional, Sequence,
+                    Tuple)
 
 # --------------------------------------------------------------------------
 # Constants / defaults
@@ -1702,6 +1703,76 @@ def emit(payload: Dict[str, Any], as_json: bool, lines: Sequence[str] = ()) -> N
 
 
 # --------------------------------------------------------------------------
+# Type surface — does a `--diff` change touch code? (#87, ADR 0037 amended 2026-11-28)
+# --------------------------------------------------------------------------
+
+# The rule lives here only. The review skill names the `type_surface` key and its three
+# values (true, false, null), never these lists, so the two cannot drift. A file counts
+# by its family alone: no line of it is read (the user's decision of 2026-11-28).
+
+# The `type_surface` families: the code families below, `interface` (a schema file),
+# `none` (no type surface) and `unknown`.
+Family = Literal["typescript", "python", "go", "rust", "jvm", "interface", "none",
+                 "unknown"]
+
+_FAMILY_EXTS: Dict[Family, str] = {
+    "typescript": ".ts .tsx .mts .cts .js .jsx .mjs .cjs .vue .svelte",
+    "python": ".py .pyi",
+    "go": ".go",
+    "rust": ".rs",
+    "jvm": ".java .kt .kts .scala .cs .fs .swift",
+}
+_EXT_FAMILY: Dict[str, Family] = {ext: family for family, exts in _FAMILY_EXTS.items()
+                                  for ext in exts.split()}
+_INTERFACE_EXTS = frozenset(".proto .graphql .gql .thrift .avsc .avdl".split())
+_NO_SURFACE_EXTS = frozenset((
+    ".md .rst .txt .adoc .json .yml .yaml .toml .ini .cfg .lock .sql .css .scss .html"
+    " .sh .bash .zsh .ps1 .png .jpg .jpeg .gif .svg .webp .ico .bmp .avif"
+    " .woff .woff2 .ttf .otf .eot").split())
+_CI_DIRS = (".github/", ".circleci/")
+
+
+def surface_family(path: str) -> Family:
+    """The `type_surface` family of PATH. The interface patterns come first, because a
+    schema file is JSON or YAML; CI paths and migrations come before the code
+    extensions, because a migration or a CI script declares no API."""
+    name = path.rsplit("/", 1)[-1].lower()
+    ext = os.path.splitext(name)[1]
+    if (ext in _INTERFACE_EXTS or name.endswith(".schema.json")
+            or name.startswith(("openapi.", "swagger."))):
+        return "interface"
+    if (path.startswith(_CI_DIRS) or name == ".gitlab-ci.yml"
+            or "migrations" in path.lower().split("/")[:-1]):
+        return "none"
+    if ext in _EXT_FAMILY:
+        return _EXT_FAMILY[ext]
+    if ext in _NO_SURFACE_EXTS or name.startswith(".env"):
+        return "none"
+    return "unknown"
+
+
+def type_surface(repo: Repo, changed: Iterable[str],
+                 exclude: Sequence[str]) -> Dict[str, Any]:
+    """`hotspots --diff --json`'s `type_surface`: `{value, files: [{path, family,
+    surface}]}` over CHANGED (from `diff_files`) plus the untracked files, without the
+    paths EXCLUDE leaves out of the population. `surface` is true for a code or interface
+    family, false for `none`, null for `unknown`. `value` is true when any file has
+    surface, null when none has and one is unknown, false otherwise. It tells the review
+    whether to run the shape lens."""
+    out = git_out(repo.root, "ls-files", "--others", "--exclude-standard", "-z")
+    # A trailing slash is an untracked nested repository, not a file.
+    untracked = {p for p in out.split("\0") if p and not p.endswith("/")}
+    files: List[Dict[str, Any]] = []
+    for path in sorted(p for p in set(changed) | untracked if not is_excluded(p, exclude)):
+        family = surface_family(path)
+        surface = None if family == "unknown" else family != "none"
+        files.append({"path": path, "family": family, "surface": surface})
+    flags = [f["surface"] for f in files]
+    value = True if True in flags else (None if None in flags else False)
+    return {"value": value, "files": files}
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 
@@ -2095,6 +2166,28 @@ def _blast(a: Analysis, graph: Graph, seeds: Sequence[str], limit: int
     return blast
 
 
+def _surface_or_null(repo: Repo, changed: Iterable[str],
+                     exclude: Sequence[str]) -> Optional[Dict[str, Any]]:
+    """`type_surface`, or null when git fails while listing the untracked files: the flag
+    must never cost the risk ranking it rides with."""
+    try:
+        return type_surface(repo, changed, exclude)
+    except InfraError:
+        return None
+
+
+def _surface_without_rows(a: Analysis, rev: str) -> Optional[Dict[str, Any]]:
+    """`type_surface` when the signals are unavailable: null with no repository; with
+    one, it still lists the changed files, which needs neither trajectory nor structure.
+    A REV that names no commit leaves it null here: this path never failed on one before."""
+    if a.repo is None:
+        return None
+    try:
+        return _surface_or_null(a.repo, diff_files(a.repo, rev), a.cfg.exclude)
+    except (UsageError, InfraError):
+        return None
+
+
 def cmd_hotspots(args: argparse.Namespace) -> int:
     _check_counts(args)
     a = analyse(args, want_traj=True, want_struct=True, want_own=True)
@@ -2112,6 +2205,8 @@ def cmd_hotspots(args: argparse.Namespace) -> int:
         payload["ranking"] = ranking([], payload["structure"], reason)
         # No files were ranked, so whether the change is UI is unknown, not false.
         payload["ui"] = None
+        if args.diff:
+            payload["type_surface"] = _surface_without_rows(a, args.diff)
         emit(payload, args.json)
         return EXIT_OK
     assert a.repo is not None
@@ -2132,6 +2227,8 @@ def cmd_hotspots(args: argparse.Namespace) -> int:
               if not ranking_excluded(r["path"], a.cfg.ranking_exclude)]
     payload["ranking"] = ranking(sort_rows(ranked), payload["structure"])
     payload["ui"] = ui_flag(sort_rows(selected), a.cfg.ui_globs)
+    if changed is not None:
+        payload["type_surface"] = _surface_or_null(a.repo, changed, a.cfg.exclude)
     lines = (_ui_line(payload["ui"]) + _graph_notes(payload)
              + _half_notes(a.traj_info, payload["structure"]))
     if args.by_dir is not None:

@@ -1059,6 +1059,116 @@ class TestRecordSteps(unittest.TestCase):
             self.assertIn("source", data["signals"])
 
 
+class TestShapeLens(unittest.TestCase):
+    """#87, ADR 0037 and ADR 0038: the shape lens's trigger, its Step 2 rules, and the
+    style skill's reach into design and the orchestrator's own edits."""
+
+    NO_COMMENT_FIX = "A comment is no fix for a shape finding."
+    KEEP = ("Keep every shape-lens finding that quotes the current type, whatever its "
+            "confidence: reading the type checks it.")
+    KILL_LEAD = ("A shape-lens finding names a state that its type allows. Kill one only on "
+                 "evidence that the type or a constructor already forbids that state, or that "
+                 "the proposed shape still admits it.")
+    ARGUMENTS = ('"No caller builds it today" and "the two values cannot differ" are no '
+                 "evidence.")
+    OWN_EDITS = ("This covers your own code edits too, a review fix round included: invoke "
+                 "the skill once per session, before your first code edit.")
+    FIX_ROUND = "The fix round is implement work: its style rule applies before the first code edit."
+
+    @staticmethod
+    def read(rel: str) -> str:
+        return (SHIPGATE / rel).read_text()
+
+    def test_the_review_skill_reads_the_trigger_from_type_surface(self):
+        text = flat(self.read("skills/review/SKILL.md"))
+        self.assertIn("`type_surface.value`", text)
+        self.assertIn("`true` → add it", text)
+        self.assertIn("`null` → add it, and name the unknown files that made it run", text)
+        self.assertIn("`false` → no shape finder, on the `agents` path and on the `workflow` path",
+                      text)
+        self.assertIn("When `type_surface` itself is null or missing, add it and say why in one "
+                      "line", text)
+        self.assertIn("On the `agents` path, paste into its brief the text of "
+                      "`shapeFinderBlock()`", text)
+        self.assertIn("Report its checked-and-sound list with the verdict.", text)
+        self.assertIn("plus `shape` when `type_surface.value` is not `false`", text)
+
+    def test_the_review_skill_names_the_key_not_the_patterns(self):
+        text = self.read("skills/review/SKILL.md")
+        for pattern in ("discriminatedUnion", ".proto", "TypedDict", "defineProps"):
+            with self.subTest(pattern=pattern):
+                self.assertNotIn(pattern, text)
+
+    def test_the_re_review_carries_the_shape_lens_when_the_fix_diff_has_type_surface(self):
+        body = flat(paragraph(self.read("skills/review/SKILL.md"),
+                              "Scale the pass to that diff."))
+        self.assertIn("It carries the shape lens too when the signals over the fix diff give a "
+                      "`type_surface.value` other than `false`.", body)
+
+    def test_do_not_flag_carries_the_earlier_rounds_rejections(self):
+        text = flat(self.read("skills/review/SKILL.md"))
+        self.assertIn("each finding an earlier round on this stream rejected or deferred, with "
+                      "its reason", text)
+
+    def test_step_2_keeps_and_kills_shape_findings_by_their_own_rule(self):
+        body = flat(section(self.read("skills/review/SKILL.md"),
+                            "## Step 2 — Filter and rank (the orchestrator's pass)"))
+        self.assertIn(self.KEEP, body)
+        self.assertIn(self.KILL_LEAD, body)
+        self.assertIn(self.ARGUMENTS, body)
+        self.assertIn(self.NO_COMMENT_FIX, body)
+
+    def test_step_2_lists_a_consequence_under_its_shape_and_records_a_decline(self):
+        body = flat(section(self.read("skills/review/SKILL.md"),
+                            "## Step 2 — Filter and rank (the orchestrator's pass)"))
+        self.assertIn("When the proposed shape makes a correctness finding's bug impossible to write", body)
+        self.assertIn("`deferred`", body)
+
+    def test_step_6_points_the_fix_round_at_implement(self):
+        body = flat(section(self.read("skills/review/SKILL.md"), "## Step 6 — Verify, then verdict"))
+        self.assertIn(self.FIX_ROUND, body)
+
+    def test_the_comment_sentence_is_one_sentence_in_every_home(self):
+        script = self.read("skills/review/references/review-workflow.js")
+        self.assertIn(f"const NO_COMMENT_FIX = '{self.NO_COMMENT_FIX}'", script)
+        for block in ("function shapeFinderBlock", "function shapeRefuterBlock"):
+            with self.subTest(block=block):
+                start = script.index(block)
+                self.assertIn("NO_COMMENT_FIX", script[start:script.index("\n}\n", start)])
+        for rel in ("agents/code-reviewer.md", "skills/review/SKILL.md"):
+            with self.subTest(home=rel):
+                self.assertEqual(flat(self.read(rel)).count(self.NO_COMMENT_FIX), 1)
+
+    def test_the_neutral_questions_stay_at_most_ten_lines(self):
+        script = self.read("skills/review/references/review-workflow.js")
+        body = script[script.index("const SHAPE_QUESTIONS = ["):]
+        body = body[: body.index("\n]\n")]
+        self.assertLessEqual(len(re.findall(r"^  '", body, re.M)), 10)
+
+    def test_the_agent_has_the_shape_row_and_paragraph(self):
+        text = self.read("agents/code-reviewer.md")
+        self.assertIn("| **shape** |", text)
+        row = next(line for line in text.splitlines() if line.startswith("| **simplicity + security**"))
+        self.assertNotIn("abstraction", row)
+        self.assertIn("**The shape lens.**", text)
+        description = text.split("\n---\n", 1)[0]
+        self.assertIn("shape", description)
+
+    def test_design_loads_the_style_skill_before_it_decides_a_shape(self):
+        text = flat(self.read("skills/design/SKILL.md"))
+        self.assertIn("If the config's Style section names a style skill, invoke it before you "
+                      "decide a new type, a changed signature or a declarations task.", text)
+        self.assertIn("or change an exported signature", text)
+
+    def test_implement_covers_the_orchestrators_own_edits_and_the_types_round_lens(self):
+        text = flat(self.read("skills/implement/SKILL.md"))
+        self.assertIn(self.OWN_EDITS, text)
+        types_round = flat(section(self.read("skills/implement/SKILL.md"),
+                                   "## Types round (declarations-first slices)"))
+        self.assertIn("`lenses: ['shape']`", types_round)
+        self.assertIn("or changes an exported signature", types_round)
+
+
 def frontmatter(skill: str) -> dict:
     """The `key: value` lines of a skill's frontmatter. Every value is one plain line: a
     continuation line, a block scalar or a quoted value fails here, so the size tests below

@@ -72,6 +72,7 @@
     "86-feature-resume"
   ],
   "parked": [
-    "78-clarify-exec-fully-specified"
+    "78-clarify-exec-fully-specified",
+    "79-review-shape-lens"
   ]
 }

@@ -20,8 +20,10 @@ honest about what actually happened.
 > the rule in `config-template.md`'s header and the README's Configuration section; read them
 > first if present.
 > If the config's Style section names a style skill, invoke that skill before writing code,
-> and put the same instruction in every worker brief (see `model-tiers`). Journaled,
-> record the skills you named in the phase entry (see **Record each task**).
+> and put the same instruction in every worker brief (see `model-tiers`). This covers your
+> own code edits too, a review fix round included: invoke the skill once per session, before
+> your first code edit. Journaled, record the skills you named in the phase entry (see
+> **Record each task**).
 
 ## Who types the code
 
@@ -133,7 +135,8 @@ it is `plain`, the default, write them as before.
 
 ## Types round (declarations-first slices)
 
-The design plans a **declarations task** for any slice that introduces new domain shapes.
+The design plans a **declarations task** for any slice that introduces new domain shapes
+or changes an exported signature.
 When the build plan carries one, the slice runs "type, define, refine":
 
 1. **Declare only.** Write types, interfaces, function signatures and table shapes. Bodies
@@ -144,14 +147,15 @@ When the build plan carries one, the slice runs "type, define, refine":
    style skill(s) the config names. A typed-FP canon usually carries a type-review
    checklist: closed vocabularies as unions, totality, no representable invalid
    combinations, branded ids, unconsumed types deleted. The orchestrator can gate a small
-   slice directly. A shape-heavy slice gets a reviewer pass.
+   slice directly. A shape-heavy slice gets a reviewer pass on the shape lens: the review
+   workflow with `lenses: ['shape']`, or one `code-reviewer` on that lens.
 4. **Reviewed signatures are frozen.** A body task that needs a reviewed signature to change
    escalates back to the orchestrator/design. It does not silently reshape the signature.
    The change lands as a worklog deviation (journaled projects: a `deviation` event). The
    freeze is what makes this a gate rather than a decoration.
 
-Skip this round for slices that only use existing shapes. The round exists for new domain
-vocabulary, not for every task.
+Skip this round for slices that only use existing shapes and change no exported signature.
+The round exists for new domain vocabulary and changed signatures, not for every task.
 
 ## Record each task (journaled projects)
 

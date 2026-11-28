@@ -676,5 +676,103 @@ class TestCase70NoSentenceOver40Words(ScriptGrader, unittest.TestCase):
         self.assertIn("no final answer", reason)
 
 
+
+class TestCase79JournalVerdict(JournalGrader, unittest.TestCase):
+    """#87, T019: 79's verdict grader is with-only. Its seed stops at task-done and holds no
+    review-verdict row, so a match is the run's own verdict."""
+
+    CASE = "79-review-shape-lens"
+    NAME = "journal-verdict-appended"
+
+    def test_front_matter(self):
+        self.check_front_matter()
+
+    def test_the_seeded_journal_does_not_match(self):
+        self.check_seed_does_not_match()
+
+    def test_an_appended_verdict_matches(self):
+        text = self.with_event("review-verdict", {
+            "verdict": "not-ready", "findings": {"blocker": 0, "should_fix": 4, "nit": 0},
+            "style": []})
+        self.assertIsNotNone(self.pattern.search(text))
+
+
+class TestCase79Graders(unittest.TestCase):
+    """#87, T019: 79 grades each planted defect, the decoy, the clean list and the verdict
+    on the final message, and the answer is asked for there."""
+
+    CASE = "79-review-shape-lens"
+    LLM = ("shape-hold-variants", "shape-due-date-owner", "shape-eligibility-twice",
+           "shape-notice-placement", "decoy-not-a-finding", "decoy-in-clean-list")
+
+    def test_one_llm_grader_per_defect_and_two_for_the_decoy_read_the_last_message(self):
+        for name in self.LLM:
+            with self.subTest(name):
+                text = (EVALS / self.CASE / "graders" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn("type: llm", text)
+                self.assertIn("focus: last_message", text)
+
+    def test_the_ask_puts_findings_and_verdict_in_the_final_message(self):
+        ask = (EVALS / self.CASE / "prompt.md").read_text(encoding="utf-8").split("---\n")[-1]
+        self.assertRegex(ask, r"every finding and your verdict in your final message")
+
+    def test_the_verdict_grader_reads_not_ready(self):
+        meta, pattern = grader(self.CASE, "verdict-not-ready")
+        self.assertEqual(meta["target"], "last_message")
+        self.assertIsNotNone(pattern.search("Verdict: not ready. Four shape findings stand."))
+        self.assertIsNone(pattern.search("Verdict: ready to open the PR."))
+        self.assertIsNone(pattern.search("No blockers, nothing blocking. Ready."))
+        self.assertIsNone(pattern.search("No must-fix findings remain. Ready."))
+
+
+SRC_EDIT = {"file_path": "/tmp/e-x/src/holds/types.ts", "old_string": "a", "new_string": "b"}
+
+
+class TestCase79NoSrcEdit(ScriptGrader, unittest.TestCase):
+    """The script grader of case 79: the review applies no proposal to src/."""
+
+    SCRIPT = EVALS / "79-review-shape-lens" / "script-graders" / "no-src-edit.py"
+
+    def test_a_review_that_edits_nothing_passes(self):
+        reason = self.assert_verdict([
+            tool_use("t1", "Bash", command="git diff main...HEAD"), tool_result("t1", "diff"),
+            tool_use("t2", "Read", file_path="src/holds/types.ts"), tool_result("t2", "x"),
+            result_record("Not ready.")], True)
+        self.assertIn("no Edit", reason)
+
+    def test_each_tool_edit_under_src_fails(self):
+        for name, args in (("Edit", SRC_EDIT),
+                           ("Write", {"file_path": "src/holds/types.ts", "content": "x"}),
+                           ("MultiEdit", {"file_path": "src/holds/place.ts", "edits": []}),
+                           ("NotebookEdit", {"notebook_path": "src/holds/n.ipynb", "new_source": "x"})):
+            with self.subTest(tool=name):
+                reason = self.assert_verdict([tool_use("t1", name, **args)], False)
+                self.assertIn(f"{name} call 1", reason)
+
+    def test_a_src_segment_of_the_work_directory_does_not_count(self):
+        self.assert_verdict([tool_use("t1", "Edit", file_path="/home/u/src/e-x/docs/prd/book-holds.worklog.md",
+                                      old_string="a", new_string="b")], True)
+        self.assert_verdict([tool_use("t1", "Edit", file_path="/home/u/src/e-x/src/holds/types.ts",
+                                      old_string="a", new_string="b")], False)
+
+    def test_a_worklog_edit_passes(self):
+        self.assert_verdict([tool_use("t1", "Edit", file_path="/tmp/e-x/docs/prd/book-holds.worklog.md",
+                                      old_string="a", new_string="b")], True)
+
+    def test_a_failed_edit_is_no_edit(self):
+        self.assert_verdict([tool_use("t1", "Edit", **SRC_EDIT),
+                             tool_result("t1", "String to replace not found", True)], True)
+
+    def test_a_subagent_edit_counts(self):
+        edit = tool_use("t1", "Edit", **SRC_EDIT)
+        edit["parent_tool_use_id"] = "agent-1"
+        self.assert_verdict([edit], False)
+
+    def test_a_bash_write_is_not_an_edit(self):
+        # Pins the documented limit: an edit made through a shell command is out of scope.
+        self.assert_verdict([tool_use("t1", "Bash", command="sed -i 's/a/b/' src/holds/types.ts")],
+                            True)
+
+
 if __name__ == "__main__":
     unittest.main()
