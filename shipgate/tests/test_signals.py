@@ -2008,11 +2008,12 @@ _PLACEHOLDER_VALUES = {"<repo>": ".", "<base>": "HEAD~1"}
 
 
 def prose_invocations():
-    """(skill, line, argv) for every `scripts/signals.py` invocation in a SKILL.md."""
+    """(skill, line, argv) for every `scripts/signals.py` invocation in a SKILL.md or in a
+    skill's `references/*.md` (ADR 0041 moved some sections there)."""
     import shlex
 
     found = []
-    for skill in sorted(SKILLS_DIR.glob("*/SKILL.md")):
+    for skill in sorted([*SKILLS_DIR.glob("*/SKILL.md"), *SKILLS_DIR.glob("*/references/*.md")]):
         for number, line in enumerate(skill.read_text(encoding="utf-8").splitlines(), 1):
             if "scripts/signals.py" not in line:
                 continue
@@ -2022,7 +2023,7 @@ def prose_invocations():
             tail = line.split(marker, 1)[1].split("`", 1)[0]
             argv = [_PLACEHOLDER_VALUES.get(tok, "x") if re.fullmatch(r"<[^>]+>", tok)
                     else tok for tok in shlex.split(tail)]
-            found.append((f"{skill.parent.name}/SKILL.md:{number}", argv))
+            found.append((f"{skill.relative_to(SKILLS_DIR).as_posix()}:{number}", argv))
     return found
 
 

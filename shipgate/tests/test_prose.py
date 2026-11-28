@@ -181,6 +181,12 @@ def paragraph(text: str, lead: str) -> str:
     return text[start : end if end != -1 else len(text)]
 
 
+def setup_text() -> str:
+    """`setup` with its update mode, which ADR 0041 moved into `references/update-mode.md`."""
+    return "\n\n".join((SHIPGATE / rel).read_text() for rel in
+                       ("skills/setup/SKILL.md", "skills/setup/references/update-mode.md"))
+
+
 def template_header(text: str) -> str:
     return text.split("\n---\n", 1)[0]
 
@@ -218,7 +224,7 @@ class TestConfigCallout(unittest.TestCase):
 
     def test_setup_and_the_readme_say_a_mixed_block_stays(self):
         readme = flat(section((SHIPGATE / "README.md").read_text(), "## Configuration"))
-        setup = flat((SHIPGATE / "skills/setup/SKILL.md").read_text())
+        setup = flat(setup_text())
         for name, text in (("README Configuration", readme), ("setup", setup)):
             with self.subTest(surface=name):
                 self.assertTrue("`mixed`" in text, f"{name}: names the mixed report")
@@ -290,7 +296,7 @@ class TestExecutiveContract(unittest.TestCase):
                 self.assertNotIn("50/50", text)
 
     def test_setup_and_the_glossary_cite_feature(self):
-        setup = flat((SHIPGATE / "skills/setup/SKILL.md").read_text())
+        setup = flat(setup_text())
         self.assertTrue(self.CITE in setup, "setup cites feature's executive contract")
         self.assertFalse("one-way door" in setup, "setup does not restate the escalation list")
         row = next(l for l in (SHIPGATE / "docs/glossary.md").read_text().splitlines() if l.startswith("| **escalation contract**"))
@@ -1147,6 +1153,109 @@ class TestSkillDescriptions(unittest.TestCase):
         self.assertIn("ask the user to run `/shipgate:setup`", feature)
         readme = flat((SHIPGATE / "README.md").read_text())
         self.assertIn("runs only when you invoke it", readme)
+
+
+# ADR 0041 (FR-005 to FR-007, SC-003, SC-004): a SKILL.md fits the compaction window. After a
+# compaction Claude Code re-attaches the first 5,000 tokens of each invoked skill.
+SKILL_MAX_LINES = 500
+SKILL_MAX_CHARS = 18000
+# The skills above the limit, each held at or under its size after the diet (lines, chars):
+# `feature` after part B1; `review` at its size with #87's shape lens (shipgate 0.40.0) until
+# part B2 moves its sections; `model-tiers` until #29.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (750, 47866), "model-tiers": (258, 18446)}
+ANCHOR_WINDOW = 16000
+# `feature`'s standing rules: the executive contract and the always-on disciplines.
+FEATURE_STANDING_RULES = (
+    "## The executive contract", "## Always-on disciplines", "> **Writing for people.**",
+    "- **Recall early**", '- **Verify before "done"**',
+    "- **Record as you go, on journaled projects.**", "**The stream exists before the first event.**",
+    "**Pointer, not prose.**", "**Say who decided.**", "- **Match model tier to the work**",
+    "- **Test-first on real behavior.**",
+)
+
+
+def skill_size(skill: str) -> tuple:
+    text = (SHIPGATE / "skills" / skill / "SKILL.md").read_text()
+    return len(text.splitlines()), len(text)
+
+
+class TestSkillSize(unittest.TestCase):
+    def test_each_skill_fits_the_limit_or_its_budget(self):
+        for skill in SKILLS:
+            lines, chars = skill_size(skill)
+            max_lines, max_chars = SIZE_BUDGETS.get(skill, (SKILL_MAX_LINES, SKILL_MAX_CHARS))
+            with self.subTest(skill=skill):
+                self.assertLessEqual(lines, max_lines, f"{skill}: {lines} lines")
+                self.assertLessEqual(chars, max_chars, f"{skill}: {chars} characters")
+
+    def test_a_budget_is_only_for_a_skill_above_the_limit(self):
+        for skill in SIZE_BUDGETS:
+            lines, chars = skill_size(skill)
+            with self.subTest(skill=skill):
+                self.assertTrue(lines > SKILL_MAX_LINES or chars > SKILL_MAX_CHARS,
+                                f"{skill} fits the limit: drop its budget")
+
+    def test_feature_states_its_standing_rules_first(self):
+        text = (SHIPGATE / "skills/feature/SKILL.md").read_text()
+        body = section(text, "## Always-on disciplines")
+        end = text.index(body) + len(body)
+        self.assertLessEqual(end, ANCHOR_WINDOW, "the always-on disciplines end past the window")
+        for anchor in FEATURE_STANDING_RULES:
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, text[:ANCHOR_WINDOW])
+        self.assertLess(text.index("## Always-on disciplines"), text.index("## Running the Explore phase"),
+                        "the standing rules come before the procedures")
+
+
+# ADR 0041 §3 and §4: each moved section, the files that point at it, and a phrase that proves
+# the text moved rather than being copied.
+MOVED_SECTIONS = {
+    "skills/feature/references/close-out.md": (("skills/feature/SKILL.md",), "journal.py closeout --stream"),
+    "skills/feature/references/epic-mode.md": (("skills/feature/SKILL.md", "skills/design/SKILL.md"),
+                                               '"Start the next item" is never a go for this one.'),
+    "skills/feature/references/explore-workflow.md": (("skills/feature/SKILL.md",),
+                                                      "skills/feature/references/explore-workflow.js"),
+    "skills/setup/references/update-mode.md": (("skills/setup/SKILL.md",), 'lean_config.py" --move-settings'),
+    "skills/structured-debug/references/record.md": (("skills/structured-debug/SKILL.md",),
+                                                     "--type debug-root-cause"),
+}
+# design's `design-queued` paragraph moved with epic mode.
+DESIGN_QUEUED = "Append `design-queued` {issue, assumes} on `epic/<slug>`"
+PLUGIN_PATH = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)")
+
+
+class TestMovedSections(unittest.TestCase):
+    def test_each_reader_names_the_file_in_one_pointer(self):
+        for moved, (readers, _) in MOVED_SECTIONS.items():
+            for reader in readers:
+                with self.subTest(file=moved, reader=reader):
+                    text = (SHIPGATE / reader).read_text()
+                    self.assertEqual(text.count("${CLAUDE_PLUGIN_ROOT}/" + moved), 1)
+
+    def test_the_text_lives_in_the_moved_file_only(self):
+        for moved, (readers, phrase) in MOVED_SECTIONS.items():
+            with self.subTest(file=moved):
+                self.assertTrue(phrase in flat((SHIPGATE / moved).read_text()), "the moved file holds it")
+                for reader in readers:
+                    self.assertFalse(phrase in flat((SHIPGATE / reader).read_text()), reader)
+        epic = flat((SHIPGATE / "skills/feature/references/epic-mode.md").read_text())
+        self.assertTrue(DESIGN_QUEUED in epic, "epic-mode.md holds the design-queued paragraph")
+        self.assertFalse(DESIGN_QUEUED in flat((SHIPGATE / "skills/design/SKILL.md").read_text()),
+                         "design no longer holds it")
+
+    def test_every_plugin_path_a_skill_names_exists(self):
+        for p in sorted(SHIPGATE.glob("skills/**/*.md")):
+            for rel in PLUGIN_PATH.findall(p.read_text()):
+                rel = rel.rstrip(".")
+                if "<" in rel:
+                    continue
+                with self.subTest(file=p.relative_to(SHIPGATE).as_posix(), path=rel):
+                    self.assertTrue((SHIPGATE / rel).exists())
+
+    def test_a_reference_file_names_no_other_reference_file(self):
+        for p in sorted(SHIPGATE.glob("skills/*/references/*.md")):
+            with self.subTest(file=p.relative_to(SHIPGATE).as_posix()):
+                self.assertEqual(re.findall(r"references/[\w-]+\.md", p.read_text()), [])
 
 
 if __name__ == "__main__":

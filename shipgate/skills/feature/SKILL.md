@@ -77,6 +77,92 @@ the question. `design` leaves the ADR of an escalated one-way door `proposed`. E
 changes who answers the routine questions. It does not change the bar for the consequential
 ones.
 
+## Always-on disciplines
+
+> **Writing for people.** A report a person reads follows the STE-80 principles: sentences of
+> about 20 words with one idea each, common words, one term per concept, the same term every
+> time, one action per step, active voice, no clause chains joined by dashes or parentheses.
+> Shorter sentences, not fewer facts: every file:line, severity, confidence, failure scenario,
+> command, exit code, count and verdict the report carried stays in it. Code, commands and
+> error text go in fenced blocks, not in prose.
+
+- **Recall early** (`knowledge-base`) at Route & Map and Design. Don't re-derive known
+  conventions.
+- **Verify before "done"** (`verify`) at every completion claim, not just at Review.
+- **Record as you go, on journaled projects.** Append every phase you enter, every gate
+  decision you make (especially in `executive` mode) and every verdict when it happens, not in
+  a sweep at the end. The phase skills say which events are theirs.
+  `journal.py vocab --shape <type>` prints the payload each one takes, so no skill has to
+  quote it. Five rules keep the recording cheap and honest:
+  - **The stream exists before the first event.** The stream is the branch the work takes
+    (the config's **Branching** pattern), whether or not that branch exists yet. When the
+    status brief lists no stream of that name, the first phase skill to run opens it. It
+    writes `flow-started` in the same append as its own event. The normal case is on `main`,
+    before `workspace` has made the branch. The integration branch is never a stream. "There
+    is no stream yet" is never a reason to skip an event. A session that a lead's brief started
+    reports to that lead, not to the user. Put the lead and the command the brief gives to
+    reach it in `flow-started`'s `report_to`. On a stream that exists already, a `deviation`
+    with `report_to` records it. `handoff` prints the newest one as `report to`, so the
+    session still knows its lead after a `/clear`.
+  - **Pointer, not prose.** The worklog / PRD / ADR holds the text. The event holds `refs`
+    (paths, section anchors, seq numbers) and one sentence. For exactly this reason, the
+    journal refuses a payload over 1 KB on a work stream.
+  - **A phase-owning event records its own phase.** `clarify-passed`, `design-committed`,
+    `verify-run`, `task-done`, `review-verdict` and `capture-done` imply their
+    `phase-entered`, so don't type it around them. You still append `phase-entered` for the
+    phases no event owns: workspace, route-and-map, explore. You also append it whenever you
+    skip a phase, and name the skipped ones in `skipped`.
+  - **One batch per phase boundary.** `append --batch` takes JSONL on stdin. So a boundary
+    that produces two or three events (verify-run + task-done, phase-entered +
+    gate-decision) costs one Bash call rather than three (stdin form: see `verify`). When you
+    chain `--expect <version>` across separate appends, read the new `version` back from each
+    append's output. Don't assume +1: a phase-owning event may write its implied
+    `phase-entered` too, and that transition moves the version as well.
+  - **Say who decided.** A `gate-decision` carries `raised_by`. Use `user` when the user
+    raised or corrected the point. Use `orchestrator` when you asked it or decided it
+    yourself. Pass `--actor user` for a decision the user made, and `--actor orchestrator`
+    (or nothing) otherwise. The commit and publish gates are the exception: the recorder
+    or the user records the go, never you, in any form (form: `review`, **The user's
+    go**). A worker that appends passes `--actor worker`.
+    The form is `role[@label]`. If you omit the label, `append` fills in the session in
+    `CLAUDE_CODE_SESSION_ID`. A shell with no such variable records no session. The
+    sessionless roles `user` and `watcher` never take a session id as their label. A
+    `user` event records the session that wrote it under `data.recorded_by` instead, so
+    the user's decisions still bind this session to the stream. The go rows of the commit
+    and publish gates are the exception: a go request, a witness and a go with the marker
+    `question` or `prompt` bind no session (ADR 0023 §13).
+
+  Hooks capture what the harness can see: artifact writes, session start and end. The Stop
+  hook blocks a session that did one of two things:
+  - ticked build-plan boxes without `task-done`, in a worklog that a live stream owns
+    (the stream's events or its slug name the worklog);
+  - recorded a forced `task-done` that no passing `verify-run` names.
+
+  A finding that is not warranted takes a waiver: a `deviation` with `kind: gate-waived`,
+  the `task_ids` it clears and the reason in `note`. The block text prints the command.
+
+  Nothing checks the phase events (`phase-entered`, `bug-reproduced`, `debug-root-cause`,
+  `design-committed`, `review-verdict`). The phase skill's own step writes them, in the turn
+  the fact is established, or nobody ever writes them.
+- **Match model tier to the work** (`model-tiers`). When the work is big enough to dispatch,
+  the orchestrator does not type product code. Implement-phase code changes go to worker
+  subagents on Opus or above with self-contained briefs, and only very mechanical sub-work
+  sinks to Sonnet. See `model-tiers` for the worker-brief format and delegation rules.
+- **Test-first on real behavior.** When you add logic or fix a bug, write the failing test
+  before the code (see `implement` / `verify`).
+- **Use `structured-debug`** when the work is a bug, regression, or incident rather than a
+  clean feature.
+- **For a deep security audit or a release check, fire the built-in `/security-review`.** A
+  deep audit fits changes that touch auth, secrets, or any configured security-sensitive area.
+  The in-flow reviewer security lens is a routine sweep, not a full audit. The command reads
+  only commits, so before the commit its diff is empty. `review` (**The security review**)
+  says how the pass runs then. The command runs again on the commit, before the push.
+  Built-in `/simplify` is there for standalone cleanup.
+- **Structured thinking where it pays.** Each phase describes its thinking lens inline and
+  applies the idea by default. The config's **Thinking lenses** section may map phases to
+  actual lens skills to invoke (typically the early, judgment-dense phases: clarify, design).
+  Don't force a thinking lens on routine or trivial work.
+
 ## Running the Explore phase
 
 How you explore depends on the work. Don't reach for the explorer fan by reflex:
@@ -134,33 +220,9 @@ check out themselves.
 Scale it. A one-service change may need one light explorer or none. A cross-cutting feature
 warrants the full 2-3.
 
-When the `orchestration.explore` setting is `workflow` (the default is `agents`), run that
-fan through the `Workflow` tool instead:
-
-- Read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.js` and pass its full
-  text as `script`. Bundled files are outside the working directory, so the tool refuses
-  `scriptPath`.
-- Pass `args = {lenses: [{name, prompt}], brief, model}`, with one entry per lens you would
-  have dispatched.
-- `brief` is **required**. It is the only context the explorers get, so the script throws on
-  an empty one. It carries the config excerpts and recall pointers each explorer needs. It
-  also carries "one paragraph per finding, refs as file:line". Without that line explorer
-  detail is unbounded, and the return object grows past what you want in context.
-- `model` is **required**: one tier below the session, per `model-tiers`. The explore fan
-  has no Opus floor, because the explorers only locate code.
-
-The script returns `{lenses: [{lens, findings}], essentialFiles}`. Each essential file lists
-why every lens flagged it. The script caps the list at 25 files, in order of first mention,
-and at 20 findings per lens; it logs both drops. A lens entry with no `name` or `prompt`
-throws before any agent runs.
-
-A return that carries `aborted` means every lens explorer died and the run explored nothing.
-Treat it as the degradation case, not as "there was nothing to find".
-
-Step 2 is unchanged and non-negotiable: **you still read those files yourself**. The workflow
-locates; you build the understanding. A lens prompt that reads another ref follows the
-fetch-first rule above. If `Workflow` is unavailable or the call is refused, run the explorer
-fan above and record a `deviation`.
+When the `orchestration.explore` setting is `workflow` (the default is `agents`), read
+`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.md` before the fan and run it
+through the `Workflow` tool as that file says.
 
 ## Detect state, then route
 
@@ -249,31 +311,17 @@ way:
 Propose the next phase in one line, then proceed. For the heavier phases, proceed once the user
 confirms.
 
-## Close-out
-
-The user's "merged", or a watcher's `merged` event for the stream's MR/PR, starts it. No hook
-reads the word (ADR 0026), and the user's word is not evidence.
-
-1. Run `journal.py closeout --stream <s>`. Run its observe script in one Bash call, then the
-   printed rerun with `--observed <the directory it printed>`.
-2. `not-merged` (exit 4): stop, append nothing, and say what the forge and git showed.
-3. With `[ask]` steps, ask one `AskUserQuestion`: header `Close-out`, multi-select, one
-   option per `[ask]` step. Then run the printed record with the user's choice.
-4. Run the steps in order: each `[run]` step and the chosen `[ask]` steps; `[skip]` is done.
-   A last step marked `only when the user chose step N` runs only then. When the user chose
-   the steps a `when the user chose` line names, run that line in place of the last step.
-5. Report before the last step: from inside the worktree, it ends the working directory.
-6. Never add `--force`, `-f` or `-D`. A step git refuses stops: quote git and ask the user.
-
-`journal.py sweep` works the same way for dormant streams: observe, show the proposals, and
-after one confirmation run the printed `--apply`. An `unknown` stream is the user's to
-decide; `--apply` appends nothing for it.
-
 Sometimes you read more than one config file: a repo's file and its umbrella's, or a project
 file and the user file. Then, before the first phase, say which file each section in play came
 from. Write one line per section, for example `Worker guardrails: user file`. The layering rule
 in the config callout above decides which file supplies a section. A setting names its own
 source in the status brief's `settings:` line and in `journal.py config`.
+
+## Close-out
+
+When the user says the MR/PR merged, or a watcher's `merged` event names the stream, read
+`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/close-out.md` and run its steps; a sweep of
+dormant streams follows the same file.
 
 ## Scale ceremony to the change
 
@@ -306,129 +354,7 @@ Then the user can pull you back if they wanted more rigor.
 
 ## Epic mode — one issue at a time
 
-Some work is big enough to be an **epic**: decomposed into child issues (via the
-epic-decomposition command the config's **Epic workflow** section names, if any). Do NOT build
-the whole epic in one pass. Track the decomposition as a **parent tracking issue with a
-task-list checklist of child issues**. Use sub-issues / task lists when the tracker supports
-them, and a plain checklist in the epic PRD when it doesn't. **Each child issue is a separate
-deliverable**: its own branch, its own MR/PR, its own review. Work them one at a time.
-
-- **Loop, issue by issue.** Take the next child issue. Respect the dependency ordering the
-  tracker expresses, e.g. blocked-by links. Run the near-full flow for *that issue*: Workspace
-  (branch named for that issue's id) → Route & Map → Explore (as needed) → Implement → Review
-  **including its acceptance-criteria check** → its own MR/PR.
-- **Pipeline the rounds — don't idle while workers build.** While workers implement issue N,
-  the orchestrator's context is free and cheapest to use. Run Route & Map / Explore / Clarify /
-  Design for issue **N+1** with the user, so a fully specced design is queued when N lands.
-  - Default depth: **1-2 issues ahead**. The config's Epic workflow section may declare a
-    `Design-ahead depth` to go deeper.
-  - Track queued designs as normal worklogs. Mark them queued, not started.
-  - **Staleness rule:** review feedback or a merged MR/PR can change the ground a queued design
-    assumed. At each round boundary, re-validate the next queued design against what actually
-    merged before you implement it. If the assumptions broke, re-open its design.
-- **The stop gates merge-and-build, not design.** Each issue is reviewed and merged
-  independently. Report it done and **wait for the go-ahead** before *merging it or starting to
-  implement* the next issue. Don't silently roll implementation from one issue into the next.
-  - **"Start the next item" is never a go for this one.** A commit needs the user's commit
-    go, and a push or an MR/PR needs the user's publish go: record a `go-requested`, then ask
-    with the gate as the header and the gate word as the first option (form: `review`,
-    **The user's go**). After a reply that is no exact go, record a new `go-requested`
-    and ask one confirming question with the same header; the recorder records the
-    click. Never record a go as the user's yourself, in any form: a PreToolUse hook and
-    the journal refuse it. Journaled projects refuse `mr-opened` unless the newest
-    verdict is an unforced ready one, or the publish go is recorded.
-  - Design-ahead work on upcoming issues is explicitly allowed (and encouraged) during that
-    wait. The gate exists so the user controls what gets built, not to park the orchestrator.
-- **Shared vs per-issue artifacts.** The epic-level PRD and design are shared context, written
-  once at the epic level. Each *issue* still gets its own worklog Build Plan and its own MR/PR.
-  Never collapse several issues into one branch/MR/PR: that breaks separate-deliverable review
-  and traceability.
-- **Finishing the epic's issues ≠ finishing the epic.** Each issue meets *its* acceptance
-  criteria. The epic is done only when its own Definition of Done is met across all of them.
-  Tick each child off the tracking checklist as it merges.
-
-## Always-on disciplines
-
-> **Writing for people.** A report a person reads follows the STE-80 principles: sentences of
-> about 20 words with one idea each, common words, one term per concept, the same term every
-> time, one action per step, active voice, no clause chains joined by dashes or parentheses.
-> Shorter sentences, not fewer facts: every file:line, severity, confidence, failure scenario,
-> command, exit code, count and verdict the report carried stays in it. Code, commands and
-> error text go in fenced blocks, not in prose.
-
-- **Recall early** (`knowledge-base`) at Route & Map and Design. Don't re-derive known
-  conventions.
-- **Verify before "done"** (`verify`) at every completion claim, not just at Review.
-- **Record as you go, on journaled projects.** Append every phase you enter, every gate
-  decision you make (especially in `executive` mode) and every verdict when it happens, not in
-  a sweep at the end. The phase skills say which events are theirs.
-  `journal.py vocab --shape <type>` prints the payload each one takes, so no skill has to
-  quote it. Five rules keep the recording cheap and honest:
-  - **The stream exists before the first event.** The stream is the branch the work takes
-    (the config's **Branching** pattern), whether or not that branch exists yet. When the
-    status brief lists no stream of that name, the first phase skill to run opens it. It
-    writes `flow-started` in the same append as its own event. The normal case is on `main`,
-    before `workspace` has made the branch. The integration branch is never a stream. "There
-    is no stream yet" is never a reason to skip an event. A session that a lead's brief started
-    reports to that lead, not to the user. Put the lead and the command the brief gives to
-    reach it in `flow-started`'s `report_to`. On a stream that exists already, a `deviation`
-    with `report_to` records it. `handoff` prints the newest one as `report to`, so the
-    session still knows its lead after a `/clear`.
-  - **Pointer, not prose.** The worklog / PRD / ADR holds the text. The event holds `refs`
-    (paths, section anchors, seq numbers) and one sentence. For exactly this reason, the
-    journal refuses a payload over 1 KB on a work stream.
-  - **A phase-owning event records its own phase.** `clarify-passed`, `design-committed`,
-    `verify-run`, `task-done`, `review-verdict` and `capture-done` imply their
-    `phase-entered`, so don't type it around them. You still append `phase-entered` for the
-    phases no event owns: workspace, route-and-map, explore. You also append it whenever you
-    skip a phase, and name the skipped ones in `skipped`.
-  - **One batch per phase boundary.** `append --batch` takes JSONL on stdin. So a boundary
-    that produces two or three events (verify-run + task-done, phase-entered +
-    gate-decision) costs one Bash call rather than three (stdin form: see `verify`). When you
-    chain `--expect <version>` across separate appends, read the new `version` back from each
-    append's output. Don't assume +1: a phase-owning event may write its implied
-    `phase-entered` too, and that transition moves the version as well.
-  - **Say who decided.** A `gate-decision` carries `raised_by`. Use `user` when the user
-    raised or corrected the point. Use `orchestrator` when you asked it or decided it
-    yourself. Pass `--actor user` for a decision the user made, and `--actor orchestrator`
-    (or nothing) otherwise. The commit and publish gates are the exception: the recorder
-    or the user records the go, never you, in any form (form: `review`, **The user's
-    go**). A worker that appends passes `--actor worker`.
-    The form is `role[@label]`. If you omit the label, `append` fills in the session in
-    `CLAUDE_CODE_SESSION_ID`. A shell with no such variable records no session. The
-    sessionless roles `user` and `watcher` never take a session id as their label. A
-    `user` event records the session that wrote it under `data.recorded_by` instead, so
-    the user's decisions still bind this session to the stream. The go rows of the commit
-    and publish gates are the exception: a go request, a witness and a go with the marker
-    `question` or `prompt` bind no session (ADR 0023 §13).
-
-  Hooks capture what the harness can see: artifact writes, session start and end. The Stop
-  hook blocks a session that did one of two things:
-  - ticked build-plan boxes without `task-done`, in a worklog that a live stream owns
-    (the stream's events or its slug name the worklog);
-  - recorded a forced `task-done` that no passing `verify-run` names.
-
-  A finding that is not warranted takes a waiver: a `deviation` with `kind: gate-waived`,
-  the `task_ids` it clears and the reason in `note`. The block text prints the command.
-
-  Nothing checks the phase events (`phase-entered`, `bug-reproduced`, `debug-root-cause`,
-  `design-committed`, `review-verdict`). The phase skill's own step writes them, in the turn
-  the fact is established, or nobody ever writes them.
-- **Match model tier to the work** (`model-tiers`). When the work is big enough to dispatch,
-  the orchestrator does not type product code. Implement-phase code changes go to worker
-  subagents on Opus or above with self-contained briefs, and only very mechanical sub-work
-  sinks to Sonnet. See `model-tiers` for the worker-brief format and delegation rules.
-- **Test-first on real behavior.** When you add logic or fix a bug, write the failing test
-  before the code (see `implement` / `verify`).
-- **Use `structured-debug`** when the work is a bug, regression, or incident rather than a
-  clean feature.
-- **For a deep security audit or a release check, fire the built-in `/security-review`.** A
-  deep audit fits changes that touch auth, secrets, or any configured security-sensitive area.
-  The in-flow reviewer security lens is a routine sweep, not a full audit. The command reads
-  only commits, so before the commit its diff is empty. `review` (**The security review**)
-  says how the pass runs then. The command runs again on the commit, before the push.
-  Built-in `/simplify` is there for standalone cleanup.
-- **Structured thinking where it pays.** Each phase describes its thinking lens inline and
-  applies the idea by default. The config's **Thinking lenses** section may map phases to
-  actual lens skills to invoke (typically the early, judgment-dense phases: clarify, design).
-  Don't force a thinking lens on routine or trivial work.
+When the work is an epic of child issues, read
+`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/epic-mode.md` before you take the first child
+issue, at each round boundary (an issue merges or the next one starts), and before you queue
+a design ahead.

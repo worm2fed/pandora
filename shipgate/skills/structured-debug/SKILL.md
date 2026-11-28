@@ -45,9 +45,10 @@ The suspect ranking is where to look first, not a verdict. Say so.
 > that name in the status brief? Then open it with `flow-started {request, branch}` in the same
 > append as the first event. A bug reported on `main` before any branch exists is the normal
 > case, not a reason to skip. Two events are owed here: `bug-reproduced` at step 2 and
-> `debug-root-cause` at step 4. Append each one in the step that establishes it (the form is
-> under **Record the diagnosis**). The Stop hook checks neither, so the step is the only thing
-> that writes them. A standalone "which file?" ask establishes neither and records nothing.
+> `debug-root-cause` at step 4. Append each one in the step that establishes it (the forms are
+> in `${CLAUDE_PLUGIN_ROOT}/skills/structured-debug/references/record.md`: read it before the
+> first append). The Stop hook checks neither, so the step is the only thing that writes them.
+> A standalone "which file?" ask establishes neither and records nothing.
 
 ## Steps
 
@@ -118,10 +119,10 @@ The suspect ranking is where to look first, not a verdict. Say so.
    history, so `suspects` still sets the order. Relay a top-level `advisory` as one line.
    When the code graph is absent, this step is as before, plus that one advisory line.
 
-   **Journaled: append `bug-reproduced` now**, the moment the repro fails the way the report
-   says. The event carries expected vs actual in one sentence and `refs` to where the steps
-   live. The steps and the environment fingerprint stay in the worklog or on the issue, not
-   in the event.
+   **Journaled: append `bug-reproduced` now** (form: `references/record.md`), the moment the
+   repro fails the way the report says. The event carries expected vs actual in one sentence
+   and `refs` to where the steps live. The steps and the environment fingerprint stay in the
+   worklog or on the issue, not in the event.
 
 3. **Hypothesize and test — one variable at a time.** For each hypothesis, write down three
    things. First, the evidence you'd see if it's true. Second, what you'd see if it's
@@ -166,10 +167,11 @@ The suspect ranking is where to look first, not a verdict. Say so.
    it, the spec was ambiguous, a cross-repo contract drifted, a migration went unrefreshed.
    That one line turns a fixed bug into a pattern the team can act on.
 
-   **Journaled: append `debug-root-cause` the moment the cause is confirmed.** Include the
-   introducing commit once you have it. In any case, append before step 5. The root-cause
-   report, the ledger jot and this event describe one fact, and they land in the same turn.
-   A diagnosis delivered without the event leaves the stream saying nothing happened.
+   **Journaled: append `debug-root-cause` the moment the cause is confirmed** (form:
+   `references/record.md`). Include the introducing commit once you have it. In any case,
+   append before step 5. The root-cause report, the ledger jot and this event describe one
+   fact, and they land in the same turn. A diagnosis delivered without the event leaves the
+   stream saying nothing happened.
 
 5. **Jot the trap to the ledger — now, before the fix plan.** The confirmed cause is the
    moment the learning exists in full. By the time the fix is verified and reported, the
@@ -224,53 +226,3 @@ a product/domain store. The default is an ADR if it changed a decision, otherwis
 docs note. Capture the diagnosis and the fix, so the next person (or the next you) doesn't
 re-derive it from scratch. The ledger line from step 5 is its raw material. If it is not
 there, a step was skipped. Write it before the report, not instead of it.
-
-## Record the diagnosis (journaled projects)
-
-The appends in steps 2 and 4 take this form. The stream is the one named in the pre-flight
-above (`fix/1290-date-off-by-one`: one stream per issue, like any other flow). The event
-gives the diagnosis by pointer:
-
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
-  --stream <branch> --type debug-root-cause \
-  --data '{"cause":"<one sentence>","introduced_by":"<commit>","refs":["docs/prd/<slug>.worklog.md#root-cause"]}'
-```
-
-When the stream does not exist yet, open it and record into it in one `--batch` (JSONL on
-stdin; for the stdin form, see `verify`). A missing stream is never a reason to wait for a
-branch:
-
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append --stream fix/<slug> --batch <<'EOF'
-{"type":"flow-started","data":{"request":"<the report, one line>","branch":"fix/<slug>"}}
-{"type":"debug-root-cause","data":{"cause":"<one sentence>","introduced_by":"<commit>","refs":["<where the evidence lives>"]}}
-EOF
-```
-
-On a journaled project the diagnosis is not delivered until its event is in. The report and
-the append go out in the same turn. Four events carry a debug flow, and you append each one
-when it happens:
-- `bug-reproduced`, once expected vs actual is pinned down.
-- `debug-root-cause`, when the cause is established.
-- `gate-decision`, for every fork you settle on the way to the fix. *That is the event for a
-  decision*, whatever you would naturally call it. It carries `raised_by`: `user` when the
-  user raised or corrected the point, `orchestrator` when you asked or decided it. Add
-  `--actor user` for the user's own calls.
-- `verify-run`, for the evidence the fix holds. That is exactly what the failing-test-first
-  run produces.
-
-**`bug-reproduced` and `debug-root-cause` are the two that bloat — pointer, not prose.** The
-repro steps, the environment fingerprint, the hypothesis table and the evidence trail live in
-the worklog or on the tracker issue. The event carries one sentence plus `refs` naming the
-section that holds them. The journal refuses a payload over 1 KB for exactly that reason. A
-diagnosis pasted into the journal is a diagnosis nobody can search, review or reuse.
-
-**Use the canonical names and shapes.** `journal.py vocab` lists the types, and
-`vocab --shape <type>` prints the payload each one takes. `append` refuses anything else. An
-event named something plausible-but-unlisted is inert: it records, but no gate or report
-ever reads it, and that looks like success. If a debug flow genuinely needs a concept the
-vocabulary lacks, mint it deliberately with `--new-type`. Do not invent a near-miss of a
-name that already exists. A missing or unreadable database is an infrastructure failure,
-not a reason to skip the append. Surface it loudly. Continue un-journaled only with the
-user's acknowledgement.

@@ -1422,7 +1422,8 @@ class TestVocabCommand(JournalTestCase):
         module = load_journal_module()
         skills = TESTS_DIR.parent / "skills"
         documented = set()
-        for skill in skills.rglob("SKILL.md"):
+        # ADR 0041 moved record forms into references/*.md; they document types too.
+        for skill in [*skills.rglob("SKILL.md"), *skills.glob("*/references/*.md")]:
             for line in skill.read_text(encoding="utf-8").splitlines():
                 if "--type" in line:
                     parts = line.split("--type")[1].split()
