@@ -1,6 +1,6 @@
 ---
 name: knowledge-base
-description: Use to pull prior context before routing/design/debugging, to jot a mid-flow learning, or to record something a future session would re-derive. Triggers: "what do we know about X", "capture this for the team", "log this to the knowledge base", "triage the ledger", end of a feature. The durable knowledge layer, routed by type — recall before non-trivial work, append quick learnings to the project ledger as they happen, and capture/promote after, sending each learning to the store the project config declares for its type (repo docs by default). Prefer this over Claude's built-in session memory for any feature, domain, or convention learning.
+description: Recall and capture of project knowledge, routed by type to the stores the project config declares (repo docs by default). Use for "what do we know about X", "capture this for the team", "log this to the knowledge base", "note for later", "triage the ledger", a learning to jot mid-flow, and the Capture phase at the end of a feature. Prefer it over the built-in session memory for domain, convention and feature learnings.
 ---
 
 # Knowledge base

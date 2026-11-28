@@ -22,7 +22,8 @@ One class per claim:
   idea.
 - ``TestMovedSignalClaims`` (FR-020, T022): the rankings of 08 and 10 and the blast radius
   of 72, which left the eval set, hold on the scaffolded fixtures.
-- ``TestProbeCases`` (FR-016 to FR-018, T026): the 19 probe cases and their probe.json.
+- ``TestProbeCases`` (FR-016 to FR-018, T026): the 23 probe cases (19 from #28, 4 positive ones from
+  #32) and their probe.json.
 - ``TestFixtureCases`` (FR-019, T027): 13 and 72 are fixture-only; 12, 14 and 75 are gone.
 - ``TestSets`` (FR-028, SC-007, T035): sets.json covers the harness's 42 cases once each.
 
@@ -176,7 +177,8 @@ class TestNoLiteralDeadlineDate(ScaffoldCase):
     def test_every_revisit_date_is_30_days_ahead_at_scaffold_time(self):
         cases = sorted(f.parent for f in EVALS.glob("*/fixture.sh")
                        if "REVISIT_DATE" in f.read_text(encoding="utf-8"))
-        self.assertEqual(len(cases), 9, [c.name for c in cases])
+        # 9 graded or probe cases, plus the copies in the probes 84 and 86 (#32).
+        self.assertEqual(len(cases), 11, [c.name for c in cases])
         for case in cases:
             with self.subTest(case=case.name):
                 tmp = self.tmp / case.name
@@ -349,6 +351,11 @@ PROBES = {
                                    "zero": {"edit": [], "write": ["app/docs/"]}},
     "67-big-neg-one-line": {"skill": "route-and-map", "fires": False,
                             "zero": {"bash": [r"journal\.py"]}},
+    # ADR 0039 (#32): the positive probes that guard the shorter descriptions.
+    "83-verify-tell-me-done": {"skill": "verify", "fires": True},
+    "84-review-re-review-fix": {"skill": "review", "fires": True},
+    "85-kb-recall-probe": {"skill": "knowledge-base", "fires": True},
+    "86-feature-resume": {"skill": "feature", "fires": True},
 }
 
 HARNESS_FILES = ("prompt.md", "case.yaml", "graders")
@@ -369,8 +376,8 @@ class TestProbeCases(unittest.TestCase):
     """FR-016 to FR-018 (T026): a probe case keeps its fixture, holds the prompt as probe.md
     and the expectation as probe.json, and holds nothing the harness would run (ADR 0036)."""
 
-    def test_the_table_holds_19_cases(self):
-        self.assertEqual(len(PROBES), 19)
+    def test_the_table_holds_23_cases(self):
+        self.assertEqual(len(PROBES), 23)
 
     def test_each_probe_case_has_the_probe_files_and_no_harness_files(self):
         for name in PROBES:
@@ -439,7 +446,7 @@ class TestSets(unittest.TestCase):
 
     def test_the_set_sizes(self):
         sizes = {k: len(v) for k, v in self.sets.items()}
-        self.assertEqual(sizes, {"kept": 22, "guards": 2, "ablation-32": 17, "probes": 19,
+        self.assertEqual(sizes, {"kept": 22, "guards": 2, "ablation-32": 17, "probes": 23,
                                  "parked": 1})
 
     def test_the_eval_sets_are_exactly_the_harness_case_list(self):

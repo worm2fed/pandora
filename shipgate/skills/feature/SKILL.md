@@ -1,6 +1,6 @@
 ---
 name: feature
-description: Orchestrator for lean, gate-driven feature and bug work — detects which phase a piece of work is in (from the flow journal, or the PRD/ADR/worklog present), proposes the next phase, and routes to the right phase skill. Use when starting a feature or bug, asking "what's next", resuming work, or invoking /shipgate. For a standalone question — which file has the bug, what does this change affect, rank the changed files by risk — go straight to structured-debug, route-and-map or review rather than through the orchestrator. Scales ceremony to the size of the change, and drives epics issue-by-issue — each child issue a separate deliverable with its own flow and a stop between them. Also use when the user says the PR or MR merged (it computes the close-out from forge and git evidence: the ordered local steps and one question for the project's own steps), or asks to close or sweep stale streams.
+description: Orchestrator of the gate-driven flow for a feature or a bug. Finds the phase from the flow journal or the artifacts on disk and routes to the phase skill. Use when the user starts a feature or bug, asks "what's next", resumes work, invokes /shipgate, says the PR or MR merged (it computes the close-out), or asks to close or sweep stale streams. Not for a standalone question that one phase skill answers.
 ---
 
 # Feature orchestrator
@@ -210,8 +210,8 @@ Three rules follow because the journal is the position of record:
   acknowledgement.
 
 **Un-journaled projects** (the journaled test above fails): infer the position from what
-exists, with the same semantics. If the project looks like it would benefit, offer
-`/shipgate:setup` once, briefly. Don't nag.
+exists, with the same semantics. If the project looks like it would benefit, ask the user to
+run `/shipgate:setup`, once and briefly: only the user can start `setup` (ADR 0040). Don't nag.
 
 The phase semantics (what each position means and where it goes next) are the same either
 way:

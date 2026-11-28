@@ -1,6 +1,7 @@
 ---
 name: setup
-description: Bootstrap a project for shipgate — detect its shape, interview with recommended defaults, then write the `.claude/shipgate.json` settings file, the prose config `.claude/shipgate.md`, and initialize the flow journal; in update mode, move the legacy setting lines of an older `shipgate.md` into the settings files, with the diff shown before any write. Use when asked to set up, bootstrap, or configure shipgate in a repo, when `/shipgate:setup` is invoked, when changing a setting such as the artifact homes, the autonomy mode or the journal location later (re-running enters update mode), when the status brief says legacy lines are still read, or when the orchestrator hits a project with no config and no journal. Not for reading a setting's value: `journal.py config <key>` prints it.
+description: Bootstrap or reconfigure shipgate in a project: detect its shape, interview with defaults, write `.claude/shipgate.json` and `.claude/shipgate.md`, and create the flow journal. Re-run it to change a setting or to move the legacy lines of an older config.
+disable-model-invocation: true
 ---
 
 # Setup
