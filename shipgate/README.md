@@ -208,7 +208,7 @@ What the sections configure:
 - `clarify` — the Clarify gate: coverage scan, prioritized questions, writes the PRD (FR-###/SC-###).
 - `design` — parallel architects → recommendation → ADR(s) + worklog (Design + Build Plan).
 - `implement` — reuse-first execution, breaking-change discipline, per-task `verify`.
-- `review` — parallel reviewers report everything scored (coverage over self-filtering); a separate orchestrator pass filters at ≥80 confidence. A canon lens loads the config's style skills when it names any. Plus CLAUDE.md compliance, acceptance-criteria check, final `verify`. Also answers a standalone "rank the changed files by risk", and the re-review after a round of fixes ("I've addressed F1 and F2 — good to push?"), scoped to the fix diff.
+- `review` — parallel reviewers report everything scored (coverage over self-filtering); a separate orchestrator pass filters at ≥80 confidence. A canon lens loads the config's style skills when it names any. A shape lens reviews type design, ownership, placement, duplicates and abstractions when the diff has type surface. Plus CLAUDE.md compliance, acceptance-criteria check, final `verify`. Also answers a standalone "rank the changed files by risk", and the re-review after a round of fixes ("I've addressed F1 and F2 — good to push?"), scoped to the fix diff.
 - `verify` _(cross-cutting)_ — no "done" without fresh command evidence. A UI task (the `ui.globs` setting) also needs a registered screenshot at each width of `ui.widths`, read by the one who took it, or a recorded reason why none could be taken (ADR 0031).
 - `model-tiers` _(cross-cutting)_ — the orchestrator never types product code; implementation goes to worker subagents one tier below the session but never below Opus, and only very mechanical sub-work sinks to the cheapest capable tier.
 - `knowledge-base` _(cross-cutting)_ — recall/capture durable knowledge, routed by type to the stores the project config declares (default: repo docs). Named to avoid colliding with Claude's built-in session memory.
@@ -234,7 +234,7 @@ The lens text is condensed from [cc-thinking-skills](https://github.com/tjboudre
 
 - `code-explorer` — grounded exploration, file:line, essential-files list; reads refs that are not checked out and the history with read-only git (the orchestrator fetches first).
 - `code-architect` _(opus)_ — one committed design philosophy per instance.
-- `code-reviewer` _(opus)_ — every finding scored (confidence + severity), file:line; the orchestrator filters. Can load a skill, for the canon lens.
+- `code-reviewer` _(opus)_ — every finding scored (confidence + severity), file:line; the orchestrator filters. Can load a skill, for the canon and shape lenses.
 
 **Scripts** (Python 3 stdlib)
 
@@ -588,6 +588,11 @@ list cited as `[signals]` evidence), `implement` and `design` (prefer the proven
 and optionally explorer and worker briefs. No git, a shallow clone, an empty history or no
 adapter → one line saying why, exit 0, the phase runs as before. Output carries counts and
 shares, never author names.
+
+With `--diff`, `hotspots --json` prints `type_surface`: per changed file, its language
+family, and a `value` of `true` (a code file or an interface definition changed), `false`
+(docs, config, CI or migrations only) or `null` (a file of no known family). The review runs
+its shape lens unless `value` is `false`.
 
 `hotspots --json` also prints `ranking`: the top 5 files in its own order, each with its
 `fix`, `churn` and `fan_in` labels, and the structure `source` (ADR 0013). `design` copies

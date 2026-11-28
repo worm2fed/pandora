@@ -1235,6 +1235,364 @@ class TestUiFlag(SignalsCase):
 
 
 # ---------------------------------------------------------------------------
+# #87 T010 — type surface in `hotspots --diff`
+# ---------------------------------------------------------------------------
+
+
+class TestTypeSurface(SignalsCase):
+    """`hotspots --diff --json` reports `type_surface`: each changed file's family, its
+    surface from the family alone (a code or interface file is surface, whatever the
+    change), and one value — true when any file has surface, null when none has and one
+    is unknown, false when every file has none. The rules live in signals.py only; one
+    fixture repository per family pins them (ADR 0037, amended 2026-11-28).
+
+    Each fixture commits BASE on `main`, then works on `feature/x`: COMMITTED changes
+    are a commit there, CHANGES stay in the working tree. A file maps to its contents;
+    None removes it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+
+    def fixture(self, base, committed=None, changes=None, name="repo"):
+        repo = FixtureRepo(self.tmp / name)
+        repo.commit("initial import", ts(2020, 1, 1), writes=base)
+        repo.git("checkout", "-q", "-b", "feature/x")
+        if committed:
+            writes = {p: t for p, t in committed.items() if t is not None}
+            removes = [p for p, t in committed.items() if t is None]
+            repo.commit("feat: change the library", ts(2020, 2, 1), writes=writes,
+                        removes=removes)
+        for path, text in (changes or {}).items():
+            if text is None:
+                (repo.path / path).unlink()
+            else:
+                repo.write(path, text)
+        return repo
+
+    def payload(self, repo, *args):
+        return self.signals_json("hotspots", "--repo", repo.path, "--graph", "off",
+                                 *args)
+
+    def surface(self, repo, rev="main"):
+        return self.payload(repo, "--diff", rev)["type_surface"]
+
+    def assert_surface(self, repo, expected, value, rev="main"):
+        """EXPECTED maps each path to (family, surface); `files` is in path order."""
+        got = self.surface(repo, rev)
+        self.assertEqual(set(got), {"value", "files"})
+        for entry in got["files"]:
+            self.assertEqual(set(entry), {"path", "family", "surface"}, entry)
+        self.assertEqual({f["path"]: (f["family"], f["surface"]) for f in got["files"]},
+                         expected)
+        self.assertEqual([f["path"] for f in got["files"]], sorted(expected))
+        self.assertIs(got["value"], value)
+        return got
+
+    def test_typescript_and_javascript(self):
+        repo = self.fixture(
+            base={"src/books.ts": "const shelf = 'A';\n",
+                  "src/schema.ts": "import { z } from 'zod';\n",
+                  "src/states.ts": "import { Type } from '@sinclair/typebox';\n",
+                  "types/library.d.ts": "declare namespace Library {\n}\n",
+                  "src/count.js": "function count(books) {\n  return books.length;\n}\n",
+                  "web/BookCard.vue": "<script setup lang=\"ts\">\n</script>\n",
+                  "src/loans.mts": "const days = 14;\n",
+                  "src/members.tsx": "const shelf = 'B';\n"},
+            committed={
+                "src/loans.mts": "const days = 14;\n"
+                                 "export function dueIn(d: number): number { return d; }\n",
+                "src/members.tsx": "const shelf = 'B';\n"
+                                   "type MemberProps = { name: string };\n"},
+            changes={
+                "src/books.ts": "const shelf = 'A';\n"
+                                "export interface Book {\n  title: string;\n}\n",
+                "src/schema.ts": "import { z } from 'zod';\n"
+                                 "const loanSchema = z.object({ days: z.number() });\n",
+                "src/states.ts": "import { Type } from '@sinclair/typebox';\n"
+                                 "const LoanState = Type.Union([Type.Literal('open')]);\n",
+                "types/library.d.ts": "declare namespace Library {\n"
+                                      "  dueDate: string;\n}\n",
+                "src/count.js": "function count(books) {\n"
+                                "  const total = books.length;\n"
+                                "  return books.length;\n}\n",
+                "web/BookCard.vue": "<script setup lang=\"ts\">\n"
+                                    "const props = defineProps<{ title: string }>();\n"
+                                    "</script>\n"})
+        self.assert_surface(repo, {
+            "src/books.ts": ("typescript", True),
+            "src/schema.ts": ("typescript", True),
+            "src/states.ts": ("typescript", True),
+            "types/library.d.ts": ("typescript", True),
+            "src/count.js": ("typescript", True),
+            "web/BookCard.vue": ("typescript", True),
+            "src/loans.mts": ("typescript", True),
+            "src/members.tsx": ("typescript", True)}, True)
+
+    def test_python(self):
+        repo = self.fixture(
+            base={"library/models.py": "\"\"\"Models.\"\"\"\n",
+                  "library/service.py": "def renew(loan):\n    return loan\n",
+                  "library/limits.py": "import os\n",
+                  "library/_helpers.py": "import os\n",
+                  "library/kinds.py": "from typing import Literal\n",
+                  "library/stubs.pyi": "import os\n"},
+            committed={"library/stubs.pyi": "import os\n"
+                                            "def due(days: int) -> int: ...\n"},
+            changes={
+                "library/models.py": "\"\"\"Models.\"\"\"\nclass Member:\n    pass\n",
+                "library/service.py": "def renew(loan):\n    days = 14\n"
+                                      "    return loan\n",
+                "library/limits.py": "import os\nMAX_LOANS = 5\n",
+                "library/_helpers.py": "import os\ndef _fold(rows):\n    return rows\n",
+                "library/kinds.py": "from typing import Literal\n"
+                                    "LoanState = Literal[\"open\", \"closed\"]\n"})
+        self.assert_surface(repo, {
+            "library/models.py": ("python", True),
+            "library/service.py": ("python", True),
+            "library/limits.py": ("python", True),
+            "library/_helpers.py": ("python", True),
+            "library/kinds.py": ("python", True),
+            "library/stubs.pyi": ("python", True)}, True)
+
+    def test_go(self):
+        head = "package loans\n"
+        repo = self.fixture(
+            base={f"loans/{n}.go": head
+                  for n in ("loan", "fees", "calc", "limits", "methods")},
+            changes={
+                "loans/loan.go": head + "type Loan struct {\n\tDays int\n}\n",
+                "loans/fees.go": head + "func LateFee(days int) int {\n"
+                                        "\treturn days\n}\n",
+                "loans/calc.go": head + "func lateDays(days int) int {\n"
+                                        "\treturn days\n}\n",
+                "loans/limits.go": head + "const MaxRenewals = 3\n",
+                "loans/methods.go": head + "func (l Loan) Renew() Loan {\n"
+                                           "\treturn l\n}\n"})
+        self.assert_surface(repo, {
+            "loans/loan.go": ("go", True),
+            "loans/fees.go": ("go", True),
+            "loans/calc.go": ("go", True),
+            "loans/limits.go": ("go", True),
+            "loans/methods.go": ("go", True)}, True)
+
+    def test_rust(self):
+        head = "use std::fmt;\n"
+        repo = self.fixture(
+            base={f"src/{n}.rs": head
+                  for n in ("member", "fees", "calc", "limits", "shelf")},
+            changes={
+                "src/member.rs": head + "struct Card {\n    id: u32,\n}\n",
+                "src/fees.rs": head + "pub fn late_fee(days: u32) -> u32 {\n"
+                                      "    days\n}\n",
+                "src/calc.rs": head + "fn days_between(a: u32, b: u32) -> u32 {\n"
+                                      "    b - a\n}\n",
+                "src/limits.rs": head + "pub const MAX_LOANS: u32 = 5;\n",
+                "src/shelf.rs": head + "pub(crate) trait Shelved {}\n"})
+        self.assert_surface(repo, {
+            "src/member.rs": ("rust", True),
+            "src/fees.rs": ("rust", True),
+            "src/calc.rs": ("rust", True),
+            "src/limits.rs": ("rust", True),
+            "src/shelf.rs": ("rust", True)}, True)
+
+    def test_jvm_and_dotnet(self):
+        repo = self.fixture(
+            base={"src/Book.java": "package library;\n",
+                  "src/Shelf.kt": "package library\n",
+                  "src/Loans.cs": "namespace Library;\n",
+                  "src/Fees.scala": "package library\n",
+                  "src/Branch.swift": "import Foundation\n",
+                  "src/Catalog.fs": "module Catalog\n"},
+            changes={
+                "src/Book.java": "package library;\npublic record Book(String title) {}\n",
+                "src/Shelf.kt": "package library\ndata class Shelf(val code: String)\n",
+                "src/Loans.cs": "namespace Library;\n"
+                                "    public Loan Renew(Loan loan) => loan;\n",
+                "src/Fees.scala": "package library\n"
+                                  "  private def lateDays(a: Int): Int = a\n",
+                "src/Branch.swift": "import Foundation\n"
+                                    "struct Branch {\n    let code: String\n}\n",
+                "src/Catalog.fs": "module Catalog\nlet count = 3\n"})
+        self.assert_surface(repo, {
+            "src/Book.java": ("jvm", True),
+            "src/Shelf.kt": ("jvm", True),
+            "src/Loans.cs": ("jvm", True),
+            "src/Fees.scala": ("jvm", True),
+            "src/Branch.swift": ("jvm", True),
+            "src/Catalog.fs": ("jvm", True)}, True)
+
+    def test_interface_definitions_and_a_schema_json_over_plain_json(self):
+        repo = self.fixture(
+            base={"api/library.proto": "syntax = \"proto3\";\n",
+                  "api/schema.graphql": "type Query {\n  books: [Book]\n}\n",
+                  "schemas/loan.schema.json": "{\n  \"type\": \"object\"\n}\n",
+                  "openapi.yaml": "openapi: 3.0.0\n",
+                  "api/member.avsc": "{\"type\": \"record\", \"name\": \"Member\"}\n",
+                  "config/app.json": "{}\n"},
+            changes={
+                "api/library.proto": "syntax = \"proto3\";\n"
+                                     "message Book {\n  string isbn = 1;\n}\n",
+                "api/schema.graphql": "# lists every book\n"
+                                      "type Query {\n  books: [Book]\n}\n",
+                "schemas/loan.schema.json": "{\n  \"type\": \"object\",\n"
+                                            "  \"required\": [\"days\"]\n}\n",
+                "openapi.yaml": "openapi: 3.0.0\ninfo:\n  title: Library\n",
+                "api/member.avsc": "{\"type\": \"record\", \"name\": \"Patron\"}\n",
+                "config/app.json": "{\"shelves\": 3}\n"})
+        self.assert_surface(repo, {
+            "api/library.proto": ("interface", True),
+            "api/schema.graphql": ("interface", True),
+            "schemas/loan.schema.json": ("interface", True),
+            "openapi.yaml": ("interface", True),
+            "api/member.avsc": ("interface", True),
+            "config/app.json": ("none", False)}, True)
+
+    def test_untracked_files_count_by_family_and_excludes_apply(self):
+        repo = self.fixture(
+            base={"src/catalog.ts": "const shelf = 'A';\n",
+                  "dist/bundle.js": "const x = 1;\n",
+                  ".gitignore": "out/\n"},
+            changes={
+                "src/members.ts": "// members\nexport type MemberId = string;\n",
+                "src/scratch.py": "print('hello')\n",
+                "notes/todo.md": "- shelve the returns\n",
+                # Excluded by the default excludes, tracked or not: not listed.
+                "vendor/lib.js": "export const v = 1;\n",
+                "dist/bundle.js": "export const y = 2;\n",
+                # Ignored by .gitignore: not untracked for git, not listed.
+                "out/gen.ts": "export interface Gen {}\n"})
+        self.assert_surface(repo, {
+            "src/members.ts": ("typescript", True),
+            "src/scratch.py": ("python", True),
+            "notes/todo.md": ("none", False)}, True)
+
+    def test_a_removed_file_counts(self):
+        """A deleted code file has surface: the family decides, not the lines left."""
+        repo = self.fixture(
+            base={"src/catalog.ts": "export function findBook(isbn: string) {\n"
+                                    "  return isbn;\n}\nconst shelf = 'A';\n",
+                  "loans/shelf.go": "package loans\n\ntype Shelf struct{}\n"},
+            committed={"loans/shelf.go": None},
+            changes={"src/catalog.ts": "const shelf = 'A';\n"})
+        self.assert_surface(repo, {
+            "src/catalog.ts": ("typescript", True),
+            "loans/shelf.go": ("go", True)}, True)
+
+    def test_any_change_to_a_code_file_counts(self):
+        """No line is read: a body edit and a comment-only edit of a code file are surface,
+        because the review errs toward looking (the user's decision of 2026-11-28)."""
+        repo = self.fixture(
+            base={"src/count.ts": "function count(books: string[]): number {\n"
+                                  "  return books.length;\n}\n",
+                  "library/models.py": "import os\n"},
+            changes={"src/count.ts": "function count(books: string[]): number {\n"
+                                     "  return books.length + 0;\n}\n",
+                     "library/models.py": "import os\n\n# class Member:\n#   pass\n"})
+        self.assert_surface(repo, {"src/count.ts": ("typescript", True),
+                                   "library/models.py": ("python", True)}, True)
+
+    def test_a_docs_only_diff_is_false(self):
+        names = ("README.md", "docs/guide.rst", ".github/workflows/ci.yml",
+                 "db/migrations/0002_loans.sql", "styles/site.css",
+                 "scripts/release.sh", "config/library.toml", ".env.example")
+        repo = self.fixture(base={n: "one\n" for n in names},
+                            changes={n: "two\n" for n in names})
+        logo = repo.path / "assets" / "logo.png"
+        logo.parent.mkdir(parents=True)
+        logo.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x01")
+        expected = {n: ("none", False) for n in names}
+        expected["assets/logo.png"] = ("none", False)
+        self.assert_surface(repo, expected, False)
+
+    def test_an_unknown_extension_is_null(self):
+        repo = self.fixture(
+            base={"lib/loans.ex": "defmodule Loans do\nend\n",
+                  "README.md": "# Library\n", "src/books.ts": "const a = 1;\n"},
+            changes={"lib/loans.ex": "defmodule Loans do\n  def renew, do: 1\nend\n",
+                     "README.md": "# Library\n\nBooks and loans.\n"})
+        self.assert_surface(repo, {"lib/loans.ex": ("unknown", None),
+                                   "README.md": ("none", False)}, None)
+        # Surface anywhere wins over an unknown file.
+        repo.write("src/books.ts", "const a = 2;\n")
+        self.assert_surface(repo, {"lib/loans.ex": ("unknown", None),
+                                   "README.md": ("none", False),
+                                   "src/books.ts": ("typescript", True)}, True)
+
+    def test_an_empty_diff_is_false_with_no_files(self):
+        repo = self.fixture(base={"src/books.ts": "const a = 1;\n"})
+        self.assertEqual(self.surface(repo, "HEAD"), {"value": False, "files": []})
+
+    def test_the_key_is_present_with_diff_only(self):
+        repo = self.fixture(base={"src/books.ts": "const a = 1;\n"},
+                            changes={"src/books.ts": "export const a = 1;\n"})
+        self.assertNotIn("type_surface", self.payload(repo))
+        self.assertNotIn("type_surface", self.payload(repo, "--by-dir", "1"))
+        self.assertIn("type_surface", self.payload(repo, "--diff", "main"))
+        self.assertIs(self.payload(repo, "--diff", "main", "--by-dir", "1")
+                      ["type_surface"]["value"], True)
+
+    def test_no_repository_leaves_it_null(self):
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        (plain / "books.ts").write_text("export const a = 1;\n", encoding="utf-8")
+        payload = self.signals_json("hotspots", "--repo", plain, "--diff", "HEAD")
+        self.assertIs(payload["available"], False)
+        self.assertIn("type_surface", payload)
+        self.assertIsNone(payload["type_surface"])
+
+    def test_it_is_computed_when_trajectory_and_structure_are_unavailable(self):
+        # Rust only: no adapter reads it, so structure is unavailable; shallow: no
+        # trajectory. The repository is there, so the surface still is.
+        source = self.fixture(base={"src/fees.rs": "use std::fmt;\n"}, name="source")
+        dst = shallow_clone(source.path, self.tmp / "shallow")
+        (dst / "src" / "fees.rs").write_text(
+            "use std::fmt;\npub fn late_fee() -> u32 { 1 }\n", encoding="utf-8")
+        payload = self.signals_json("hotspots", "--repo", dst, "--graph", "off",
+                                    "--diff", "HEAD")
+        self.assertIs(payload["available"], False)
+        self.assertEqual(payload["type_surface"], {
+            "value": True,
+            "files": [{"path": "src/fees.rs", "family": "rust", "surface": True}]})
+
+    def test_the_table_does_not_change(self):
+        repo = self.fixture(base={"src/books.ts": "const a = 1;\n"},
+                            changes={"src/books.ts": "export interface Book {}\n"})
+        text = self.signals("hotspots", "--graph", "off", "--diff", "main",
+                            "--repo", repo.path).stdout
+        self.assertNotIn("surface", text)
+        self.assertIs(self.surface(repo)["value"], True)
+
+    def test_a_migrations_directory_is_no_surface_in_any_case(self):
+        repo = self.fixture(base={"README.md": "library\n"},
+                            changes={"Data/Migrations/0001_Books.cs":
+                                     "public class Books { }\n"})
+        self.assert_surface(repo, {"Data/Migrations/0001_Books.cs": ("none", False)}, False)
+
+    def test_a_git_failure_leaves_the_flag_null_not_the_call_failed(self):
+        """`hotspots --diff` with a git whose untracked-file listing fails: the call keeps
+        its ranking, and only `type_surface` is null."""
+        repo = self.fixture(base={"src/books.ts": "const a = 1;\n"},
+                            changes={"src/books.ts": "const a = 2;\n"})
+        shim_dir = self.tmp / "bin"
+        shim_dir.mkdir()
+        shim, real_git = shim_dir / "git", shutil.which("git")
+        shim.write_text('#!/bin/sh\nfor arg in "$@"; do [ "$arg" = "--others" ] && exit 128; '
+                        f'done\nexec "{real_git}" "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+        base = hermetic_env()
+        env = dict(base, PATH=f"{shim_dir}{os.pathsep}{base['PATH']}")
+        args = ("hotspots", "--repo", repo.path, "--graph", "off", "--diff", "main")
+        control = self.signals_json(*args)
+        broken = self.signals_json(*args, env=env)
+        self.assertIsNotNone(control["type_surface"])
+        self.assertIsNone(broken["type_surface"])
+        del control["type_surface"], broken["type_surface"]
+        self.assertEqual(broken, control)
+
+
+# ---------------------------------------------------------------------------
 # T005 — trajectory + labels
 # ---------------------------------------------------------------------------
 

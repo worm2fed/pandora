@@ -2,7 +2,7 @@
 type: adr
 title: "0038. The shape rules stay in astrolabe, and shipgate owns the review contract"
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-11-28
 tags:
   - adr
   - shipgate
@@ -83,14 +83,15 @@ worker. The declarations-first round reviews declarations with the shape lens.
 ## Consequences
 
 - Two deliverables with their own versions: astrolabe 0.5.0 (rules and its first tests) and
-  shipgate 0.39.0 (the shape lens, the design and implement reach, tests and one eval case).
+  shipgate 0.40.0 (the shape lens, the design and implement reach, tests and one eval case).
   Neither depends on the other's release: the shape lens loads whatever style skill the
   config names.
 - A project that is not typed-FP pays nothing new unless a diff has type surface, and then
   gets only the lens's language-neutral questions.
 - Users with astrolabe installed need no migration. They get the new rules on update.
 - The canon lens is unchanged. It still loads the configured style skill and reports what
-  breaks its rules. Shape findings and canon findings at one line merge in the dedupe.
+  breaks its rules. The dedupe never merges a shape finding with any finding, a canon
+  finding included (ADR 0037, amendment of 2026-11-28).
 - Design reads the style skill once per stream that decides shapes: a few thousand tokens on
   the session model.
 - The share of main sessions that load the style skill before a code edit becomes a measured

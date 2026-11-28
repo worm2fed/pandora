@@ -80,7 +80,7 @@ agent names: prose uses them exactly as written. Everything else here is a prose
 | **finder / refuter** | The two stages of the review workflow: a finder is a reviewer instance; a refuter tries to disprove one finding with evidence. | — |
 | **brief** | The self-contained instructions handed to a subagent. Qualified by recipient at its first mention in a section (worker brief, reviewer brief, explorer brief); a bare "the brief" later in that section means that one. Contract: `finderBrief`, `brief` args. | *status brief*. |
 | **fan** | The parallel dispatch of 2-3 subagents (explorer fan, reviewer fan). | — |
-| **lens** | Qualified wherever the context does not make the kind clear: a *thinking lens* (a mental model applied at a phase; config `Thinking lenses`), a *review lens* (correctness, conventions+design, simplicity+security, and the *canon lens*), an *explorer lens* (one explorer's focus). | — |
+| **lens** | Qualified wherever the context does not make the kind clear: a *thinking lens* (a mental model applied at a phase; config `Thinking lenses`), a *review lens* (correctness, conventions+design, simplicity+security, the *canon lens* and the *shape lens*), an *explorer lens* (one explorer's focus). | — |
 | **canon lens** | The review lens that holds the style canon: one `code-reviewer` that loads the style skills the config's Style section names and scores each broken canon rule as a convention violation (ADR 0012). Contract: the review workflow's `canon` lens and `styleSkills`. | the *conventions+design* lens (the repo's CLAUDE.md and the agreed design, not the style canon). |
 
 ## Knowledge
@@ -100,6 +100,7 @@ agent names: prose uses them exactly as written. Everything else here is a prose
 | **ruling** | The orchestrator's decision on one finding or on gating a trivial diff, recorded as `gate-decision`. | *verdict*. |
 | **verdict** | Review's outcome: Ready or Not ready (`ready` / `not-ready`). | — |
 | **round** | One review → fix → re-review pass; capped at two. | a worker's dispatch round (model-tiers). |
+| **shape finding** | A finding of the review's shape lens (ADR 0037): a state a declaration in scope allows that the domain forbids, or a second definition, a wrong owner or a wrong place. It states four things: the declaration as written, the forbidden state, the replacement type as code, and a check that the replacement closes that state. Contract: the workflow finding's `shape` object. It dies only on evidence that the type already forbids the state or that the proposal still admits it. | a *canon lens* finding (a broken rule of the named style skill); a correctness finding (a failing input today). |
 
 ## Prose
 
@@ -117,6 +118,7 @@ agent names: prose uses them exactly as written. Everything else here is a prose
 | **risk signals** | Those numbers as presented in an impact map, a brief or a suspect list (the "Risk signals" block). | — |
 | **risk ranking** | The top files of a hotspots call in risk order, with their `fix`, `churn` and `fan_in` labels and the structure `source` (ADR 0013). Contract: the hotspots JSON's `ranking`, carried by `design-committed` and `review-verdict`. | *risk signals* (the whole table); `fileRisk` (the review workflow's path → risk map). |
 | **graph note** | The one line a signals JSON carries when a repository has no usable graph index: why, and how to build one. Contract: `graph_note`. | the *advisory* (shown once per project; the graph note is on every call). |
+| **type surface** | Whether a diff changes a file that can declare types: a code file or an interface definition, decided by the file's family alone, as `scripts/signals.py hotspots --diff` computes it (ADR 0037, amended 2026-11-28). Contract: `type_surface` (`value` `true`, `false` or `null`, and `files`). The review adds the shape lens unless `value` is `false`. | a file's language; the *code graph*. |
 | **fix-rate** | Share of a file's commits that are fixes. Contract spellings: `fix%` (table), `fix_rate` (JSON). | — |
 | **own share** | The current git identity's share of a directory's in-window commits, a number `scripts/signals.py` computes per `--by-dir` row; below 0.10 the row is `unfamiliar`. No name or email leaves the script. Contract: `own_share`, `unfamiliar`, `own_reason`. | *top share* (`top_share`: the share of a file's busiest author, whoever that is). |
 
