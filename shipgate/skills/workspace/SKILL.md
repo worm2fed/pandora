@@ -1,6 +1,6 @@
 ---
 name: workspace
-description: First phase before any feature work — get onto the right branch off a clean base instead of silently building on whatever's checked out. Detects git state, branches off the up-to-date integration branch (main/master/develop, never hardcoded) using the repo's naming convention, confirms before switching, and offers a worktree when isolation is wanted. Use at the very start of a feature/bug, or when resuming and unsure which branch you should be on.
+description: Gets the work onto the right branch off a clean, current base before any feature or bug work. Detects the git state and the integration branch, names the branch by the repo's convention, confirms before switching, and offers a worktree when isolation is wanted. Use at the start of a feature or bug, or when unsure which branch the work belongs on.
 ---
 
 # Workspace

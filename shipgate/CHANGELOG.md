@@ -2,6 +2,34 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.39.0 — shorter skill descriptions, one owner per trigger phrase, and `setup` runs only
+on the user's command (#32, ADR 0039 and ADR 0040).
+
+**The skill listing is 4,814 characters, down from 9,041 (#32, ADR 0039).** The model reads
+the descriptions in every session of every project that enables the plugin. Each
+description now states the ask and the capability the skill computes. Where another skill
+owns a near ask, a "Not for" clause points away from it, and `route-and-map` names the
+owner skills. Each description is at most 600 characters.
+- Eight descriptions are new: `review` (1,495 to 560 characters), `verify` (1,383 to 561),
+  `structured-debug` (1,006 to 537), `feature` (900 to 405), `route-and-map` (764 to 569),
+  `knowledge-base` (647 to 422), `model-tiers` (585 to 390) and `workspace` (451 to 348).
+  `clarify`, `design` and `implement` keep theirs.
+- Each trigger phrase has one owner. "What to check before opening a PR" leaves
+  `route-and-map`; `review`'s "review a change before a push or an MR/PR" covers that ask. `route-and-map` and `feature` no longer repeat the phrases of
+  other skills.
+- A prose test holds the 600-character cap, the 5,000-character total and the table of
+  trigger phrases with their owners.
+- Four positive trigger probes join the `probes` set: `83-verify-tell-me-done`,
+  `84-review-re-review-fix`, `85-kb-recall-probe` and `86-feature-resume`. The set now has
+  23 probes.
+
+**`setup` runs only when the user invokes it (#32, ADR 0040).** Its frontmatter sets
+`disable-model-invocation: true`, so its description leaves the model's listing and the
+model cannot load it with the Skill tool. Its description, for the `/` menu, is 254
+characters, down from 788. Run `/shipgate:setup` to bootstrap a project or
+to change a setting. `feature` now asks the user to run the command. An ask in words, for
+example "switch the autonomy to executive", no longer loads `setup`.
+
 v0.38.1 — an honest verify-run matches the run the hooks saw (#81, ADR 0032 and ADR 0033
 amended).
 

@@ -1,6 +1,6 @@
 ---
 name: model-tiers
-description: Use when starting implementation as the orchestrator, when a task is big enough to split across workers, when writing a worker brief, or when asked to "dispatch this to workers", "orchestrate the implementation", "delegate the coding", or "spawn workers for this". Matches model cost to judgment density — the orchestrator does the judgment work (analysis, design, review, dispatch) instead of typing product code, implementation goes to worker subagents one tier below the session's model but never below Opus, and workers hand mechanical sub-work down (cheaper model, or low effort).
+description: Who types the code. The orchestrator keeps the judgment work (analysis, design, review, dispatch); product code goes to worker subagents one tier below the session but never below Opus, and mechanical work goes lower. Use when starting implementation as the orchestrator, when a build splits across workers, when writing a worker brief, or when asked to dispatch, delegate or spawn workers.
 ---
 
 # Model tiers — orchestrate, don't type

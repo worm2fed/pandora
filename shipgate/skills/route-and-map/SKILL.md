@@ -1,6 +1,6 @@
 ---
 name: route-and-map
-description: Impact analysis for a change — where it belongs and what it touches. Computes the blast radius from the import graph (direct and transitive importers of the changed files) and per-file risk signals from git history, reads the repo's CLAUDE.md files (root + each touched module/service) as the routing source of truth, recalls prior knowledge, and emits an impact map. Use whenever the user asks what a change, commit or diff could affect or break, which files depend on the ones changed, what to check before opening a PR, where new logic belongs, or whether a change spans modules/services — and as the first step of any non-trivial feature or bug, before exploring or designing. Not for a trivial one-line edit (a typo, a comment, a config value) — just make it.
+description: Impact analysis: what a change, commit or diff affects, and where new logic belongs. Computes the blast radius from the import graph (direct and transitive importers, the tests the diff reaches) and reads the repo's CLAUDE.md files as the routing rules. Use when the user asks what a change could affect or break, which files depend on the changed ones, where new logic belongs or whether a change spans modules, and as the first step of a non-trivial feature or bug. Not for a trivial edit, a risk ranking of changed files (review) or finding a bug (structured-debug).
 ---
 
 # Route & Map
