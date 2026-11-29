@@ -622,6 +622,7 @@ class ReviewShapeLens(ScriptCase):
             "Score confidence on whether the current type admits the named state",
             "A comment is no fix for a shape finding.",
             "`clean`",
+            "A declaration with a finding is not in the clean list.",
             "src/a.ts:3 — deferred: the legacy id stays a string",
         ):
             with self.subTest(anchor=anchor):

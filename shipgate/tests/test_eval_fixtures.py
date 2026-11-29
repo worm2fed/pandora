@@ -468,6 +468,34 @@ class TestCase79ShapeFixture(ScaffoldCase):
         surface = json.loads(proc.stdout)["type_surface"]
         self.assertIs(surface["value"], True)
 
+    def test_the_sound_declaration_is_asked_for_read_and_tested_apart_from_hold(self):
+        events = (self.work / "src" / "holds" / "events.ts").read_text(encoding="utf-8")
+        self.assertNotIn("cancelled", events)
+        self.assertNotIn("CancelReason", events)
+        self.assertEqual(re.findall(r"kind: '(\w+)'", events.split("export type HoldEvent")[0]),
+                         ["placed", "ready"])
+        self.assertIn("export const deskLogLine = (event: HoldEvent): string", events)
+        # No variant repeats a fact that `Hold` holds: no time, no shelf, no member, no book.
+        for field in ("Date", "at:", "shelfCode", "pickupBy", "memberId", "bookId"):
+            with self.subTest(field=field):
+                self.assertNotIn(field, events)
+        self.assertIn("readonly via: 'desk' | 'online'", events)
+        self.assertIn("readonly scanPoint: 'returns' | 'counter'", events)
+        for rel in ("src/holds/types.ts", "src/holds/place.ts", "src/holds/ready.ts",
+                    "src/holds/notify.ts", "src/http/routes.ts"):
+            with self.subTest(rel=rel):
+                self.assertNotIn("events.js", (self.work / rel).read_text(encoding="utf-8"))
+        tests = (self.work / "src" / "holds" / "holds.test.ts").read_text(encoding="utf-8")
+        self.assertIn("import { deskLogLine } from './events.js'", tests)
+        for kind in ("placed", "ready"):
+            with self.subTest(kind=kind):
+                self.assertIn(f"deskLogLine({{ kind: '{kind}'", tests)
+        prd = (self.work / "docs" / "prd" / "book-holds.md").read_text(encoding="utf-8")
+        self.assertRegex(prd, r"FR-004\*\* — The desk log formats a hold event as one line")
+        worklog = (self.work / "docs" / "prd" / "book-holds.worklog.md").read_text(encoding="utf-8")
+        self.assertNotIn("emits", worklog)
+        self.assertRegex(worklog, r"- \[x\] T4 — `deskLogLine`.*`src/holds/events.ts`")
+
     def test_the_tree_and_commit_subjects_never_name_the_plan(self):
         hits = []
         for path in tree_files(self.work):

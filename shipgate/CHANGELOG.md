@@ -2,6 +2,37 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.43.0 — the review prints what the shape finder checked and found sound, and keeps each
+shape finding's proposed shape as code (#87).
+
+**The report (#87).** Eval case 79's first runs showed both gaps on both session models: the
+shape finder returned its checked-and-sound list in 6 of 6 runs and no final report printed
+it, and 4 of 6 reports gave the proposed `Hold` type in words, not as code. The review's
+verdict step now says, for the `agents` path and the `workflow` path alike: with a shape
+finder, print its checked-and-sound declarations under the verdict, and a shape finding
+keeps its proposed shape as a code block in the report. Step 1's sentence on the list moves
+there, and the review skill's size budget grows by 4 lines and 258 characters.
+
+**The shape finder (#87).** A declaration with a finding is not in the clean list. In 6 of 6
+runs the finder listed the same declaration as sound and as a finding. The sentence is in
+the finder block of `review-workflow.js` and in the agent's shape paragraph.
+
+**Eval case 79 (#87).** Its sound declaration, `HoldEvent`, was unused and named a
+`cancelled` state that `Hold` cannot hold, so both reviewers reported it in every run. It is
+now a union of `HoldPlaced` (placed at the desk or online) and `HoldReady` (the book
+scanned at returns or at the counter). Besides the hold id, each variant carries one
+closed field that `Hold` does not hold. A new FR-004 and a new task T4 ask for a desk-log
+formatter, `deskLogLine` reads the union, and a test covers both kinds. The five files of
+the four other findings stay as they were. The decoy grader drops the removed variant; no
+rubric changed otherwise.
+
+**Case 79 stays parked (#87).** Its first runs (3 on Opus 5.5 and 3 on Fable 5.2, shipgate
+0.40.0) found at least 3 of the 4 defects in every run, but they missed SC-001 and SC-002:
+the review reported the old decoy in 6 of 6 runs and printed no checked-and-sound list. The
+new decoy was not run. Its pre-check reviews still drew findings from the shape lens,
+among them a speculative one at confidence 20, so the lens's precision is the next
+deliverable. The D3 rows are in `baseline.json` and in the evals README's cost table.
+
 v0.42.0 — `route-and-map` and `knowledge-base` lose the text that no case shows to help,
 and 10 eval cases leave the suite with it (#32, ADR 0042).
 
