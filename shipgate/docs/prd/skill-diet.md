@@ -147,7 +147,7 @@ every session of every project that enables the plugin. The numbers, counts only
   after the diet. *Amended 2026-11-29 (the lead's executive decision, open for the user's
   veto):* three skills are exempt, each held at its budget by the size test: `model-tiers` (258
   lines, 18,446 characters) until #29, `feature` (360 lines, 22,343 characters) and `review`
-  (413 lines, 25,553 characters). Their standing rules sit in the first 16,000 characters
+  (417 lines, 25,811 characters). Their standing rules sit in the first 16,000 characters
   (SC-004).
 - **SC-004** — In `feature` and `review`, each standing rule the worklog lists appears in the
   first 16,000 characters. A prose test pins the anchors.

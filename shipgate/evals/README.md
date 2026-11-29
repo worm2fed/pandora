@@ -162,13 +162,14 @@ with no recorded model.
 
 USD for one batch of 3 runs, agent and judge, from the newest valid results dir of each
 case, model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is
-`--ablation none`; a `with-without` run costs about the sum of the two. A dash: that arm
-did not run for that model. A Fable run costs about 1.98 times an Opus run of the same
-case (median of 24 cases, with arm; 1.97 over 22 cases, bare arm; measured on the
-re-baseline of 2026-11-26 and 27). The Opus cells of 24, 47
-and 55 are from 2026-11-28, and the with cells of 29 from 2026-11-29 (#32). The sum row adds the printed cells. The cases that
-left the suite with part C1 of #32 (17, 25, 30 to 33, 36, 39, 40, 69) and part C2 (54, 74) are in git history; 29
-stays as the with-arm guard of the `route-and-map` cut.
+`--ablation none`; a `with-without` run costs about the sum of the two. A dash: that arm did
+not run for that model. A Fable run costs about 1.98 times an Opus run of the same case
+(median of 24 cases, with arm; 1.97 over 22 cases, bare arm; measured on the re-baseline of
+2026-11-26 and 27). The Opus cells of 24, 47 and 55 are from 2026-11-28, the with cells of 29
+from 2026-11-29 (#32), and the with cells of 79 from 2026-11-29 (#87, shipgate 0.40.0). The
+sum row adds the printed cells. The cases that left the suite with part C1 of #32 (17, 25, 30
+to 33, 36, 39, 40, 69) and part C2 (54, 74) are in git history; 29 stays as the with-arm
+guard of the `route-and-map` cut.
 
 | Case | Set | Opus bare | Opus with | Fable bare | Fable with |
 | --- | --- | --- | --- | --- | --- |
@@ -201,7 +202,8 @@ stays as the with-arm guard of the `route-and-map` cut.
 | 73 | kept | 1.09 | 1.32 | 1.77 | 2.64 |
 | 76 | kept | 1.48 | 2.22 | 2.84 | 4.33 |
 | 77 | kept | 0.82 | 1.36 | 1.64 | 2.73 |
-| **sum** | | 17.17 | 31.28 | 36.25 | 69.12 |
+| 79 | parked | — | 4.74 | — | 6.72 |
+| **sum** | | 17.17 | 36.02 | 36.25 | 75.84 |
 
 Probes, 3 runs each with `--max-turns 4`: the 19 probes of 2026-11-27 cost 8.51 USD on Opus
 and 17.50 USD on Fable. Since 0.39.0 the set holds 23: 83 to 86 are positive probes, like

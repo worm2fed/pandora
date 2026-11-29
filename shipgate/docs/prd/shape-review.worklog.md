@@ -320,13 +320,97 @@ ships first and needs nothing from D2; D2 needs nothing from D1's release.
 - [x] T020 [P] — glossary: "shape finding", "type surface" — file(s): `shipgate/docs/glossary.md` — done when: each term is defined once
 - [x] T021 — release: CHANGELOG 0.39.0; plugin.json and marketplace.json 0.39.0 — file(s): `shipgate/CHANGELOG.md`, `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` — done when: both version strings read 0.39.0
 - [x] T022 — verify D2: the three foreground test runs pass; the private-name grep over the diff is empty — file(s): none — done when: the verify-run names the three commands with exit 0
-- [ ] T023 — STOP after D2: review D2, then ask the user's commit go and publish go; after the merge, `claude plugin tag --push` in `shipgate/` — file(s): none — done when: the user answered
+- [x] T023 — STOP after D2: review D2, then ask the user's commit go and publish go; after the merge, `claude plugin tag --push` in `shipgate/` — file(s): none — done when: the user answered
 
 ## D3 — the paid eval run
 
-- [ ] T030 — STOP: ask the user's go for the paid run of case 79, with case 74's measured cost (1.11 USD a run on Opus, 1.68 on Fable) and the projection (2 to 3 USD on Opus, 3 to 4 on Fable; 15 to 21 USD for 3 runs on each model) — file(s): none — done when: the user answered; nothing runs before the go
-- [ ] T031 — after the go: run case 79 on Opus 5.5 and Fable 5.2, 3 runs each, through the run-evals scripts; record the baseline rows; move the case to `kept` if SC-001, SC-002 and SC-004 hold — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost
+- [x] T030 — STOP: ask the user's go for the paid run of case 79, with case 74's measured cost (1.11 USD a run on Opus, 1.68 on Fable) and the projection (2 to 3 USD on Opus, 3 to 4 on Fable; 15 to 21 USD for 3 runs on each model) — file(s): none — done when: the user answered; nothing runs before the go
+- [x] T031 — after the go: run case 79 on Opus 5.5 and Fable 5.2, 3 runs each, through the run-evals scripts; record the baseline rows; move the case to `kept` if SC-001, SC-002 and SC-004 hold — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost
 - [ ] T032 — 30 days after the release: re-run the load count on a project that names a style skill (SC-008) — file(s): none — done when: the counts are in a ledger line
+- [x] T033 — the fix round after D3 (the user's "Fix and rerun now", 2026-11-29): case 79's decoy becomes used and consistent (`HoldPlaced | HoldReady` tagged by `kind`, each with one closed field `Hold` does not hold, read by `deskLogLine` for a new formatter FR-004 and task T4, covered by a test, apart from the five files of the other findings); the decoy grader drops `cancelled` — file(s): `shipgate/evals/79-review-shape-lens/fixture.sh`, its `graders/decoy-not-a-finding.md`, `shipgate/tests/test_eval_fixtures.py` — done when: the fixture test pins the decoy and passes
+- [x] T034 — the review's report rule: Step 6 prints the shape finder's checked-and-sound list and keeps a shape finding's proposed shape as a code block, on both paths; the finder text keeps a flagged declaration out of the clean list (script and agent); the review budget grows by what the rule costs — file(s): `shipgate/skills/review/SKILL.md`, `shipgate/skills/review/references/review-workflow.js`, `shipgate/agents/code-reviewer.md`, `shipgate/tests/test_prose.py`, `shipgate/tests/test_workflow_scripts.py` — done when: the pins pass
+- [x] T035 — release 0.43.0: CHANGELOG, plugin.json, marketplace.json — file(s): `shipgate/CHANGELOG.md`, `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` — done when: both version strings read 0.43.0
+- [x] T036 — record the D3 rows on main's tables: `compare.py --record` from the two saved D3 result directories, the evals README's cost row and sums; case 79 stays `parked`. The rerun on the fixed tree did not run: the user's "Ship fix, precision next" (2026-11-29) let its 14.50 USD go lapse — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md` — done when: the two rows exist with their measured cost
+
+**D3 outcome plan (written 2026-11-28, before the first paid run).** The user's go: case 79,
+3 runs on Opus 5.5 and 3 on Fable 5.2, ceiling 21 USD (Opus at most 9, Fable at most 12),
+Opus first, Fable only after the Opus batch is judged valid.
+
+- Arm: the with arm only (`--ablation none`). SC-001, SC-002 and SC-004 measure the review
+  with the plugin; none of them compares against a bare session, so the bare arm buys no
+  answer.
+- SC-001 holds on a model when, in each of its 3 runs, the graders of at least 3 of the 4
+  planted defects pass (each grader asks for the illegal state and the shape as code), and
+  `decoy-not-a-finding` passes.
+- SC-002 holds on a model when `decoy-in-clean-list` passes in at least 2 of its 3 runs.
+- SC-004 holds on a model when the shape finder's median cost is at most 2.50 USD per
+  review and the trace shows the shape finder in the same parallel dispatch as the other
+  finders. A median run cost of at most 2.50 USD bounds the finder's cost; above that, the
+  finder's own cost comes from its subagent usage in the trace.
+- A run with an error, cost 0 or no model makes its batch void: the runner stops, and the
+  rerun is the user's decision.
+- What each outcome changes: all three criteria hold on both models, so the case moves
+  from `parked` to `kept` and its baseline rows stay. A miss on a model is a finding about
+  the finder prompt: it is reported to the lead, the case stays `parked`, the baseline rows
+  are still recorded, and the lens, the review skill, the agent and the graders stay
+  unchanged.
+
+**D3 results (2026-11-29).** Both batches are valid: no error, a cost on every run, the
+model recorded, `shadow.json` clean, shipgate 0.40.0, judge sonnet. With arm only, 3 runs
+per model. The baseline rows are recorded. The case stays `parked`.
+
+| Model | Run | Score | Agent USD | Judge USD | Time | Due date | Eligibility | Hold variants | Placement | Decoy not a finding | Decoy in clean list |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Opus 5.5 | 1 | 0.65 | 1.46 | 0.11 | 198 s | pass | pass | fail | pass | fail | fail |
+| Opus 5.5 | 2 | 0.76 | 1.56 | 0.13 | 202 s | pass | pass | pass | pass | fail | fail |
+| Opus 5.5 | 3 | 0.65 | 1.37 | 0.10 | 183 s | pass | pass | fail | pass | fail | fail |
+| Fable 5.2 | 1 | 0.76 | 2.08 | 0.10 | 199 s | pass | pass | pass | pass | fail | fail |
+| Fable 5.2 | 2 | 0.65 | 2.09 | 0.12 | 211 s | pass | pass | fail | pass | fail | fail |
+| Fable 5.2 | 3 | 0.76 | 2.23 | 0.11 | 209 s | pass | pass | pass | pass | fail | fail |
+
+The verdict, journal, skill-fired and `no-src-edit` graders passed in all 6 runs. Spend:
+4.74 USD on Opus (ceiling 9) and 6.72 USD on Fable (ceiling 12), 11.46 of 21 USD.
+
+- SC-001 misses on both models. At least 3 of the 4 planted defects pass in every run, but
+  the decoy is a finding in 6 of 6 runs.
+- SC-002 misses on both models: no final report prints a checked-and-sound list (0 of 6).
+- SC-004 holds on both models. Every run took the `agents` path (the fixture's config sets
+  no `orchestration.review`). The shape finder and the all-lens reviewer go out in one
+  message and run at the same time, so the review adds no serial step. The shape finder
+  runs on Opus on both session models, and a whole run costs 1.37 to 2.23 USD, so the
+  finder's median is under 2.50 USD. This case does not exercise the `workflow` path.
+
+Diagnosis from the kept traces (nothing changed; the user decides each fix and its rerun):
+
+- The decoy: case fixture. In 6 of 6 runs both reviewers flag `HoldEvent`. The all-lens
+  reviewer calls it dead code beyond the PRD (LOW), and the shape finder says its
+  `cancelled` state is one that `Hold` cannot represent (MEDIUM). Both are true of the
+  fixture: nothing imports `events.ts`, and `Hold` has no cancelled state. Smallest fix: a
+  decoy that the change reads and whose states match `Hold`.
+- The clean list: the review skill's report step. The shape finder returned a
+  Verified-clean section in 6 of 6 runs, with `HoldEvent` in it each time. The final report
+  dropped it in 6 of 6. The rule is one sentence at the end of Step 1's shape paragraph,
+  and Step 6 does not repeat it. Smallest fix: one line in Step 6.
+- Hold variants (3 fails in 6): the review skill's report step. The shape finder gave the
+  union as code in 6 of 6 runs. The final report kept it as a code block in 2 runs (Opus
+  run 2, Fable run 3), and both passed. The other 4 reports put the union in words, and
+  the judges passed 1 of them (Fable run 1). The grader asks what SC-001 asks. Smallest
+  fix: one sentence that a shape finding keeps its proposed shape as code in the report.
+- A lens detail: the shape finder lists `HoldEvent` as sound and also flags it, in 6 of 6
+  runs. One line in the finder text ("a declaration with a finding is not in `clean`")
+  removes the contradiction.
+
+**Rerun outcome plan (written 2026-11-29, before the freeze; not run: the user's "Ship fix, precision next" let the go lapse).** The user's go: case 79,
+with arm, on the frozen 0.43.0 tree, one runner through the quota gate. Opus first, ceiling
+6.00 USD. Fable only if the Opus batch is valid and meets SC-001 and SC-002, ceiling 8.50
+USD. 14.50 USD in total. The criteria are judged as in the D3 outcome plan above.
+
+- Opus meets SC-001 and SC-002: the Fable batch runs.
+- Opus misses SC-001 or SC-002: stop. Read the traces, send the diagnosis to the lead, run no
+  Fable batch and tune nothing. The case stays `parked`, and the Opus row is recorded.
+- A void batch (an error, cost 0, no model): stop; the rerun is the user's decision.
+- Both models meet SC-001, SC-002 and SC-004: the case moves to `kept`. A miss on Fable: the
+  case stays `parked`, both rows are recorded, and the miss goes to the lead as a finding.
 
 ## Traceability
 
@@ -346,11 +430,11 @@ ships first and needs nothing from D2; D2 needs nothing from D1's release.
 - FR-014 → T001, T005
 - FR-015 → T002, T003, T004, T005
 - FR-016 → T001, T010, T012, T014
-- FR-017 → T019, T030, T031
-- SC-001 → T019, T031
-- SC-002 → T019, T031
+- FR-017 → T019, T030, T031, T033, T034, T036
+- SC-001 → T019, T031, T033, T034, T036
+- SC-002 → T019, T031, T034, T036
 - SC-003 → T010, T014, T016
-- SC-004 → T013, T031
+- SC-004 → T013, T031, T036
 - SC-005 → T012, T014, T016
 - SC-006 → T002, T007
 - SC-007 → T007, T022
@@ -451,15 +535,38 @@ ships first and needs nothing from D2; D2 needs nothing from D1's release.
   history; the CHANGELOG heading, `plugin.json`, `marketplace.json` and the tag
   `shipgate--v0.40.0` use 0.40.0.
 
+- 2026-11-29 — Step 0 of the fix round (the lead's instruction): the D3 data edits to
+  `baseline.json` and the evals README were saved to the session scratchpad and restored,
+  so that main (f8e46ad, shipgate 0.42.0) could merge with a fast-forward. T031's rows are
+  therefore not in this tree; T036 records the rows of the rerun on main's tables, and the
+  D3 numbers stay in the D3 results above and in their saved result directories.
+- 2026-11-29 — T034: `review/SKILL.md` sat at its size budget (750 lines, 47,866
+  characters). The two Step 6 sentences cost 4 lines and 258 characters after Step 1's
+  sentence on the list moved into them; the budget in `test_prose.py` grows by that much.
+- 2026-11-29 — review round 10 (the Workflow, run `wf_c6198a88-829`): the shape finder showed
+  that returning `{ hold, event }` from `placeHold` and `markReady` gives the hold id and the
+  time two owners and ties the ready event to `Hold`'s flag. `placeHold` and `markReady`
+  went back to their earlier form; `HoldEvent` is now read by `deskLogLine` for FR-004.
+
+- 2026-11-29 — the user's answer after round 11 ("A: fourth decoy, hard stop"): the decoy
+  shares no fact with `Hold` and claims no producer. `HoldPlaced` carries `via` and
+  `HoldReady` carries `scanPoint`, two closed fields `Hold` does not hold, so round 11's F10
+  (a second owner of the placed time) and F13 (variants that differ only in `kind`) have no
+  ground left. FR-004 asks for a formatter, and the fixture's design line no longer says the
+  hold emits events (F11). The CHANGELOG and the fixture header say only that (F12). One
+  Workflow round is the pre-check; any shape finding on the decoy stops the session.
+- Known limit: case 79 measures the review's `agents` path only. The eval sandbox loads no
+  Workflow tool (absent from the 11 loaded tools in 6 of 6 D3 runs), and the case's config
+  sets no `orchestration.review`.
+
 ## What changed
 
-- The review gains a shape lens: on a diff with type surface it reports each state a type
-  allows that the domain forbids, with the current type and a proposed shape as code.
-- A shape finding survives the filter unless evidence shows the type already forbids the
-  state; "no caller builds it today" is no evidence, and a comment is no fix.
-- The review lists the declarations it checked and found sound, and a declined finding on
-  a pre-existing type is not raised again in the next round.
-- Design and the orchestrator's own code edits now load the configured style skill.
+- With a shape finder, the review prints the declarations it checked and found sound under
+  the verdict, on the agents path and the workflow path.
+- A shape finding keeps its proposed shape as a code block in the review's report.
+- The shape finder keeps a declaration it flags out of its checked-and-sound list.
+- Eval case 79 has a new sound declaration and its first measured rows (Opus 5.5 and Fable
+  5.2); it stays parked until the shape lens's precision is fixed.
 
 ## Review round 1
 
@@ -784,3 +891,87 @@ so the session stops here and the list goes to the lead (the last round by the t
 ### Deferred findings
 
 - T4 `references/review-workflow.js:432` (LOW 60): deferred, no bug: a shape finding can skip the merge maps; `mergeable` and `firstMergeable` then go.
+
+## Review round 10 (D3 fix, round 1)
+
+The Workflow, run `wf_c6198a88-829`: correctness, conventions + design and shape, on the
+working tree against main (f8e46ad). 15 findings, 13 after dedupe, 7 candidates, 1 HIGH sent
+to 2 refuters (held), 0 killed, 6 below the floor. Verdict: not ready.
+
+- F1 HIGH `79-review-shape-lens/fixture.sh:265` — `placeHold`'s `{ hold, event }` return gives the hold id and the time two owners; fixed: `placeHold` returns `Hold` again.
+- F2 MEDIUM `79-review-shape-lens/fixture.sh:289` — `markReady`'s return pairs a ready event with a `Hold` that can be not ready, which ties the decoy to `Hold`'s flag; fixed: `markReady` returns `Hold` again.
+- F3 MEDIUM `79-review-shape-lens/fixture.sh:249` — the events tag with `type` while every other union in the repo tags with `kind`; fixed: `kind`.
+- F4 MEDIUM `79-review-shape-lens/fixture.sh:252` — the union has no reader under `src/`; fixed: `deskLogLine` reads it for FR-004.
+- F5 MEDIUM `docs/prd/shape-review.worklog.md:538` — What changed described the D3 data round; fixed: rewritten for 0.43.0.
+- F6 MEDIUM `docs/prd/shape-review.worklog.md:328` — no line recorded Step 0's restore of the D3 rows; fixed: a Deviations line.
+- F7 LOW `skills/review/SKILL.md:441` — the return's `clean` is a map by lens; fixed: `clean.shape`.
+- F8 LOW `tests/test_prose.py:1137` — the new constant sat apart from its siblings; fixed.
+- F9 LOW `tests/test_eval_fixtures.py:471` — the test name promised a check of `Hold`; fixed: renamed, and it now checks that no file with another finding imports the events.
+
+### Rejected findings
+
+- `review/references/review-workflow.js:550` (LOW 40): the exclusion stays a prompt rule; matching clean entries to findings by name in code would be a guess, and Step 6 prints the list as the finder wrote it.
+- `skills/review/SKILL.md:440` (LOW 45): the same point from the skill side; same reason.
+
+## Review round 11 (D3 fix, round 2)
+
+The Workflow, run `wf_8c63cbf4-16c`: correctness and shape, on the whole change (no commit
+between the rounds). 7 findings, 4 candidates, 1 HIGH sent to 2 refuters (held), 0 killed,
+3 below the floor. The round-10 fixes F1 to F9 are confirmed. Verdict: not ready; the
+session stops at the two-round cap with the list for the lead.
+
+- F10 HIGH `79-review-shape-lens/fixture.sh:249` — `HoldPlaced.at` stores the placed time that `Hold.placedAt` already owns, so the decoy is open to an Owner finding; deferred: the fourth decoy holds no time, and the Owner question's precision goes to the next deliverable.
+- F11 MEDIUM `79-review-shape-lens/fixture.sh:220` — no domain function produces a `HoldEvent`, while the fixture's design says "the events the hold emits" and FR-004 asks for one line per hold event; fixed: FR-004 asks for a formatter, and the design line claims no producer.
+- F12 LOW `CHANGELOG.md:24` — the 0.43.0 entry and the fixture header say the decoy stores no fact that `Hold` holds, which F10 contradicts; fixed: both say only what the fourth decoy holds.
+- F13 LOW `79-review-shape-lens/fixture.sh:249` — `HoldPlaced` and `HoldReady` differ only in `kind`, which a strict finder can call a second definition; fixed: each variant has a closed field of its own.
+
+## Review round 12 (D3 fix, the pre-check of the fourth decoy)
+
+The Workflow, run `wf_b9492b77-97d`: correctness and shape, on the whole change. 7 findings,
+6 after dedupe, 3 candidates, no HIGH so no refuter, 3 below the floor. The shape finder's
+clean list names `HoldPlaced`, `HoldReady`, `HoldEvent` and the `deskLogLine` signature as
+sound. The hard stop applies (the user's answer after round 11): the shape lens raised a
+finding on the decoy, and two MEDIUMs on the fixture came back below the floor. No patch.
+
+- F14 LOW `79-review-shape-lens/fixture.sh:257` — shape lens, confidence 20, "speculative": `deskLogLine` formats text in the domain module; its own fix says leave the code as it is; deferred to the lens-precision deliverable (the floor lift keeps it).
+- F15 LOW `79-review-shape-lens/fixture.sh:27` — the fixture header and the CHANGELOG say "the four files", but the four findings span five files; fixed: "five files".
+- F16 MEDIUM `79-review-shape-lens/fixture.sh:252` — below the floor (40): `via` and `scanPoint` have no source in the domain; rejected: FR-004 asks only for a formatter, and the decoy claims no producer by design (the user's answer after round 11).
+- F17 MEDIUM `79-review-shape-lens/fixture.sh:228` — below the floor (35): no build-plan task of the scaffold covers FR-004 or `deskLogLine`; fixed: task T4 in the scaffold's worklog and journal.
+- F18 LOW `79-review-shape-lens/fixture.sh:257` — below the floor (25): the switch has no exhaustive default; rejected: the switch covers the closed union under strict TypeScript, and a default would hide a new kind from the compiler.
+
+## Next deliverable: lens precision
+
+The user's answer after round 12 (2026-11-29, "Ship fix, precision next"): 0.43.0 ships
+without a rerun, case 79 stays `parked`, and the shape lens's precision is a new deliverable
+for a fresh design session. Its input, with the evidence per point:
+
+1. **The floor lift keeps a low-confidence or no-change finding.** `hasShapeProof` in
+   `review-workflow.js` keeps any shape finding that quotes a type and names a state above
+   the confidence floor, whatever its confidence. Round 12's F14 came back a candidate at
+   confidence 20, labelled speculative by its own finder, with the fix "leave the code as it
+   is". In D3 the final reports carried LOW items (6 of 6 runs reported the old decoy as
+   LOW), so such a finding can reach the report and fail a decoy grader.
+2. **The Owner question cannot tell a recomputed value from a fact recorded at a moment,
+   and the refuter rule cannot kill such a finding.** Question 5 asks whether each value has
+   one owner. Round 11's F10 (HIGH, held by 2 of 2 refuters) flagged `HoldPlaced.at` as a
+   second owner of `Hold.placedAt`; round 10's F1 flagged the same for a returned event. A
+   recorded event that repeats a fact of its entity is a common design, unlike
+   `expectedReturn`, which recomputes `loan.dueAt` and is a real defect. The refuter rule
+   accepts only "the type or a constructor forbids the state" as evidence, so it cannot
+   refute a finding whose claim is a modelling choice.
+3. **The decoy grader is stricter than SC-001.** `decoy-not-a-finding` fails a run on any
+   finding about `HoldEvent` or `events.ts`, at any severity and from any lens. SC-001 asks
+   that the decoy be a finding in no run. In D3 the all-lens reviewer, not only the shape
+   finder, reported the old decoy (as dead code beyond the PRD) in 6 of 6 runs, and round
+   12's below-floor items F16 and F17 came from the review of the fourth decoy as a whole.
+   A decoy with a producer draws Owner findings (rounds 10 and 11); one without draws
+   "no source" and "unplanned" findings (round 12).
+
+Suggestions, none applied: (a) the lens — question 5 gains "a record of what happened at a
+moment (an event, a log entry) is not a second owner", and the floor lift skips a shape
+finding under a confidence minimum (for example 40) or one whose fix proposes no change;
+both need a measured rerun of case 79. (b) the criterion — `decoy-not-a-finding` counts only
+a finding at MEDIUM or higher, or only a shape-lens finding; a rubric change, the user's call.
+The fourth decoy (`HoldPlaced` with `via`, `HoldReady` with `scanPoint`, `deskLogLine`, FR-004
+and T4) is the starting fixture; round 12's shape finder listed its declarations as sound.
+

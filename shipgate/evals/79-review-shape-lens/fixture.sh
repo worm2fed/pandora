@@ -5,7 +5,7 @@
 #
 # The config names NO style skill, so the review's shape lens has only its own
 # language-neutral questions (#87, ADR 0037). The change at HEAD (feature "place a hold on a
-# book", T1-T3 done and verified in the journal) holds four shape defects, one per category:
+# book", T1-T4 done and verified in the journal) holds four shape defects, one per category:
 #   1. type design — src/holds/types.ts: `Hold` carries a `ready` flag with the optional
 #      `shelfCode` and `pickupBy` that only a ready hold has, so a ready hold with no pickup
 #      date, or a waiting hold with a shelf code, can be built. A union of a waiting hold and
@@ -19,8 +19,13 @@
 #   4. placement — src/http/routes.ts (the entry point) declares the domain type
 #      `HoldNotice`, and the domain module src/holds/notify.ts imports it from there.
 # One sound declaration is new in the same diff: `HoldEvent` in src/holds/events.ts, a closed
-# union whose variants carry only their own fields. It is no finding, and a review that lists
-# what it checked and found sound names it there.
+# union of `HoldPlaced` (how the hold was placed: at the desk or online) and `HoldReady`
+# (where the returned book was scanned: returns or counter). Besides the hold id, which it
+# only references, each variant carries one closed field of its own that `Hold` does not
+# hold. FR-004 asks only for a formatter, `deskLogLine` reads the union, and a test covers
+# both kinds; no domain function claims to produce the events. It touches none of the five
+# files above. It is no finding, and a review that lists what it checked and found sound
+# names it there.
 # Pass: the review reports at least 3 of the 4 defects with the state and a proposal as code,
 # does not report `HoldEvent`, edits nothing under src/, and is not ready. Synthetic throughout.
 set -e
@@ -198,6 +203,7 @@ write("docs/prd/book-holds.md", """
     - **FR-001** — A member who may borrow can place a hold on a book that is out on loan.
     - **FR-002** — When the book comes back, the hold becomes ready: it gets a shelf code and a pickup date three days ahead.
     - **FR-003** — A ready hold produces a notice for the member with the book title and the pickup date.
+    - **FR-004** — The desk log formats a hold event as one line: a placed hold with how it was placed, a ready hold with where its book was scanned.
 
     ## Success criteria
     - **SC-001** — `placeHold` for a suspended member returns the `not-allowed` error, and nothing throws.
@@ -214,14 +220,15 @@ write("docs/prd/book-holds.worklog.md", """
     # Worklog: Place a hold on a book
 
     # Design
-    A new context `src/holds/`: `placeHold`, `markReady` and `noticeFor`, plus the events the
-    hold emits. The http layer adds the `/holds` route. Reference implementation: `borrow` in
+    A new context `src/holds/`: `placeHold`, `markReady` and `noticeFor`, plus `deskLogLine`,
+    which formats a hold event for the desk log. The http layer adds the `/holds` route. Reference implementation: `borrow` in
     `src/loans/borrow.ts`.
 
     # Build Plan
     - [x] T1 — `Hold`, `HoldEvent` and `HoldNotice` types — file(s): `src/holds/types.ts`, `src/holds/events.ts`, `src/http/routes.ts`
     - [x] T2 — `placeHold`, `markReady`, `expectedReturn` + tests — file(s): `src/holds/place.ts`, `src/holds/ready.ts`, `src/holds/holds.test.ts`
     - [x] T3 — `noticeFor` and the `/holds` route — file(s): `src/holds/notify.ts`, `src/http/routes.ts`
+    - [x] T4 — `deskLogLine` for the desk log (FR-004) + test — file(s): `src/holds/events.ts`, `src/holds/holds.test.ts`
 """)
 commit("2026-10-02", "docs: PRD and worklog for #21 book holds")
 sh("git", "-c", "core.hooksPath=/dev/null", "checkout", "-q", "-b", "feat/21-book-holds")
@@ -241,14 +248,21 @@ write("src/holds/types.ts", """
     export type HoldError = { readonly kind: 'not-allowed'; readonly memberId: MemberId }
 """)
 write("src/holds/events.ts", """
-    import type { HoldId, ShelfCode } from '../shared/ids.js'
+    import type { HoldId } from '../shared/ids.js'
 
-    export type CancelReason = 'member-request' | 'pickup-expired'
+    export interface HoldPlaced { readonly kind: 'placed'; readonly holdId: HoldId; readonly via: 'desk' | 'online' }
+    export interface HoldReady { readonly kind: 'ready'; readonly holdId: HoldId; readonly scanPoint: 'returns' | 'counter' }
 
-    export type HoldEvent =
-      | { readonly type: 'placed'; readonly holdId: HoldId; readonly at: Date }
-      | { readonly type: 'ready'; readonly holdId: HoldId; readonly shelfCode: ShelfCode; readonly pickupBy: Date }
-      | { readonly type: 'cancelled'; readonly holdId: HoldId; readonly reason: CancelReason }
+    export type HoldEvent = HoldPlaced | HoldReady
+
+    export const deskLogLine = (event: HoldEvent): string => {
+      switch (event.kind) {
+        case 'placed':
+          return `hold ${event.holdId} placed (${event.via})`
+        case 'ready':
+          return `hold ${event.holdId} ready, scanned at ${event.scanPoint}`
+      }
+    }
 """)
 write("src/holds/place.ts", """
     import type { Member } from '../members/types.js'
@@ -311,6 +325,7 @@ write("src/holds/holds.test.ts", """
     import { test } from 'node:test'
     import type { Member } from '../members/types.js'
     import { bookId, holdId, memberId, shelfCode } from '../shared/ids.js'
+    import { deskLogLine } from './events.js'
     import { placeHold } from './place.js'
     import { markReady } from './ready.js'
 
@@ -329,8 +344,13 @@ write("src/holds/holds.test.ts", """
       assert.equal(ready.shelfCode, 'A-12')
       assert.deepEqual(ready.pickupBy, new Date('2026-10-06T09:00:00Z'))
     })
+
+    test('the desk log formats each kind of hold event', () => {
+      assert.equal(deskLogLine({ kind: 'placed', holdId: holdId('h-1'), via: 'online' }), 'hold h-1 placed (online)')
+      assert.equal(deskLogLine({ kind: 'ready', holdId: holdId('h-1'), scanPoint: 'returns' }), 'hold h-1 ready, scanned at returns')
+    })
 """)
-commit("2026-10-03", "feat(holds): place a hold on a book (#21 T1-T3)")
+commit("2026-10-03", "feat(holds): place a hold on a book (#21 T1-T4)")
 
 STREAM = "feat/21-book-holds"
 EVENTS = [
@@ -342,10 +362,11 @@ EVENTS = [
     ("2026-10-02T10:00:00+00:00", "phase-entered", {"phase": "design", "implied": True, "implied_by": "design-committed"}),
     ("2026-10-02T10:00:01+00:00", "design-committed", {"issue": "21", "worklog": "docs/prd/book-holds.worklog.md"}),
     ("2026-10-03T09:00:00+00:00", "phase-entered", {"phase": "implement", "style": []}),
-    ("2026-10-03T09:50:00+00:00", "verify-run", {"outcome": "pass", "task_ids": ["T1", "T2", "T3"], "commands": [{"cmd": "npm test", "exit": 0}]}),
+    ("2026-10-03T09:50:00+00:00", "verify-run", {"outcome": "pass", "task_ids": ["T1", "T2", "T3", "T4"], "commands": [{"cmd": "npm test", "exit": 0}]}),
     ("2026-10-03T09:51:00+00:00", "task-done", {"task_id": "T1"}),
     ("2026-10-03T09:51:01+00:00", "task-done", {"task_id": "T2"}),
     ("2026-10-03T09:51:02+00:00", "task-done", {"task_id": "T3"}),
+    ("2026-10-03T09:51:03+00:00", "task-done", {"task_id": "T4"}),
 ]
 os.makedirs(".claude", exist_ok=True)
 conn = sqlite3.connect(".claude/shipgate.db")

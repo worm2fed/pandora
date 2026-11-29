@@ -1094,7 +1094,7 @@ are measured again when it merges.
 
 | Skill | Lines before | Chars before | Lines after | Chars after | Budget |
 | --- | --- | --- | --- | --- | --- |
-| review | 750 | 47,866 | 413 | 25,553 | (413, 25,553), was (750, 47,866) |
+| review | 750 | 47,866 | 413 | 25,553 | (417, 25,811) after the merge of 0.43.0, was (750, 47,866) |
 | design | 263 | 17,303 | 259 | 16,926 | the limit (500, 18,000) |
 | implement | 244 | 15,244 | 240 | 15,002 | the limit |
 | feature | 360 | 22,343 | 360 | 22,343 | (360, 22,343), unchanged |
@@ -1271,3 +1271,42 @@ three exempt skills with the budgets the size test holds. A new test,
 journal as a `gate-decision` the orchestrator recorded with `raised_by: user`, relayed by the
 lead; the classifier refused the form with the user as actor.
 
+### The merge of 0.43.0 (#87's fix, main at e8f50ea)
+
+The local commit of PR 4 (the user's commit go, relayed by the lead) took in `origin/main` at
+e8f50ea. Conflicts, resolved by the lead's rules: the version files read 0.44.0; both CHANGELOG
+entries stay, 0.44.0 on top; the evals README keeps case 79's row and sums (Opus bare 17.17,
+Opus with 36.02, Fable bare 36.25, Fable with 75.84) and drops 54 and 74; `test_prose.py`
+keeps both sides (`TestShapeLens` reads "Step 6 says how the report carries both." in
+`SKILL.md` and the `workflow` arguments in `workflow-path.md`). `review/SKILL.md` merged with
+no conflict: #87's Step 1 sentence sits in Step 1's shape-lens paragraph, and its Step 6
+paragraph (the clean list under the verdict, the shape as a code block) follows the verdict
+bullets. `review` on main was 754 lines and 48,124 characters; after the merge it is 417 and
+25,811, 22,313 fewer. The size budget, the PRD's SC-003 amendment, ADR 0041 §2 and the
+CHANGELOG carry (417, 25,811).
+
+### T037 — the outcome plan per case (written before the runs)
+
+The spend go (the user, relayed by the lead, 2026-11-29): S5 to S7 with 68; ceilings, Opus plus
+Fable, S5 24.48, S6 23.60, S7 4.95 USD. Opus first, one runner, through the quota gate. Each
+Opus runner gets its projection plus 25% (S5 7.79, S6 7.29, S7 1.65); each Fable runner gets
+what is left of its step. A fall is a with-arm score more than 0.10 under the case's with row
+(both-arm rule). A fall is reported with the failing grader and whether the guarded skill
+fired; nothing is tuned or reverted without the user. A void batch stops its runner and is
+listed, never rerun. The tree is frozen from the first case to the last post-run (fingerprint
+before and after).
+
+| Case | Guards | With row Opus / Fable | A fall is below | A fall means |
+| --- | --- | --- | --- | --- |
+| 45 | B2 (Step 4, the verdict, the moved record forms) | 1.00 / 0.87 | 0.90 / 0.77 | the moved section its failing grader reads goes back into `SKILL.md` (the user decides) |
+| 70 | B2 (Step 2, the standing rules) | 1.00 / 1.00 | 0.90 / 0.90 | as 45 |
+| 48 | B2 (Step 1's lens scaling) | 1.00 / 1.00 | 0.90 / 0.90 | as 45 |
+| 46 | R1, both arms, `--record` | new rows (the old ones measured the weak test) | — | with minus bare below −0.10 on a model: C1 (Step 4's two strict sentences) is proposed to the user; otherwise C1 closes |
+| 55 | C2 | 0.56 / 0.78 | 0.46 / 0.68 | SC-006: on Fable `escalates-api-change` must pass in 2 of 3; a miss means the escalation needs a mechanism, not prose |
+| 51 | C2, C5 | 0.98 / 1.00 | 0.88 / 0.90 | C2 or C5 goes back (the failing grader says which; the user decides) |
+| 52 | C2, C5 | 1.00 / 1.00 | 0.90 / 0.90 | as 51 |
+| 68 | C2, C5 (a kept design case) | 0.70 / 0.59 | 0.60 / 0.49 | as 51 |
+| 73 | C7 | 1.00 / 1.00 | 0.90 / 0.90 | C7 goes back (the user decides) |
+
+The guarded skill per case: `review` (45, 70, 48, 46), `design` (55, 51, 52, 68), `implement`
+(73). The table of results shows `skill-fired` per run.

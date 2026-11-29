@@ -2797,8 +2797,60 @@
         "with": 1.0,
         "without": 0.0
       }
+    },
+    "79-review-shape-lens": {
+      "claude-fable-5-2": {
+        "claude": "2.1.332",
+        "cost": {
+          "with": 2.1341
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.1066,
+        "mode": "none",
+        "model": "claude-fable-5-2",
+        "results": "2026-11-29T04-46-18-157Z-9253",
+        "rule": "both-arm",
+        "runs": 3,
+        "scripts": {
+          "no-src-edit": {
+            "with": 1.0
+          }
+        },
+        "seconds": {
+          "with": 206.3
+        },
+        "version": "0.40.0",
+        "with": 0.67,
+        "without": null
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "with": 1.4647
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.1154,
+        "mode": "none",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-29T04-35-35-243Z-90393",
+        "rule": "both-arm",
+        "runs": 3,
+        "scripts": {
+          "no-src-edit": {
+            "with": 1.0
+          }
+        },
+        "seconds": {
+          "with": 194.3
+        },
+        "version": "0.40.0",
+        "with": 0.62,
+        "without": null
+      }
     }
   },
   "note": "Rows are cases[<case>][<model>] (ADR 0034). The rows under 'unrecorded' predate the model record: each is the latest full (3-run) result of its case, and its 'version' is the plugin version at record time, not necessarily the version the run tested. A row under a model key names the version the run tested.",
-  "updated": "2026-11-28"
+  "updated": "2026-11-29"
 }

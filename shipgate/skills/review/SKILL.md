@@ -157,7 +157,7 @@ it run; `false` → no shape finder, on the `agents` path and on the `workflow` 
 style skills the config names, if any. On the `agents` path, paste into its brief the text of
 `shapeFinderBlock()` in `references/review-workflow.js`: the scope, the 9 questions, the
 format and the scoring. Tell it to write `shape` as the template's Shape line and `clean` as
-its Verified-clean section. Report its checked-and-sound list with the verdict.
+its Verified-clean section. Step 6 says how the report carries both.
 
 Give each reviewer the diff, the worklog (design + build plan), the PRD and the impact map.
 Also give two orchestrator lists:
@@ -346,6 +346,10 @@ those test files by name, as well as the suite. Then give a clear verdict:
 - **Ready**: no blockers, rules satisfied, evidence attached. Safe to MR/PR/push.
 - **Not ready**: list blockers. Route back to `implement` (code wrong) or `design` (approach
   wrong). Don't soften a blocker into a suggestion.
+
+With a shape finder, print its checked-and-sound declarations under the verdict: its
+Verified-clean section on the `agents` path, the return's `clean.shape` on the `workflow`
+path. A shape finding keeps its proposed shape as a code block in the report, on both paths.
 
 **Before a ready verdict, write what changed.** Give the worklog a `## What changed`
 section: 1 to 5 list items, one line each, that say what the change does for the person
