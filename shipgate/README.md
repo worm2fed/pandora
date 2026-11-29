@@ -204,7 +204,7 @@ What the sections configure:
 - `feature` — orchestrator: detects phase from artifacts, routes, owns escape hatches, drives epics issue-by-issue.
 - `setup` — bootstrap: detects the repo's shape, interviews with recommended defaults, writes the settings file `.claude/shipgate.json` and the config `.claude/shipgate.md`, and initializes the flow journal. Re-run to update. It runs only when you invoke it as `/shipgate:setup`: the model does not load it on its own (ADR 0040).
 - `workspace` — the first phase: get onto the right branch (`<type>/<issue-id>-<slug>`) off a clean base before any work; never builds on the wrong checkout — and never on an umbrella repo.
-- `route-and-map` — reads CLAUDE.md (root + each touched module) + the knowledge base, emits an impact map. Also answers a standalone "what does this change affect?".
+- `route-and-map` — recalls from the knowledge base, pulls the risk signals and emits an impact map whose primary home quotes the repo's CLAUDE.md rule. Also answers a standalone "what does this change affect?".
 - `clarify` — the Clarify gate: coverage scan, prioritized questions, writes the PRD (FR-###/SC-###).
 - `design` — parallel architects → recommendation → ADR(s) + worklog (Design + Build Plan).
 - `implement` — reuse-first execution, breaking-change discipline, per-task `verify`.

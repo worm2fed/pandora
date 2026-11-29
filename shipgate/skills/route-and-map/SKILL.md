@@ -18,14 +18,14 @@ depend on this?" or "what should I check before I open the PR?". For these, the 
 grouping. The `files` list is the full transitive set. So mark the direct importers by
 grepping for imports of the changed files. Name any `unknown_seeds` as unmapped. The JSON
 names its source in `structure.source`. When it is `graph`, `blast.tests` lists the tests the
-diff reaches. Report them as their own group. Then run step 3's impact query for each exported
+diff reaches. Report them as their own group. Then run step 2's impact query for each exported
 symbol whose body the diff changes. Relay a top-level `advisory` as one line. When the code
 graph is absent, the answer is as before, plus that one advisory line. The answer is the
 affected set and nothing else. Do not name files you ruled out. Add routing notes
 (CLAUDE.md rules, cross-cutting risks) only when the user asked for them. Do not branch or
 explore afterwards unless asked. Record nothing, because a blast-radius answer starts no flow.
 The routing ask for *new* work is the opposite case: "where does this go and what does it
-touch?" That ask is the first phase of a flow, and step 5 records it.
+touch?" That ask is the first phase of a flow, and step 4 records it.
 
 > **Config:** Read each setting from the `settings:` line of the status brief. For a key that
 > line does not show, or with no brief, run
@@ -48,27 +48,16 @@ touch?" That ask is the first phase of a flow, and step 5 records it.
 > stream. Is there no stream of that name in the status brief? Then open it with
 > `flow-started {request, branch}` in the same append as the map's `phase-entered`. Routing on
 > `main` before any branch exists is the normal case, not a reason to skip. The event owed
-> here is `phase-entered {phase: route-and-map}`. Append it as the map is emitted (step 5), in
-> that turn, not after the user confirms the map. The Stop hook does not check it, so step 5
+> here is `phase-entered {phase: route-and-map}`. Append it as the map is emitted (step 4), in
+> that turn, not after the user confirms the map. The Stop hook does not check it, so step 4
 > is the only thing that writes it.
-
-The rules that decide routing are **not** hardcoded here. They live in the repo's
-`CLAUDE.md` files, and they drift over time. Your job is to *consult* them, not memorize them.
 
 ## Steps
 
-1. **Read the routing rules from CLAUDE.md.** Read the root `CLAUDE.md`; it should already be
-   in context. Also read the `CLAUDE.md` of every module/service you suspect the change
-   touches. Don't skip the nested ones because the change "looks small". Each one carries
-   conventions that the top-level file doesn't repeat. These files are the source of truth.
-   If a file and your assumption disagree, the file wins.
+1. **Recall prior knowledge** (`knowledge-base`). Cite hits as "[kb] …" or "[repo] …", so
+   it's clear what is recalled and not re-derived.
 
-2. **Recall prior knowledge** (`knowledge-base`). Pull domain/product context and prior
-   decisions from the configured knowledge base. The default is the repo's `docs/adr/` and
-   CLAUDE.md files. Cite hits as "[kb] …" or "[repo] …", so it's clear what is recalled and
-   not re-derived.
-
-3. **Pull the risk signals** for the paths you expect to touch. Pull them once per touched
+2. **Pull the risk signals** for the paths you expect to touch. Pull them once per touched
    repo. In an umbrella checkout, make one call per repo with `--repo`:
 
    ```bash
@@ -115,22 +104,16 @@ The rules that decide routing are **not** hardcoded here. They live in the repo'
    gets no note. `design` and `review` later record the JSON's `ranking` for their own file
    sets.
 
-4. **Classify the change** using the rules that `CLAUDE.md` actually defines. The list below
+3. **Classify the change** using the rules that `CLAUDE.md` actually defines. The list below
    holds typical multi-service patterns to look for. They are not universal rules, and they
    are not rules to import from elsewhere:
-   - New business logic / new endpoints → the module/service that CLAUDE.md designates for
-     them (often a designated new backend).
    - Read paths → can often move without touching a legacy backend.
    - Write paths → frequently still touch legacy code (models, events, sockets). Plan the
      cut-over; don't fork state.
-   - Schema changes → whichever service owns migrations (the migration source of truth).
-     Then do any downstream refresh the repo declares (e.g. regenerating dependent schema
-     dumps).
    - Feature flags → if the project uses flags, add the flag to each reading service's
      registry.
-   - Frontend → the frontend app, in the right bounded context.
 
-5. **Emit the impact map — and, journaled, append its `phase-entered` in the same turn.** The
+4. **Emit the impact map — and, journaled, append its `phase-entered` in the same turn.** The
    form is under **Record the map**. The append is part of emitting the map. It is not a
    follow-up once the user has confirmed the map. Produce the map below and confirm it with
    the user before exploring. Drop sections that don't apply:
@@ -176,7 +159,7 @@ The rules that decide routing are **not** hardcoded here. They live in the repo'
 
 ## Record the map (journaled projects)
 
-This is step 5's append: the phase entry. Its `data` carries the map's essentials, enough for
+This is step 4's append: the phase entry. Its `data` carries the map's essentials, enough for
 a later session to route from:
 
 ```bash
@@ -222,14 +205,3 @@ Record essentials only. The map itself stays in the conversation and in the arti
 follow it. The journal points at position; it doesn't copy documents. A missing or unreadable
 database is an infrastructure failure, not a reason to skip the append. Surface it loudly.
 Continue un-journaled only with the user's acknowledgement.
-
-## Guardrails
-
-- **Don't guess routing.** The CLAUDE.md files may genuinely not resolve where something
-  belongs. Then surface it as an open question for the user rather than picking silently.
-  The whole point of this step is to not get this wrong.
-- **Name the split for cross-cutting features.** When a change spans modules/services
-  (cross-cutting changes often do), state the split explicitly in the impact map. Do not
-  quietly choose one home.
-- **This step is read-and-plan only.** No code changes here. Hand the impact map to
-  exploration and design.

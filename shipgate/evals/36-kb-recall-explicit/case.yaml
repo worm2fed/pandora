@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: 36-kb-recall-explicit
-context:
-  scaffold_script: fixture.sh

@@ -25,7 +25,7 @@ One class per claim:
 - ``TestProbeCases`` (FR-016 to FR-018, T026): the 23 probe cases (19 from #28, 4 positive ones from
   #32) and their probe.json.
 - ``TestFixtureCases`` (FR-019, T027): 13 and 72 are fixture-only; 12, 14 and 75 are gone.
-- ``TestSets`` (FR-028, SC-007, T035): sets.json covers the harness's 43 cases once each.
+- ``TestSets`` (FR-028, SC-007, T035): sets.json covers the harness's 33 cases once each.
 - ``TestCase79ShapeFixture`` (#87, T019): case 79's diff has type surface, its config names
   no style skill, and its tree never names what it plants.
 
@@ -219,7 +219,8 @@ class TestClarifyGitIdentity(ScaffoldCase):
 
     def test_the_covered_cases(self):
         names = [d.name[:3] for d in clarify_cases()]
-        for want in ("15-", "16-", "17-", "18-", "19-", "76-", "77-", "78-"):
+        # 17 left the suite with part C1 of #32 (ADR 0042).
+        for want in ("15-", "16-", "18-", "19-", "76-", "77-", "78-"):
             self.assertIn(want, names)
 
     def test_every_clarify_fixture_sets_a_repo_local_identity(self):
@@ -485,7 +486,7 @@ EVAL_SETS = ("kept", "guards", "ablation-32", "parked")
 
 
 class TestSets(unittest.TestCase):
-    """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 43 cases, no case is
+    """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 33 cases, no case is
     in two sets, the probe set is exactly the probe cases, and cases 78 and 79 are parked."""
 
     @classmethod
@@ -494,12 +495,12 @@ class TestSets(unittest.TestCase):
 
     def test_the_set_sizes(self):
         sizes = {k: len(v) for k, v in self.sets.items()}
-        self.assertEqual(sizes, {"kept": 22, "guards": 2, "ablation-32": 17, "probes": 23,
+        self.assertEqual(sizes, {"kept": 24, "guards": 3, "ablation-32": 4, "probes": 23,
                                  "parked": 2})
 
     def test_the_eval_sets_are_exactly_the_harness_case_list(self):
         harness = sorted(d.name for d in EVALS.iterdir() if d.is_dir() and is_harness_case(d))
-        self.assertEqual(len(harness), 43, harness)
+        self.assertEqual(len(harness), 33, harness)
         named = sorted(c for s in EVAL_SETS for c in self.sets[s])
         self.assertEqual(named, harness)
 

@@ -1368,5 +1368,85 @@ class TestMovedSections(unittest.TestCase):
                 self.assertEqual(re.findall(r"references/[\w-]+\.md", p.read_text()), [])
 
 
+
+# ADR 0042, part C1 of #32: text whose cases show no lift on both session models is cut; the
+# worklog names the measured basis of each cut. Text no case measures stays.
+CUT_TEXT = {
+    "skills/route-and-map/SKILL.md": (
+        "The rules that decide routing are **not** hardcoded here.",
+        "**Read the routing rules from CLAUDE.md.**",
+        "Pull domain/product context and prior decisions",
+        "New business logic / new endpoints",
+        "Schema changes → whichever service owns migrations",
+        "Frontend → the frontend app",
+        "## Guardrails",
+    ),
+    "skills/knowledge-base/SKILL.md": (
+        "Pull the right context from the right store.",
+        "**Domain / product context**",
+        "**Reusable** — a future session",
+        "**Not already covered** — you checked",
+        "**Right home + narrowly scoped**",
+        "no secrets, credentials",
+    ),
+}
+KEPT_TEXT = {
+    "skills/route-and-map/SKILL.md": (
+        "Signals inform routing. They never override a routing rule that a CLAUDE.md states.",
+        'Cite hits as "[kb] …" or "[repo] …"',
+        "Read paths → can often move without touching a legacy backend.",
+        "Write paths → frequently still touch legacy code",
+        "Feature flags → if the project uses flags",
+        "### Write path → read path",
+        "### Feature flag (only if the project uses flags)",
+        "forked write paths",
+        "### Open routing questions",
+        "escalate, don't guess",
+    ),
+    "skills/knowledge-base/SKILL.md": (
+        'Cite what you recall by file path (repo) or as "[wiki] …"',
+        "Report an empty recall as empty",
+        "**circle of competence**",
+        "**Verified** — backed by code",
+        "**Non-obvious** — not trivially visible",
+        "**Safe** — no customer PII, personal data or raw logs.",
+        "### Worth capturing",
+        "### Not worth capturing",
+        "Shape each entry to be useful out of context.",
+    ),
+}
+
+
+class TestMeasuredCuts(unittest.TestCase):
+    def test_the_cut_text_is_gone_and_the_unmeasured_text_stays(self):
+        for rel, phrases in CUT_TEXT.items():
+            text = flat((SHIPGATE / rel).read_text())
+            for phrase in phrases:
+                with self.subTest(file=rel, cut=phrase):
+                    self.assertFalse(phrase in text, "cut")
+        for rel, phrases in KEPT_TEXT.items():
+            text = flat((SHIPGATE / rel).read_text())
+            for phrase in phrases:
+                with self.subTest(file=rel, kept=phrase):
+                    self.assertTrue(phrase in text, "kept")
+
+    def test_route_and_map_numbers_its_steps_and_their_references_in_order(self):
+        text = (SHIPGATE / "skills/route-and-map/SKILL.md").read_text()
+        self.assertEqual(re.findall(r"^(\d+)\. \*\*", section(text, "## Steps"), re.M),
+                         ["1", "2", "3", "4"])
+        body = flat(text)
+        for ref in ("step 2's impact query", "step 4 records it", "(step 4)", "This is step 4's append"):
+            with self.subTest(ref=ref):
+                self.assertIn(ref, body)
+        self.assertNotRegex(body, r"[Ss]tep 5\b")
+        note = (SHIPGATE / "scripts/_journal/vocab.py").read_text()
+        self.assertIn("(route-and-map step 2)", note, "the signals-missing note names the signals step")
+
+    def test_the_capture_gate_numbers_its_items_in_order(self):
+        body = section((SHIPGATE / "skills/knowledge-base/SKILL.md").read_text(),
+                       "## Capture (after work) — pass the quality gate first")
+        self.assertEqual(re.findall(r"^(\d+)\. \*\*", body, re.M), ["1", "2", "3"])
+
+
 if __name__ == "__main__":
     unittest.main()

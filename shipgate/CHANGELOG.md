@@ -2,6 +2,33 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.42.0 — `route-and-map` and `knowledge-base` lose the text that no case shows to help,
+and 10 eval cases leave the suite with it (#32, ADR 0042).
+
+**Measured cuts (#32, ADR 0042).** A text goes only when the cases that measure it score 1.00
+without the plugin on both session models: the Opus bare arm of 2026-11-28 and the Fable bare
+arm of the re-baseline. Text that no grader measures stays, also inside a step that loses
+its measured part.
+- `route-and-map` (235 to 207 lines, 14,385 to 12,680 characters): the line that routing
+  rules live in `CLAUDE.md`, the step "read the routing rules", the store sentences of the
+  recall step, the classify bullets for new logic, schema and frontend, and the guardrails.
+  Cases 29 to 33 measured them. The recall step keeps its citation labels, and the classify
+  step keeps its read-path, write-path and flag bullets. The steps are numbered 1 to 4.
+- `knowledge-base` (202 to 188 lines, 13,218 to 12,254 characters): recall's two store
+  bullets (case 36; the routing table names the stores), and three items of the capture
+  gate: reusable, not already covered and right home, plus the secrets of "safe" (cases 39
+  and 40). The citation forms, the empty-recall rule, the gate items "verified",
+  "non-obvious" and "safe" for personal data, both lists and the entry shape stay.
+
+**The eval sets (#32).** 17, 25, 30 to 33, 36, 39, 40 and 69 leave the suite: each scored 1.00
+without the plugin on both models. 29 moves to `guards`: its with arm guards the
+`route-and-map` cut, the one eval case of that skill left. 17, 25, 33 and 69 measure text that
+stays: 17, 25 and 69 until the next change of their skill, because the saving does not repay
+the guard run, and 33 the signals rule, which no cut touched. The suite has 33 eval cases. 24
+moves to `kept` (on Opus it scores 0.89 bare and 1.00 with the plugin), and so does 53, which
+has no Opus row yet. The cost table in the evals README carries the new Opus cells, and
+`baseline.json` holds Opus rows for 16 of the 17 `ablation-32` cases (all but 53).
+
 v0.41.0 — `feature`, `setup`, `structured-debug` and `design` move the sections that only
 some runs need into `references/`, and `feature` states its standing rules first (#32, ADR
 0041).

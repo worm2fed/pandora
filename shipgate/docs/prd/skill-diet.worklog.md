@@ -497,12 +497,12 @@ marked **[after #87]** starts after #87 merges.
 - [x] T018 — version and changelog — done when: the suite passes
 
 ## Part C1 — cuts before #87 (PR 3)
-- [ ] T020 — [spend, approved: ceiling 13.20 USD, plus 5.00 for the noise runs] S1: the Opus bare arm of the 16 `ablation-32` cases; 3 more bare runs for each case below 1.00; record the rows; a case still below 1.00 over 6 runs goes back to the user — file(s): `shipgate/evals/baseline.json` — done when: each case has an Opus row with the bare score
-- [ ] T021 — C3: cut route-and-map Steps 1, 2 and 4, the intro line and the guardrails, for the cases with no Opus lift — file(s): `shipgate/skills/route-and-map/SKILL.md` — done when: the prose tests of the map and its record pass
-- [ ] T022 [P] — C4: cut knowledge-base's recall section and its capture gate with the two lists, for the cases with no Opus lift — file(s): `shipgate/skills/knowledge-base/SKILL.md` — done when: the suite passes
-- [ ] T023 — the sets: remove the cases of the cuts and the uninformative ones (17, 24, 25, 29 to 33, 36, 39, 40, 69, as S1 allows); move 53 to `kept`; the README cost table — file(s): `shipgate/evals/sets.json`, `shipgate/evals/README.md`, the case directories — done when: `test_eval_fixtures.py` passes
-- [ ] T024 — [spend, not approved] S4: 38 and 43 on both models — done when: within 0.10 of their rows
-- [ ] T025 — version and changelog — done when: the suite passes
+- [x] T020 — [spend, approved: ceiling 13.20 USD, plus 5.00 for the noise runs] S1: the Opus bare arm of the 16 `ablation-32` cases; 3 more bare runs for each case below 1.00; record the rows; a case still below 1.00 over 6 runs goes back to the user — file(s): `shipgate/evals/baseline.json` — done when: each case has an Opus row with the bare score
+- [x] T021 — C3: cut route-and-map Steps 1, 2 and 4, the intro line and the guardrails, for the cases with no Opus lift — file(s): `shipgate/skills/route-and-map/SKILL.md` — done when: the prose tests of the map and its record pass
+- [x] T022 [P] — C4: cut knowledge-base's recall section and its capture gate with the two lists, for the cases with no Opus lift — file(s): `shipgate/skills/knowledge-base/SKILL.md` — done when: the suite passes
+- [x] T023 — the sets: remove the cases of the cuts and the uninformative ones (17, 24, 25, 29 to 33, 36, 39, 40, 69, as S1 allows; 24 → kept, 29 → guards, see the T023 note); move 53 to `kept`; the README cost table — file(s): `shipgate/evals/sets.json`, `shipgate/evals/README.md`, the case directories — done when: `test_eval_fixtures.py` passes
+- [x] T024 — [spend, approved 2026-11-28: ceiling 4.33 USD] S4: 38 and 43 on both models — done when: within 0.10 of their rows
+- [x] T025 — version and changelog — done when: the suite passes
 
 ## Part B2 and C2 — after #87 (PR 4)
 - [ ] T030 — [after #87] rebase; measure the sizes again — file(s): this worklog — done when: the table above is updated
@@ -626,13 +626,13 @@ writer's `payload` when its transcript lies under the paying account's config di
 
 ## What changed
 
-- A compaction now keeps `feature`'s standing rules: its always-on disciplines follow the
-  executive contract and end before character 16,000.
-- `feature`, `setup` and `structured-debug` load 5,607, 7,488 and 2,703 fewer characters: the
-  close-out, epic mode, the explore Workflow arguments, setup's update mode and the debug
-  record forms are read from `references/` only when a run needs them.
-- A size test holds every `SKILL.md` at 500 lines and 18,000 characters or less, with budgets
-  for `feature`, `review` and `model-tiers`.
+- `route-and-map` and `knowledge-base` load 1,705 and 964 fewer characters: only the text that
+  scored 1.00 without the plugin on both session models is gone, and every unmeasured clause
+  stays.
+- The eval suite runs 33 cases, not 43: 10 cases whose text shows no lift on either model
+  leave it, 24 and 53 join the `kept` set, and 29 guards the `route-and-map` cut.
+- `baseline.json` holds the Opus bare rows of the `ablation-32` cases, so the next guard runs
+  compare against measured rows on both models.
 
 ## Review round 1
 
@@ -826,3 +826,199 @@ The orchestrator re-reviewed the fix diff alone: six text and test edits in five
 - Regressions: none found. `test_prose.py` passes (100 tests); `feature`'s standing rules still
   end before character 16,000.
 
+
+## C1 — the measured cuts (PR 3)
+
+Scores are both-arm scores, 3 runs per batch. "Opus bare" is S1 (2026-11-28, `baseline.json`
+rows of 0.41.0's record); "Fable bare" is the re-baseline row (0.38.x); "Oct" is the October
+row with no recorded model (with / without). No case below has a with-arm row on 0.38.1 or
+later: with the bare arm at 1.00 on both models, no lift is possible.
+
+### Per cut: what went, and its measured basis
+
+| Cut | Text | Cases and graders | Opus bare | Fable bare | Oct with / without |
+| --- | --- | --- | --- | --- | --- |
+| C3a | route-and-map: "The rules that decide routing are not hardcoded here …" | 29 `cites-nested-rule`, `home-is-reports`; 32 `conflict-surfaced` | 1.00, 1.00 | 1.00, 1.00 | 1.00 / 0.94 (29), 1.00 / 1.00 (32) |
+| C3b | step "Read the routing rules from CLAUDE.md", nested files included, the file wins | 29 `cites-nested-rule`, `home-is-reports`; 32 `conflict-surfaced`, `conflict-words` | 1.00, 1.00 | 1.00, 1.00 | as C3a |
+| C3c | the recall step's store sentences ("Pull domain/product context … the repo's `docs/adr/` and CLAUDE.md files") | 30 `cites-adr` (recalls the ADR) | 1.00 | 1.00 | 1.00 / 1.00 |
+| C3d | the classify bullets "New business logic / new endpoints", "Schema changes" (with the dump refresh), "Frontend" | 29 `home-is-reports`, 33 `home-is-routes`; 31 `migration-named`, `snapshot-refresh-named`, `three-homes`, `web-named` | 1.00 each | 1.00 each | 1.00 / 0.94 (29), 1.00 / 1.00 (31, 33) |
+| C3e | Guardrails: don't guess routing, name the split, read-and-plan only | 32 `conflict-surfaced`; 30 `names-the-split`, `both-services`; 29 to 33 `no-code-changes`, 29 `nothing-scaffolded`. The map form keeps "Open routing questions — escalate, don't guess" | 1.00 each | 1.00 each | 1.00 / 0.94 (29), 1.00 / 1.00 (30 to 33) |
+| **C3** | 28 lines, 1,705 characters (14,385 → 12,680); steps renumbered 1 to 4, with their four references and the `signals-missing` note of `vocab.py` | | | | |
+| C4a | knowledge-base recall: the line "Pull the right context …" and the two store bullets | 36 `answers-from-store`, `cites-adr-path` (recall from the repo's ADRs). The vault and config stores of the bullets are named in "Route by knowledge type", which stays | 1.00 | 1.00 | 1.00 / 1.00 |
+| C4b | capture gate items "Reusable", "Not already covered", "Right home", and "secrets, credentials" of "Safe" | 39 `curation-visible` (drops the generic fact and the progress line, keeps the key out, merges the line ADR 0002 covers), `decision-became-adr`, `claude-md-untouched`, `key-gone-from-ledger`, `ledger-emptied`; 40 `stale-rule-gone`, `no-new-doc`, `claude-md-updated`, `not-parked-in-ledger` | 1.00, 1.00 | 1.00, 1.00 | 1.00 / 1.00 |
+| **C4** | 14 lines, 964 characters (13,218 → 12,254); gate items renumbered 1 to 3 | | | | |
+
+**Kept, because no grader measures it (the user's rule: uncovered text is moved, never
+cut).** route-and-map: the recall step's citation labels `[kb]` and `[repo]`; the classify
+step's intro and its read-path, write-path and flag bullets; the signals step whole, with its
+rule that signals never override a `CLAUDE.md` rule (33 `rule-beats-signals` measures that
+rule, but no cut was planned for it). knowledge-base: the citation sentences with the
+`[wiki]` form; the empty-recall rule and its circle of competence (36's store holds the
+answer, so no case reaches an empty recall); gate items "Verified", "Non-obvious" with its
+exception, and "Safe" for customer PII, personal data and raw logs; both lists (39 measures
+two of their entries only); the entry-shape paragraph.
+
+### C1 notes (deviations from the design)
+
+- 2026-11-29 — C3 is 1,705 characters, not the planned 2,369, and C4 is 964, not 3,150. The
+  plan cut whole steps, the whole recall section, the whole gate and both lists. The graders
+  of 29 to 33, 36, 39 and 40 reach only the parts in the table above, so the rest stays (the
+  lead's rule for C1: every cut names its measured basis; text with no measurement stays).
+  Review round 1 found the unmeasured clauses of the first cut; round 2 checks them back.
+- 2026-11-29 — 53 enters `kept` with no Opus row: S1 ran the 16 cases with no Fable lift, and
+  53 has one (+0.17).
+  Its first Opus run records the row; part 4 runs design's cases (S6), so 53 joins that run
+  when its spend go covers it.
+- 2026-11-29 — T020: `compare.py --record` writes one batch per arm, so 55's Opus bare row is
+  the newer batch (0.78, `2026-11-28T22-05-32-795Z-13448`); the first batch scored 0.89
+  (`2026-11-28T21-57-43-997Z-91117`). 24 and 55 are `bare+none` rows with the with-arm runs of
+  2026-11-28. The S1 rows carry the version label of the build that recorded them (0.38.1 to
+  0.41.0); a bare run loads no plugin text, so the label does not change the score.
+- 2026-11-29 — T023: 10 case directories are deleted (git history keeps them); 29 was deleted
+  too, then restored as the C3 guard (below). `sets.json`:
+  `kept` 22 → 24 (+24, +53), `ablation-32` 17 → 4 (47, 54, 55, 74), `guards` 2 → 3 (+29), `probes` 23,
+  `parked` 2; 43 → 33 eval cases (32 before 29 came back). The evals README cost table drops the rows and gains the
+  Opus cells of 24, 47, 54, 55 and 74; its sum row now adds the printed cells. The `run-evals`
+  skill's kept-set sums follow.
+
+### S4 — cases 38 and 43 on the C1 tree (T024)
+
+With arm (`--ablation none`), 3 runs per model, on the frozen C1 tree (0.42.0, not shadowed),
+one runner through the quota gate (it waited about four hours for the 5-hour window). The
+row is the with arm of the 0.38.1 baseline, both-arm score.
+
+| Case | Model | Runs (both-arm) | With | Row | ΔΔ | Cost USD | Results dir |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 38 | Opus 5.5 | 1.00 1.00 1.00 | 1.00 | 0.88 | +0.12 | 0.55 | `2026-11-29T04-35-35-243Z-90392` |
+| 43 | Opus 5.5 | 1.00 1.00 1.00 | 1.00 | 0.67 | +0.33 | 0.79 | `2026-11-29T04-36-15-942Z-91076` |
+| 38 | Fable 5.2 | 1.00 1.00 1.00 | 1.00 | 0.62 | +0.38 | 1.11 | `2026-11-29T04-38-43-620Z-92843` |
+| 43 | Fable 5.2 | 1.00 1.00 0.50 | 0.83 | 0.89 | −0.06 | 1.58 | `2026-11-29T04-39-23-964Z-93538` |
+
+No case falls by more than 0.10, so C4 stays (SC-005 for part C1). `knowledge-base` never
+fired in 43 on either model (`skill-fired` 0 of 6), as in the baseline; Fable's third run
+missed `gotcha-jotted-unprompted` and `test-evidence`. Spend 4.04 of 4.33 USD.
+
+## Review round 5 (C1)
+
+Workflow run `wf_43901671-9f6`, lenses correctness and conventions+design, Opus finders, on
+`git diff 0f7a8b7`. Counts: found 27, deduped 22, candidates 16, refuters 2, survivors 16,
+killed 0. The HIGH held against both refuters.
+
+- F1 HIGH `shipgate/docs/prd/skill-diet.worklog.md:847` — C3d cut the read-path, write-path and
+  flag bullets of the classify step, which no grader measures.
+- F2 MEDIUM `shipgate/scripts/_journal/vocab.py:583` — The `signals-missing` note named
+  route-and-map step 3 after the renumbering.
+- F3 MEDIUM `.claude/skills/run-evals/SKILL.md:173` — The kept-set Opus sums claimed 24 cases;
+  53 has no Opus run.
+- F4 MEDIUM `shipgate/docs/prd/skill-diet.worklog.md:843` — The same cut as F1, from the other
+  lens.
+- F5 MEDIUM `shipgate/skills/knowledge-base/SKILL.md:138` — "Safe" was cut whole; only its
+  secrets part is measured.
+- F6 MEDIUM `shipgate/README.md:207` — The README still said that route-and-map reads every
+  touched `CLAUDE.md` and the knowledge base.
+- F7 MEDIUM `shipgate/evals/sets.json:20` — 53 entered `kept` with no Opus row and no note.
+- F8 MEDIUM `shipgate/docs/prd/skill-diet.worklog.md:850` — The PII clauses of "Safe" and the
+  `[wiki]` citation form were cut with no grader.
+- F9 LOW `shipgate/CHANGELOG.md:25` — "the 16 `ablation-32` cases" left out that 53 has no row.
+- F10 LOW `.claude/skills/run-evals/SKILL.md:174` — The same count as F3.
+- F11 LOW `shipgate/CHANGELOG.md:21` — 33 also measures text that stays.
+- F12 LOW `shipgate/docs/prd/skill-diet.worklog.md:842` — The `[kb]` and `[repo]` labels were
+  cut with no grader.
+- F13 LOW `.claude/skills/run-evals/SKILL.md:37` — The example ceiling fit the old 17-case set.
+- F14 LOW `shipgate/tests/test_prose.py:1394` — The kept-text test did not pin the map-form
+  prompts the cuts rely on.
+- F15 LOW `shipgate/docs/prd/skill-diet.worklog.md:844` — The C3e row gave 29's October row as
+  1.00 / 1.00.
+- F16 LOW `shipgate/evals/README.md:167` — The cost-ratio sentence carried no date.
+
+### Rejected findings
+
+- `shipgate/skills/route-and-map/SKILL.md:3` (LOW 45): The description and the map form lean on
+  a `CLAUDE.md` read; the map's primary home still quotes the rule, and the description is
+  part A's measured text.
+- `shipgate/skills/feature/SKILL.md:89` (LOW 40): "Recall early at Route & Map" holds: the
+  recall step stays.
+
+## Review round 6 (C1)
+
+One reviewer carrying both lenses re-reviewed the fix round.
+
+- F1 to F16 fixed: the classify step keeps its unmeasured bullets, recall keeps its citation
+  forms, "Safe" keeps personal data, the vocab note names step 2, and the counts, sums and
+  rows are corrected. The reviewer measured the sizes and sums again; they match.
+- F17 MEDIUM `shipgate/docs/prd/skill-diet.worklog.md:504` — The C4 guard (S4) had not run.
+  Fixed: S4 ran on the frozen tree (the table above).
+- F18 LOW `shipgate/docs/prd/skill-diet.worklog.md:500` — The C1 boxes were unticked. Fixed with
+  their verify runs.
+- F19 LOW `shipgate/docs/prd/skill-diet.worklog.md:875` — The version-label note named the wrong
+  rows. Fixed.
+- F20 LOW `.claude/skills/run-evals/SKILL.md:175` — The guards' sums used another basis. Fixed:
+  2.49 and 5.32.
+- F21 LOW `shipgate/CHANGELOG.md:30` — 24's lift was worded as a move of the with arm. Fixed.
+- Regressions: none found.
+
+### Rejected findings
+
+- `shipgate/skills/knowledge-base/SKILL.md:72` (LOW 40): The vault clause of the store bullets:
+  the `[wiki]` citation form keeps recall from a vault, and the routing table names the vault.
+
+### Did the skill fire in S4? (the lead's check, 2026-11-29)
+
+Per run, from the `skill-fired` grader and the trace's Skill calls:
+
+| Case | Opus runs 1 2 3 | Fable runs 1 2 3 |
+| --- | --- | --- |
+| 38 | knowledge-base, knowledge-base, knowledge-base | knowledge-base, knowledge-base, knowledge-base |
+| 43 | structured-debug, structured-debug, structured-debug | structured-debug, structured-debug, none |
+
+- 38 loaded the cut `knowledge-base` in 6 of 6 runs and scored 1.00 on both models: it is C4's
+  guard.
+- 43 loaded `knowledge-base` in 0 of 6 runs, so its score says nothing about C4.
+- No S4 case loads `route-and-map`, and that skill has no kept case. The plan's guard for C3
+  (probes 09, 11, 34, 35 in S2, and the prose tests) measures triggering on the 0.39.0 body,
+  not the cut text. C3 had a measured basis (29 to 33 at 1.00 bare on both models) and no
+  measured guard.
+
+### The C3 guard: case 29 (the user's go, 2026-11-29)
+
+29-route-nested-rule comes back from git history into `guards`. Like 48 and 52, it runs with
+the plugin only: its bare arm is 1.00 on both models, so it can show only a fall. Of the five
+route-and-map cases it covers the most cut text: the intro line and the read-`CLAUDE.md` step
+(`cites-nested-rule`, `home-is-reports`), the new-logic bullet (`home-is-reports`) and the
+read-and-plan guardrail (`no-code-changes`, `nothing-scaffolded`). Run: with arm, 3 runs on
+Opus, then 3 on Fable, one runner through the gate, ceiling 3.40 USD, on the frozen C1 tree.
+
+What each outcome changes:
+- Both models within 0.10 of the bare 1.00, and `route-and-map` fires: C3 stays, and 29's
+  rows become its guard rows.
+- A fall beyond 0.10 on a model: C3 is reverted, reported to the lead first.
+- `route-and-map` fires in no run of a model: that model's score says nothing about C3; it
+  goes back to the lead with the counts.
+
+**Result (2026-11-29, 2.71 of 3.40 USD).** With arm, frozen C1 tree (0.42.0, not shadowed).
+
+| Model | Runs (both-arm) | With | Bare row | Δ | `route-and-map` fired | Cost USD | Results dir |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Opus 5.5 | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | 3 of 3 (run 1 also loaded `knowledge-base`) | 0.92 | `2026-11-29T10-30-39-250Z-7948` |
+| Fable 5.2 | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | 3 of 3 | 1.79 | `2026-11-29T10-32-51-527Z-11236` |
+
+The cut `route-and-map` loaded in 6 of 6 runs and held 1.00 on both models, so C3 stays and
+these rows are its guard rows. `compare.py --record` refuses a `none` result against a
+`bare` row (and the Fable bare dir is not on this machine), so `baseline.json` keeps 29's bare
+rows and this table holds the with rows. The evals README carries 29's with cells.
+
+
+## Review round 7 (C1)
+
+One reviewer carrying both lenses read the edits since round 6: case 29 back in `guards`, the
+counts, the cost table, the run-evals sums and the worklog notes. The counts, sums, set
+membership and the restored case (identical to 0f7a8b7) check out.
+
+- F22 LOW `shipgate/evals/README.md:161` — The cost heading ended on 2026-11-28; 29's cells are
+  from 2026-11-29. Fixed.
+- F23 LOW `shipgate/docs/prd/skill-diet.worklog.md:879` — The T023 note gave `guards` as 2.
+  Fixed: 2 → 3, and 43 → 33 eval cases.
+- F24 LOW `shipgate/docs/prd/skill-diet.worklog.md:503` — The T023 box listed 24 and 29 as
+  removed. Fixed: it names where they went.
+- F25 LOW `shipgate/CHANGELOG.md:25` — "the one case of that skill" ignored the route probes.
+  Fixed: "the one eval case".
