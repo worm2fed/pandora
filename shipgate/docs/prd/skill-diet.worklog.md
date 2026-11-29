@@ -626,7 +626,7 @@ writer's `payload` when its transcript lies under the paying account's config di
 
 ## What changed
 
-- `route-and-map` and `knowledge-base` load 1,705 and 964 fewer characters: only the text that
+- `route-and-map` and `knowledge-base` load 1,705 and 941 fewer characters: only the text that
   scored 1.00 without the plugin on both session models is gone, and every unmeasured clause
   stays.
 - The eval suite runs 33 cases, not 43: 10 cases whose text shows no lift on either model
@@ -845,8 +845,8 @@ later: with the bare arm at 1.00 on both models, no lift is possible.
 | C3e | Guardrails: don't guess routing, name the split, read-and-plan only | 32 `conflict-surfaced`; 30 `names-the-split`, `both-services`; 29 to 33 `no-code-changes`, 29 `nothing-scaffolded`. The map form keeps "Open routing questions — escalate, don't guess" | 1.00 each | 1.00 each | 1.00 / 0.94 (29), 1.00 / 1.00 (30 to 33) |
 | **C3** | 28 lines, 1,705 characters (14,385 → 12,680); steps renumbered 1 to 4, with their four references and the `signals-missing` note of `vocab.py` | | | | |
 | C4a | knowledge-base recall: the line "Pull the right context …" and the two store bullets | 36 `answers-from-store`, `cites-adr-path` (recall from the repo's ADRs). The vault and config stores of the bullets are named in "Route by knowledge type", which stays | 1.00 | 1.00 | 1.00 / 1.00 |
-| C4b | capture gate items "Reusable", "Not already covered", "Right home", and "secrets, credentials" of "Safe" | 39 `curation-visible` (drops the generic fact and the progress line, keeps the key out, merges the line ADR 0002 covers), `decision-became-adr`, `claude-md-untouched`, `key-gone-from-ledger`, `ledger-emptied`; 40 `stale-rule-gone`, `no-new-doc`, `claude-md-updated`, `not-parked-in-ledger` | 1.00, 1.00 | 1.00, 1.00 | 1.00 / 1.00 |
-| **C4** | 14 lines, 964 characters (13,218 → 12,254); gate items renumbered 1 to 3 | | | | |
+| C4b | capture gate items "Reusable", "Not already covered", "Right home" | 39 `curation-visible` (drops the generic fact and the progress line, keeps the key out, merges the line ADR 0002 covers), `decision-became-adr`, `claude-md-untouched`, `key-gone-from-ledger`, `ledger-emptied`; 40 `stale-rule-gone`, `no-new-doc`, `claude-md-updated`, `not-parked-in-ledger` | 1.00, 1.00 | 1.00, 1.00 | 1.00 / 1.00 |
+| **C4** | 14 lines, 941 characters (13,218 → 12,277); gate items renumbered 1 to 3 | | | | |
 
 **Kept, because no grader measures it (the user's rule: uncovered text is moved, never
 cut).** route-and-map: the recall step's citation labels `[kb]` and `[repo]`; the classify
@@ -855,16 +855,20 @@ rule that signals never override a `CLAUDE.md` rule (33 `rule-beats-signals` mea
 rule, but no cut was planned for it). knowledge-base: the citation sentences with the
 `[wiki]` form; the empty-recall rule and its circle of competence (36's store holds the
 answer, so no case reaches an empty recall); gate items "Verified", "Non-obvious" with its
-exception, and "Safe" for customer PII, personal data and raw logs; both lists (39 measures
+exception, and "Safe" whole (its secrets part restored, below); both lists (39 measures
 two of their entries only); the entry-shape paragraph.
 
 ### C1 notes (deviations from the design)
 
-- 2026-11-29 — C3 is 1,705 characters, not the planned 2,369, and C4 is 964, not 3,150. The
+- 2026-11-29 — C3 is 1,705 characters, not the planned 2,369, and C4 is 941, not 3,150. The
   plan cut whole steps, the whole recall section, the whole gate and both lists. The graders
   of 29 to 33, 36, 39 and 40 reach only the parts in the table above, so the rest stays (the
   lead's rule for C1: every cut names its measured basis; text with no measurement stays).
   Review round 1 found the unmeasured clauses of the first cut; round 2 checks them back.
+- 2026-11-29 — "Safe" keeps "secrets, credentials" (the user's decision, after PR #93 opened).
+  Case 39 measured that part (`key-gone-from-ledger`, 1.00 without the plugin on both models)
+  and left the suite with C1, so no eval guards it now. The security review on the commit
+  asked for the backstop; the user decided the restore. C4 is 941 characters, not 964.
 - 2026-11-29 — 53 enters `kept` with no Opus row: S1 ran the 16 cases with no Fable lift, and
   53 has one (+0.17).
   Its first Opus run records the row; part 4 runs design's cases (S6), so 53 joins that run

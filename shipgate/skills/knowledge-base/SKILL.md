@@ -141,8 +141,8 @@ anything, ALL of these must hold:
    statement. Not speculation.
 2. **Non-obvious** — not trivially visible in the nearest file. (Exception: capture it anyway
    if it's a mistake that keeps getting repeated.)
-3. **Safe** — no customer PII, personal data or raw logs. (Customer *use cases* and business
-   rules are fine to capture; customer *data* is not.)
+3. **Safe** — no secrets, credentials, customer PII, personal data, or raw logs. (Customer
+   *use cases* and business rules are fine to capture; customer *data* is not.)
 
 ### Worth capturing
 Business/domain rules and customer use cases. Engineering decisions (→ `docs/adr/`). Service

@@ -1387,7 +1387,6 @@ CUT_TEXT = {
         "**Reusable** — a future session",
         "**Not already covered** — you checked",
         "**Right home + narrowly scoped**",
-        "no secrets, credentials",
     ),
 }
 KEPT_TEXT = {
@@ -1409,7 +1408,7 @@ KEPT_TEXT = {
         "**circle of competence**",
         "**Verified** — backed by code",
         "**Non-obvious** — not trivially visible",
-        "**Safe** — no customer PII, personal data or raw logs.",
+        "**Safe** — no secrets, credentials, customer PII, personal data, or raw logs.",
         "### Worth capturing",
         "### Not worth capturing",
         "Shape each entry to be useful out of context.",
@@ -1441,6 +1440,14 @@ class TestMeasuredCuts(unittest.TestCase):
         self.assertNotRegex(body, r"[Ss]tep 5\b")
         note = (SHIPGATE / "scripts/_journal/vocab.py").read_text()
         self.assertIn("(route-and-map step 2)", note, "the signals-missing note names the signals step")
+
+    def test_the_safe_item_keeps_secrets_and_credentials(self):
+        """The user's backstop (2026-11-29): case 39 measured the secrets part of "Safe" and left
+        the suite, so this test holds the two words in the item."""
+        body = flat(section((SHIPGATE / "skills/knowledge-base/SKILL.md").read_text(),
+                            "## Capture (after work) — pass the quality gate first"))
+        item = body[body.index("**Safe**"):body.index("### Worth capturing")]
+        self.assertIn("no secrets, credentials,", item)
 
     def test_the_capture_gate_numbers_its_items_in_order(self):
         body = section((SHIPGATE / "skills/knowledge-base/SKILL.md").read_text(),

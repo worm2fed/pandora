@@ -14,11 +14,12 @@ its measured part.
   recall step, the classify bullets for new logic, schema and frontend, and the guardrails.
   Cases 29 to 33 measured them. The recall step keeps its citation labels, and the classify
   step keeps its read-path, write-path and flag bullets. The steps are numbered 1 to 4.
-- `knowledge-base` (202 to 188 lines, 13,218 to 12,254 characters): recall's two store
+- `knowledge-base` (202 to 188 lines, 13,218 to 12,277 characters): recall's two store
   bullets (case 36; the routing table names the stores), and three items of the capture
-  gate: reusable, not already covered and right home, plus the secrets of "safe" (cases 39
-  and 40). The citation forms, the empty-recall rule, the gate items "verified",
-  "non-obvious" and "safe" for personal data, both lists and the entry shape stay.
+  gate: reusable, not already covered and right home (cases 39 and 40). The citation forms,
+  the empty-recall rule, the gate items "verified", "non-obvious" and "safe" (secrets
+  included, a backstop the user chose though case 39 measured it), both lists and the entry
+  shape stay.
 
 **The eval sets (#32).** 17, 25, 30 to 33, 36, 39, 40 and 69 leave the suite: each scored 1.00
 without the plugin on both models. 29 moves to `guards`: its with arm guards the
