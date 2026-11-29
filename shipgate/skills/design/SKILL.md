@@ -36,12 +36,9 @@ other is a **build plan** they can execute task by task. Both live in one worklo
 
 ## Step 1 — Explore design options in parallel
 
-First, **recall prior decisions** (`knowledge-base`). Skim the ADR home, the directory of the
-`artifact_homes.adr` setting, for forks already settled in this area. The default is the repo's
-`docs/adr/`. That way you extend past decisions rather than re-litigate them. Give the
-architects any relevant ADR as context. Subagents don't read the project config themselves. So
-each architect brief must include the relevant config excerpts: the knowledge base's recall
-pointers, and any store/page conventions the architects would otherwise miss.
+Subagents don't read the project config themselves. So each architect brief must include the
+relevant config excerpts: the knowledge base's recall pointers, and any store/page conventions
+the architects would otherwise miss.
 
 Then dispatch **`code-architect` subagents scaled to how open the solution space is**. When
 the design has a genuine fork, run the full fan of three at once, one per philosophy:
@@ -82,12 +79,11 @@ honest. Present to the user:
 - Then ask which approach the user wants. Make a real recommendation. "Here are three
   options, you decide" wastes the analysis you just did.
 
-**Executive mode** (the `autonomy` setting is `executive`): don't ask. **Commit to your
-recommendation and record it.** The ADR in Step 3 is the record; note that it was an
-executive decision.
-Escalate to the user only in the cases `feature`'s executive contract names. The reversibility
-lens below finds one of them, and an approach you genuinely can't rank is another. Present the
-committed choice and its rationale in the phase summary, so the user can veto it.
+**Executive mode** (the `autonomy` setting is `executive`): Escalate to the user only in the
+cases `feature`'s executive contract names. The reversibility lens below finds one of them, and
+an approach you genuinely can't rank is another. The ADR in Step 3 is the record; note that it
+was an executive decision. Present the committed choice and its rationale in the phase summary,
+so the user can veto it.
 
 Before you commit to the recommendation, run a few quick lenses on the leading approach. If
 the config's **Thinking lenses** section maps lens skills to Design, invoke them. Otherwise

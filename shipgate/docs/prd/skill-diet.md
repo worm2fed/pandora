@@ -143,8 +143,12 @@ every session of every project that enables the plugin. The numbers, counts only
 - **SC-002** — After part A, all 19 trigger probes and 4 new positive probes match their
   expectation in 3 of 3 runs on Opus 5.5 and on Fable 5.2.
 - **SC-003** — Every `SKILL.md` is at most 500 lines and at most 18,000 characters, except
-  `model-tiers` (18,641 today, owned by #29). A size test holds each skill at or under its
-  size after the diet.
+  `model-tiers` (18,641 today, owned by #29). A size test holds each skill at or under its size
+  after the diet. *Amended 2026-11-29 (the lead's executive decision, open for the user's
+  veto):* three skills are exempt, each held at its budget by the size test: `model-tiers` (258
+  lines, 18,446 characters) until #29, `feature` (360 lines, 22,343 characters) and `review`
+  (413 lines, 25,553 characters). Their standing rules sit in the first 16,000 characters
+  (SC-004).
 - **SC-004** — In `feature` and `review`, each standing rule the worklog lists appears in the
   first 16,000 characters. A prose test pins the anchors.
 - **SC-005** — After each part, the with arm of each kept case of a changed skill scores within

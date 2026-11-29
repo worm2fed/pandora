@@ -49,6 +49,10 @@ Accepted as an executive decision: each move is reversible, and the guards are c
    round cap, no stacked self-check, and the go is the user's.
 2. **Size.** Each `SKILL.md` is at most 500 lines and 18,000 characters (about 4,500 tokens at
    4 characters a token). `model-tiers` keeps its size until #29 redesigns it.
+   *Amended 2026-11-29 (the lead's executive decision, open for the user's veto):* three skills
+   are exempt, each held at its budget by the size test: `model-tiers` (258 lines, 18,446
+   characters) until #29, `feature` (360 lines, 22,343 characters) and `review` (413 lines,
+   25,553 characters). Their standing rules sit in the first 16,000 characters (SC-004).
 3. **Moves.** `review`: the Workflow path, the security review, the MR/PR with the feedback
    cycle, and the record forms with the go move to four files under
    `skills/review/references/`. The worklog's review-round grammar for the HUD moves into the

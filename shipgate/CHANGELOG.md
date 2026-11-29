@@ -2,6 +2,44 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.44.0 — `review` puts its standing rules first and moves four sections into `references/`;
+`design` escalates before it commits in executive mode; `design` and `implement` lose text that
+no case shows to help (#32, ADR 0041, ADR 0042).
+
+**A compaction now keeps `review`'s standing rules (#32, ADR 0041).** `review` goes from 750
+lines and 47,866 characters to 413 lines and 25,553. Its standing rules open the skill and end
+before character 16,000: the stream the verdict is owed to, the verdict event is owed as the
+verdict is stated, publishing follows the record, the go is the user's, the two-round cap, no
+stacked self-check, a missing database is no reason to skip an append, and the `writing_style`
+rule. They moved from Step 6, the record section and the MR/PR section; no sentence of them
+changed. Four sections moved into `skills/review/references/`, each behind one pointer line
+that names the moment to read it: `workflow-path.md` (the `orchestration.review` setting is
+`workflow`), `security-review.md` (a change that owes a security review), `publish.md` (the
+publish go and the review-feedback cycle) and `record.md` (the record forms and the user's go,
+before an append). The HUD's round grammar moved into the worklog template. Only
+cross-references changed: each one that said "above", "below" or "Step 6", or that named a
+heading now in another file, names `SKILL.md`, its **Standing rules** or the file. The dispute
+rule and the ledger jot stay in `SKILL.md`, under their own heading: both apply before the
+push.
+
+**Executive mode escalates first (#32, ADR 0042).** `design`'s executive paragraph no longer
+says "don't ask. Commit to your recommendation and record it." It opens with the escalation
+cases of `feature`'s executive contract. Case 55 (a public-API change in executive mode) scored
+0.56 with the plugin against 0.83 without it on Opus, and fell on Fable too.
+
+**Measured cuts (#32, ADR 0042).** `design` loses the recall sentences of Step 1 (case 54,
+1.00 without the plugin on both models); the config-excerpt rule and the prior ADRs in each
+architect's brief stay. `implement` loses two clauses of its reuse step (case 73, 1.00 in
+both arms on both models): the line on library combinators and "the cheapest correct code is
+the code you don't add". The grep, the dependency's API surface, the sibling template, the
+library docs, the LSP rule and the three code-graph commands stay. `design` goes from 17,303
+to 16,926 characters, `implement` from 15,244 to 15,002.
+
+**The eval cases (#32).** Case 46's SC-002 test now checks the rows the status filter returns,
+not only their count, so the diff under review is truly tested; its rows are recorded again
+with the next guard run. 54 and 74 leave the suite, and 55 moves to `kept`: the suite has 31
+eval cases. 47 stays until the re-review's two questions are judged with #33.
+
 v0.42.0 — `route-and-map` and `knowledge-base` lose the text that no case shows to help,
 and 10 eval cases leave the suite with it (#32, ADR 0042).
 
