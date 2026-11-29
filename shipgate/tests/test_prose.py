@@ -1080,6 +1080,7 @@ class TestShapeLens(unittest.TestCase):
     OWN_EDITS = ("This covers your own code edits too, a review fix round included: invoke "
                  "the skill once per session, before your first code edit.")
     FIX_ROUND = "The fix round is implement work: its style rule applies before the first code edit."
+    CLEAN_EXCLUDES = "A declaration with a finding is not in the clean list."
 
     @staticmethod
     def read(rel: str) -> str:
@@ -1096,7 +1097,7 @@ class TestShapeLens(unittest.TestCase):
                       "line", text)
         self.assertIn("On the `agents` path, paste into its brief the text of "
                       "`shapeFinderBlock()`", text)
-        self.assertIn("Report its checked-and-sound list with the verdict.", text)
+        self.assertIn("Step 6 says how the report carries both.", text)
         self.assertIn("plus `shape` when `type_surface.value` is not `false`", text)
 
     def test_the_review_skill_names_the_key_not_the_patterns(self):
@@ -1133,6 +1134,20 @@ class TestShapeLens(unittest.TestCase):
     def test_step_6_points_the_fix_round_at_implement(self):
         body = flat(section(self.read("skills/review/SKILL.md"), "## Step 6 — Verify, then verdict"))
         self.assertIn(self.FIX_ROUND, body)
+
+    def test_step_6_prints_the_clean_list_and_keeps_the_shape_as_code(self):
+        body = flat(section(self.read("skills/review/SKILL.md"), "## Step 6 — Verify, then verdict"))
+        self.assertIn("With a shape finder, print its checked-and-sound declarations under the "
+                      "verdict: its Verified-clean section on the `agents` path, the return's "
+                      "`clean.shape` on the `workflow` path.", body)
+        self.assertIn("A shape finding keeps its proposed shape as a code block in the report, "
+                      "on both paths.", body)
+
+    def test_a_flagged_declaration_stays_out_of_the_clean_list_in_every_home(self):
+        script = self.read("skills/review/references/review-workflow.js")
+        start = script.index("function shapeFinderBlock")
+        self.assertIn(f"'{self.CLEAN_EXCLUDES}'", script[start:script.index("\n}\n", start)])
+        self.assertEqual(flat(self.read("agents/code-reviewer.md")).count(self.CLEAN_EXCLUDES), 1)
 
     def test_the_comment_sentence_is_one_sentence_in_every_home(self):
         script = self.read("skills/review/references/review-workflow.js")
@@ -1270,9 +1285,9 @@ class TestSkillDescriptions(unittest.TestCase):
 SKILL_MAX_LINES = 500
 SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
-# `feature` after part B1; `review` at its size with #87's shape lens (shipgate 0.40.0) until
-# part B2 moves its sections; `model-tiers` until #29.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (750, 47866), "model-tiers": (258, 18446)}
+# `feature` after part B1; `review` at its size with #87's shape lens and its report rule
+# (shipgate 0.43.0) until part B2 moves its sections; `model-tiers` until #29.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (754, 48124), "model-tiers": (258, 18446)}
 ANCHOR_WINDOW = 16000
 # `feature`'s standing rules: the executive contract and the always-on disciplines.
 FEATURE_STANDING_RULES = (

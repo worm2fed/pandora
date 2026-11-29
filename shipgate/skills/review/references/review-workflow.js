@@ -247,6 +247,7 @@ function shapeFinderBlock() {
     'A shape finding with no consequence is MEDIUM. If a line of this diff is already wrong because of the type, cite that line in `why` and take its severity.',
     NO_COMMENT_FIX,
     `List in \`clean\` (at most ${CLEAN_MAX}) the declarations you checked and found sound, one line each.`,
+    'A declaration with a finding is not in the clean list.',
   ].join('\n')
 }
 
