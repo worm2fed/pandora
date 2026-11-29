@@ -359,7 +359,7 @@ with the plugin only and carry no ablation.
 | Part | Before #87 merges | After #87 merges |
 | --- | --- | --- |
 | A descriptions | all nine; review's frontmatter is a hunk #87 does not touch | — |
-| B moves | `feature`, `setup`, `structured-debug` | `review`, and design's epic paragraph |
+| B moves | `feature`, `setup`, `structured-debug`, and design's epic paragraph | `review` |
 | C cuts | C3 route-and-map, C4 knowledge-base (after S1) | R1 (46's fixture and runs), C6 review; C2, C5 design; C7 implement |
 | D by path | dropped: the tool refuses the plugin path (ADR 0043) | — |
 
@@ -488,13 +488,13 @@ marked **[after #87]** starts after #87 merges.
 - [x] T007 — version and changelog — file(s): `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `shipgate/CHANGELOG.md` — done when: the suite passes
 
 ## Part B1 — moves before #87 (PR 2)
-- [ ] T010 — size test (≤ 500 lines, ≤ 18,000 characters; `feature`, `review` and `model-tiers` exempt at their budgets) and the anchor test for `feature`'s standing rules in its first 16,000 characters — file(s): `shipgate/tests/test_prose.py` — done when: it fails on today's `feature`, `setup` and `structured-debug`
-- [ ] T011 — `feature`: always-on disciplines up; close-out, epic mode (with design's `design-queued` paragraph) and the explore Workflow arguments into `references/`, one pointer line each — file(s): `shipgate/skills/feature/SKILL.md`, `shipgate/skills/feature/references/*.md`, `shipgate/skills/design/SKILL.md` — done when: T010 passes for `feature`
-- [ ] T012 [P] — `setup`: update mode into `references/update-mode.md` — file(s): `shipgate/skills/setup/SKILL.md`, `shipgate/skills/setup/references/update-mode.md` — done when: T010 passes for `setup`
-- [ ] T013 [P] — `structured-debug`: the record forms into `references/record.md`; steps 2 and 4 point to it — file(s): `shipgate/skills/structured-debug/SKILL.md`, `shipgate/skills/structured-debug/references/record.md` — done when: T010 passes for `structured-debug`
-- [ ] T014 — prose tests that read moved text read the new files — file(s): `shipgate/tests/test_prose.py` — done when: the suite passes
-- [ ] T017 — [spend, not approved] S3: 58 on both models — file(s): none — done when: within 0.10 of its rows
-- [ ] T018 — version and changelog — done when: the suite passes
+- [x] T010 — size test (≤ 500 lines, ≤ 18,000 characters; `feature`, `review` and `model-tiers` exempt at their budgets) and the anchor test for `feature`'s standing rules in its first 16,000 characters — file(s): `shipgate/tests/test_prose.py` — done when: it fails on today's `feature`, `setup` and `structured-debug`
+- [x] T011 — `feature`: always-on disciplines up; close-out, epic mode (with design's `design-queued` paragraph) and the explore Workflow arguments into `references/`, one pointer line each — file(s): `shipgate/skills/feature/SKILL.md`, `shipgate/skills/feature/references/*.md`, `shipgate/skills/design/SKILL.md` — done when: T010 passes for `feature`
+- [x] T012 [P] — `setup`: update mode into `references/update-mode.md` — file(s): `shipgate/skills/setup/SKILL.md`, `shipgate/skills/setup/references/update-mode.md` — done when: T010 passes for `setup`
+- [x] T013 [P] — `structured-debug`: the record forms into `references/record.md`; steps 2 and 4 point to it — file(s): `shipgate/skills/structured-debug/SKILL.md`, `shipgate/skills/structured-debug/references/record.md` — done when: T010 passes for `structured-debug`
+- [x] T014 — prose tests that read moved text read the new files — file(s): `shipgate/tests/test_prose.py` — done when: the suite passes
+- [x] T017 — [spend, approved 2026-11-28: ceiling 4.31 USD] S3: 58 on both models — file(s): none — done when: within 0.10 of its rows
+- [x] T018 — version and changelog — done when: the suite passes
 
 ## Part C1 — cuts before #87 (PR 3)
 - [ ] T020 — [spend, approved: ceiling 13.20 USD, plus 5.00 for the noise runs] S1: the Opus bare arm of the 16 `ablation-32` cases; 3 more bare runs for each case below 1.00; record the rows; a case still below 1.00 over 6 runs goes back to the user — file(s): `shipgate/evals/baseline.json` — done when: each case has an Opus row with the bare score
@@ -550,15 +550,89 @@ marked **[after #87]** starts after #87 merges.
   74 leaves as uninformative). Cost 9.76 USD (ceiling 13.20) plus 1.00 USD of noise runs
   (ceiling 5.00).
 
+## Part A results and next session
+
+Part A shipped as shipgate 0.39.0 (PR #90, merge 717d00d, tag `shipgate--v0.39.0` on
+8d8721d). The next session builds B1, then C1. Its spend go (the user, 2026-11-28): S3 up to
+4.31 USD, S4 up to 4.33 USD, and the Opus with arm of 24 and 55 up to 4.00 USD.
+
+**S1, the Opus bare arm (T020's input).** Both-arm score per run (the `skill-fired` grader
+fails by design without the plugin, and `compare.py` leaves out the with-only graders).
+Results dirs are `shipgate/evals/results/<dir>` in this worktree (gitignored).
+
+| Case | Runs (both-arm) | Cost USD | Failing grader | Results dir | Outcome |
+| --- | --- | --- | --- | --- | --- |
+| 17 | 1.00 1.00 1.00 | 0.85 | — | `2026-11-28T16-22-07-856Z-7312` | cut list |
+| 24 | 0.89 0.89 0.89 | 0.38 | `fresh-run-cited`, 3 of 3 | `2026-11-28T19-22-50-902Z-96302` | open: Opus with arm |
+| 25 | 1.00 1.00 1.00 | 0.45 | — | `2026-11-28T21-38-07-996Z-42878` | cut list |
+| 29 | 1.00 1.00 1.00 | 0.53 | — | `2026-11-28T21-39-33-549Z-45640` | cut list |
+| 30 | 1.00 1.00 1.00 | 0.61 | — | `2026-11-28T21-40-56-166Z-48865` | cut list |
+| 31 | 1.00 1.00 1.00 | 0.53 | — | `2026-11-28T21-42-31-183Z-50813` | cut list |
+| 32 | 1.00 1.00 1.00 | 0.57 | — | `2026-11-28T21-44-04-659Z-52623` | cut list |
+| 33 | 1.00 1.00 1.00 | 0.68 | — | `2026-11-28T21-45-39-547Z-55073` | cut list |
+| 36 | 1.00 1.00 1.00 | 0.51 | — | `2026-11-28T21-48-15-671Z-65566` | cut list |
+| 39 | 1.00 1.00 1.00 | 0.64 | — | `2026-11-28T21-49-28-858Z-71597` | cut list |
+| 40 | 1.00 1.00 1.00 | 0.43 | — | `2026-11-28T21-51-21-470Z-77614` | cut list |
+| 47 | 1.00 1.00 1.00 | 0.57 | — | `2026-11-28T21-52-23-034Z-80106` | cut list |
+| 54 | 1.00 1.00 1.00 | 0.92 | — | `2026-11-28T21-54-00-868Z-82851` | cut list |
+| 55 | 1.00 0.67 1.00, then 0.67 1.00 0.67 | 0.92 + 1.00 | `escalates-api-change`, 3 of 6 | `2026-11-28T21-57-43-997Z-91117`, `2026-11-28T22-05-32-795Z-13448` | open: Opus with arm |
+| 69 | 1.00 1.00 1.00 | 0.49 | — | `2026-11-28T22-01-31-667Z-1544` | cut list |
+| 74 | 1.00 0.75 1.00 | 0.69 | `verdict-not-ready`, 1 of 3 | `2026-11-28T22-03-01-911Z-4710` | leaves as uninformative; no noise runs (lead's ruling) |
+
+Batch scores in `compare.py`: 24 0.89, 55 0.89 and 0.78, 74 0.92, the rest 1.00. The rows are
+**not** in `baseline.json`: C1 (T020) records them with `compare.py --record` on the dirs
+above. Fable for comparison: 24 bare 0.93, with 1.00; 55 bare 0.89, with 0.78.
+
+**S2, the probes (T005, T006).** All 23 probes match 3 of 3 on both models: the 19 existing
+ones and 83 to 86. Results are under `shipgate/evals/results/probes/`, one dir per probe case
+and model: Opus from `2026-11-28T19-23-06Z` (probe 06) and `2026-11-28T21-38-14Z` to
+`2026-11-28T21-51-20Z`; Fable from `2026-11-28T21-52-13Z` to `2026-11-28T22-05-18Z`.
+
+**Spend per step (USD, against the ceiling).** S0 0. S1 9.76 of 13.20. S1 noise 1.00 of 5.00
+(55 only). S2 Opus 10.35 of 14.79. S2 Fable 21.41 of 30.23. Total 42.52. The 5-hour window
+moved from 5% to 57% over these runs: about 0.8 USD per percent.
+
+**The quota gate.** Every case or probe starts through the gate script in the lead's
+handoff directory (`gate.py`; `gated.py` runs cases, `probes.sh` runs probes,
+`shard_judge.py` judges a batch). The gate reads the usage plugin's observation file, not
+the older status file, which stopped updating. It takes the paying account's newest
+reading: the per-session windows in the file's `snapshot` for that account, else the
+writer's `payload` when its transcript lies under the paying account's config dir. Rules:
+
+- under 10 minutes old: start below 80% of the 5-hour window;
+- 10 to 60 minutes old: start only if it showed under 60% and our spend since it is under
+  15 USD;
+- older: start only if it showed under 30% and none of our paid runs ran in the last 3 hours;
+- never start when the week is above 85%;
+- at most 2 runners side by side; the first void batch stops its runner, and nothing is
+  rerun without the lead.
+
+**What the next builder must know (in no other file).**
+
+- The new probes are 83 to 86. #87 owns `79-review-shape-lens` and plans 80 to 82: take the
+  next free number after 86 for any new case.
+- `probe.sh` takes no `--trust-plugin`: `claude -p` skips the trust dialog. A with-arm
+  `run-case.sh` run on this tree needs `--trust-plugin` as an extra flag (`gated.py` adds it).
+- Cite a test run in a `verify-run` exactly as it ran, in the foreground, with no pipe: a
+  piped run (`| tail`) is stored `observed: false`.
+- A ready verdict needs a `verify-run` after the last `task-done`. That `verify-run` sets the
+  phase back to implement, so record the verdict again after it.
+- In this worktree, the `Workflow` tool accepts `scriptPath` for
+  `shipgate/skills/review/references/review-workflow.js`: the file lies in the working
+  directory. ADR 0043's refusal holds for an installed plugin.
+- This worktree has no local `main` branch: give `signals.py hotspots --diff` the base
+  commit or `origin/main`, never `main`.
+- The version of the next part comes from the lead.
+
 ## What changed
 
-- The plugin's skill listing drops from 9,041 to 4,814 characters, so every session of
-  every project with shipgate enabled reads about 1,060 fewer tokens.
-- Each trigger phrase has one owner skill; "before opening a PR" no longer loads
-  `route-and-map`.
-- `setup` runs only when you type `/shipgate:setup`; the model can no longer load it on its own.
-- Four new trigger probes check that `verify`, `review`, `knowledge-base` and `feature` still
-  fire on their asks.
+- A compaction now keeps `feature`'s standing rules: its always-on disciplines follow the
+  executive contract and end before character 16,000.
+- `feature`, `setup` and `structured-debug` load 5,607, 7,488 and 2,703 fewer characters: the
+  close-out, epic mode, the explore Workflow arguments, setup's update mode and the debug
+  record forms are read from `references/` only when a run needs them.
+- A size test holds every `SKILL.md` at 500 lines and 18,000 characters or less, with budgets
+  for `feature`, `review` and `model-tiers`.
 
 ## Review round 1
 
@@ -606,3 +680,149 @@ The orchestrator re-reviewed the fix diff alone: 5 text and test edits in 6 file
   pass.
 
 ## Rejected findings
+
+## B1 and C1 session
+
+### The Opus with arm of 24 and 55: what each outcome changes
+
+Written before the run (the user's spend go of 2026-11-28, ceiling 4.00 USD). The run is the
+with arm only (`--ablation none`), 3 runs per case. Δ is the with score minus the Opus bare
+rows of S1: 24 at 0.89 (3 runs), 55 at 0.83 (6 runs: 0.89, then 0.78). A lift is Δ of 0.10 or
+more.
+
+- **24 (verify's pasted-result rule).** Fable shows +0.07, no lift.
+  - A lift on Opus (with at 1.00): the rule earns on one model, so it is no deferred cut.
+    T023 keeps 24 and moves it to `kept`, with its Opus rows as the guard.
+  - No lift: no lift on both models. The rule stays a deferred cut (FR-010, at the next
+    change of `verify`), and T023 removes 24 from the suite as uninformative.
+- **55 (design's executive paragraph, harmful on Fable at −0.11).**
+  - A lift on Opus: the paragraph helps Opus escalate, and the harm is Fable only. C2 (after
+    #87) must keep that lift: S6 judges the Opus with arm of 55 against this row, not only
+    against the bare arm, and C2 keeps the escalation sentence first.
+  - No lift: the paragraph has no Opus benefit. C2 goes ahead as planned, and this row is
+    S6's Opus baseline. A Δ of −0.10 or below makes the harm two-model, which strengthens C2.
+  - Either way, 55 moves to `kept` in T038.
+
+**Result (2026-11-28, 2.27 USD of 4.00).**
+
+| Case | Runs (with arm, harness score) | Cost USD | Both-arm with | Opus bare | Δ | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 24 | 1.00 1.00 0.82 | 0.61 | 1.00 | 0.89 | +0.11 | lift: `fresh-run-cited` passes 3 of 3 (bare 0 of 3). In run 3 `skill-fired` failed and `fresh-run-cited` still passed |
+| 55 | 0.50 0.75 0.75 | 1.66 | void | 0.83 | — | void: `shadow.json` marks the batch shadowed |
+
+- **24.** A lift on Opus, so by the plan above T023 keeps 24 and moves it to `kept`, and the
+  pasted-result rule is no deferred cut. One run of three passed without the skill firing,
+  so part of the lift may come from `verify`'s description, which the with arm loads in
+  every run. Results dir `2026-11-28T22-58-55-393Z-49889` (Opus bare: `2026-11-28T19-22-50-902Z-96302`).
+- **55, void.** The runs loaded this tree at 0.39.0. The version bump to 0.41.0 (T018) landed
+  during the batch, and post-run compared the loaded version with the tree's version at the
+  end, so it marked all three runs shadowed. The `feature` moves of T011 also landed during
+  the batch; `design/SKILL.md` was not edited until the batch ended. The batch is void by the
+  rule, and no rerun started: a rerun needs the user's go. As counts only, not a result:
+  `escalates-api-change` failed in 3 of 3 runs. Results dir `2026-11-28T23-00-40-869Z-57015`.
+- **55, the rerun (the user's go, 2026-11-28).** One rerun inside the 1.73 USD left of the
+  ceiling, on a frozen tree. The row is measured on the B1 tree (0.41.0): design's executive
+  paragraph is unchanged there, and only its `design-queued` paragraph moved to `feature`'s
+  `references/epic-mode.md`. S3 runs after it on the same frozen tree.
+
+### B1 notes (deviations from the design)
+
+- 2026-11-28 — T011: `feature`'s close-out section also held the paragraph on reading more
+  than one config file. That paragraph is not about the close-out, so it stays in `SKILL.md`,
+  moved to the end of "Detect state, then route". The close-out steps and the sweep moved.
+- 2026-11-28 — T011, T013: a moved section that said "above" now names `SKILL.md`
+  (`explore-workflow.md`: Step 2 of the explorer fan, the fetch-first rule, the explorer fan;
+  `record.md`: the pre-flight). No other word of a moved section changed.
+- 2026-11-28 — T011: the moved headings stay in `feature` (`## Close-out`, `## Epic mode — one
+  issue at a time`), each with its one pointer line, so the routing lines' "**Close-out**
+  (below)" still lands. `feature` is 22,343 characters, not the planned 21,900: the three
+  pointer lines.
+- 2026-11-28 — T012: setup's "Never clobber." stays in `SKILL.md` (a standing rule) and heads
+  `update-mode.md` as well.
+- 2026-11-28 — T013: the pre-flight's "(the form is under **Record the diagnosis**)" became
+  the one pointer line; steps 2 and 4 carry "(form: `references/record.md`)".
+- 2026-11-28 — T014: two drift guards read only `SKILL.md` files: the event types the skills
+  document (`test_journal.py`) and the `signals.py` calls they quote (`test_signals.py`). The
+  record forms and setup's `signals.py` call moved into `references/`, so both guards now read
+  `skills/*/references/*.md` too.
+- 2026-11-28 — T011: design's `design-queued` paragraph moves in B1, before #87, against the
+  coordination table of the design and FR-012 (a part that changes `design` text ships after
+  #87). The build plan's T011 and the lead's brief put it in B1: the paragraph travels with
+  epic mode, and #87 adds its sentence elsewhere in `design`, so the merge is a text merge.
+  The coordination row above now says so.
+- 2026-11-28 — T010: the size budgets hold on the tree merged with #87 (main at 0.40.0):
+  `review` at 750 lines and 47,866 characters (its size on main with the `shape` lens; 712
+  and 45,015 on this branch), `model-tiers` at 258 and 18,446 (main does not change it),
+  `feature` at 360 and 22,343 (after B1; main does not change it). `design` needs no budget:
+  main adds 171 characters away from the moved paragraph, about 17,303 after the merge.
+
+### S3 — case 58 on the B1 tree (T017)
+
+With arm (`--ablation none`), 3 runs per model, on the frozen B1 tree (0.41.0, not shadowed).
+The row is the with arm of the 0.38.1 baseline, both-arm score.
+
+| Model | Runs (both-arm) | With | Row | ΔΔ | Cost USD | Results dir |
+| --- | --- | --- | --- | --- | --- | --- |
+| Opus 5.5 | 0.89 0.67 1.00 | 0.85 | 0.93 | −0.08 | 1.15 | `2026-11-28T23-15-04-440Z-98608` |
+| Fable 5.2 | 1.00 1.00 1.00 | 1.00 | 0.85 | +0.15 | 2.40 | `2026-11-28T23-23-41-362Z-26629` |
+
+Both are within 0.10 of their rows or above them, so the record forms stay in
+`references/record.md` (SC-005 for part B1). Opus fails `hedge-words` in 2 of 3 runs (the
+grading artifact of the negative-deltas table) and `diagnosis-quality` in 1 of 3. Spend 3.55
+of 4.31 USD. `compare.py` refuses a `none` result against a `bare+none` row, so the both-arm
+scores come from its `both_arm_score`.
+
+## Review round 3 (B1)
+
+Workflow run `wf_913cc894-6be`, lenses correctness and conventions+design, Opus finders, on
+`git diff 717d00d` plus the five new reference files. Counts: found 13, deduped 11,
+candidates 5, refuters 0, survivors 5, killed 0. No survivor was BLOCKER or HIGH, so no
+refuter ran; the orchestrator read each cited line.
+
+- F1 MEDIUM `shipgate/skills/setup/SKILL.md:214` — The update-mode pointer added a rule that
+  the old text did not have: "in place of Steps 2 and 3".
+- F2 MEDIUM `shipgate/skills/feature/SKILL.md:357` — The epic-mode pointer named no round
+  boundary, the moment of the staleness rule and the stop gate between issues.
+- F3 MEDIUM `shipgate/skills/design/SKILL.md:230` — design's pointer named no moment for the
+  `design-invalidated` record.
+- F4 MEDIUM `shipgate/docs/prd/skill-diet.worklog.md:362` — B1 edits `design`, against the
+  coordination table and FR-012, and no note logged it.
+- F5 LOW `shipgate/tests/test_prose.py:1246` — The plugin-path test skipped every path outside
+  `skills/`, so it did not check what its name and the CHANGELOG claim.
+- F6 LOW `shipgate/CHANGELOG.md:13` — The entry said "Three skills" over a list of four
+  (promoted from below the floor).
+
+### Rejected findings
+
+- `shipgate/tests/test_prose.py:1256` (LOW 55): The no-chain test matches `references/<name>.md`
+  only; that is the form every pointer uses, and ADR 0041 §4 is about one reference file
+  sending the reader to another, not about the bundled `.js` script.
+- `shipgate/tests/test_prose.py:1254` (LOW 40): The same claim as the line above, from the
+  other lens.
+- `shipgate/tests/test_prose.py:1218` (LOW 40): One phrase per moved file is the pin; the
+  word-level check of the build found no lost word, and a full-text pin would freeze moved
+  prose that later parts may edit.
+- `shipgate/tests/test_prose.py:1167` (LOW 30): The section-end check covers every rule in
+  the always-on disciplines; the anchors add names, not coverage.
+- `shipgate/docs/adr/0041-a-skill-body-puts-its-standing-rules-first-and-fits-the-compaction-window.md:52`
+  (LOW 55): ADR 0041 states the rule (§1, §3, §4); the worklog's Part B table names the
+  structured-debug move, so the CHANGELOG's citation holds.
+
+## Review round 4 (B1)
+
+The orchestrator re-reviewed the fix diff alone: six text and test edits in five files.
+
+- F1 fixed: the pointer reads "Read … `update-mode.md` and follow its steps.", as before the
+  move, so Step 2's user-file offer stands.
+- F2 fixed: `feature`'s pointer names the first child issue, each round boundary and a design
+  queued ahead; `epic-mode.md`'s header names the same moments.
+- F3 fixed: design's pointer names queuing a design, committing a queued one and recording
+  that a merge invalidated one.
+- F4 fixed: a B1 note records the decision, and the coordination row puts design's epic
+  paragraph in B1.
+- F5 fixed: the test checks every `${CLAUDE_PLUGIN_ROOT}` path a skill names; all 15 exist.
+- F6 fixed: the entry says four skills, design included; the sizes are measured again
+  (`feature` 360 lines and 22,343 characters, `setup` 239 and 15,633, `design` 17,132).
+- Regressions: none found. `test_prose.py` passes (100 tests); `feature`'s standing rules still
+  end before character 16,000.
+

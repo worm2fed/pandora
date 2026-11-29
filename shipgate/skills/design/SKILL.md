@@ -229,12 +229,10 @@ design is committed from your side the moment the worklog exists. If the status 
 list the stream, open it in the same `--batch`. Put a `flow-started` line first (for the stdin
 form, see `verify`).
 
-Designing ahead in epic mode uses the epic stream. Append `design-queued` {issue, assumes} on
-`epic/<slug>` when you park a design for a later child. Append `design-invalidated`
-{issue, reason} at the round boundary where a merge breaks what the design assumed. Append
-each when it happens, never batched. Carry `issue` on all three events. `status` drains a
-queued design by matching that key. So a `design-committed` without it leaves the design
-listed as queued forever.
+In epic mode, before you queue a design, commit a queued one or record that a merge
+invalidated one, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/epic-mode.md`. It holds
+the `design-queued` and `design-invalidated` records and the `issue` key they share with
+`design-committed`.
 A missing or unreadable database is an infrastructure failure, not a reason to skip the
 append. Surface it loudly. Continue un-journaled only with the user's acknowledgement.
 

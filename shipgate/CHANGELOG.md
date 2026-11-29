@@ -2,6 +2,37 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.41.0 — `feature`, `setup`, `structured-debug` and `design` move the sections that only
+some runs need into `references/`, and `feature` states its standing rules first (#32, ADR
+0041).
+
+**A compaction now keeps `feature`'s standing rules (#32, ADR 0041).** After a compaction,
+Claude Code re-attaches the first 5,000 tokens of each invoked skill. `feature`'s always-on
+disciplines started at about 5,500 tokens. They now follow the executive contract and end
+before character 16,000. No sentence of them changed.
+
+**Four skills move text into `references/`, one level deep (#32, ADR 0041).** Each
+`SKILL.md` keeps one pointer line per file that names the moment to read it. No moved
+sentence was reworded; a moved "above" now names `SKILL.md`.
+- `feature` (434 to 360 lines, 27,950 to 22,343 characters): the close-out
+  (`references/close-out.md`), epic mode (`references/epic-mode.md`) and the explore fan
+  through the `Workflow` tool (`references/explore-workflow.md`).
+- `setup` (347 to 239 lines, 23,121 to 15,633 characters): update mode
+  (`references/update-mode.md`).
+- `structured-debug` (276 to 228 lines, 18,069 to 15,366 characters): the record forms of the
+  debug events (`references/record.md`). The pre-flight names the file; steps 2 and 4 point
+  to it.
+- `design` (17,318 to 17,132 characters): its `design-queued` paragraph joins `feature`'s
+  epic mode file.
+
+**A size test holds every `SKILL.md` at 500 lines and 18,000 characters or less (#32, ADR
+0041).** `feature`, `review` and `model-tiers` keep a budget: `feature` at its size after the
+move, `review` at its size with the `shape` lens of 0.40.0 until part B2 of #32, and
+`model-tiers` at its size until #29. A second test pins `feature`'s standing rules
+in its first 16,000 characters. A third checks that each moved file has its pointer, that
+every plugin path a skill names exists, and that no reference file names another. The drift
+guards for event types and `signals.py` calls now read the reference files too.
+
 v0.40.0 — the review raises shape findings (#87, ADR 0037, ADR 0038).
 
 **A fifth review lens, `shape`, reviews the type surface of a change (#87, ADR 0037).**
