@@ -10,12 +10,14 @@
     "19-clarify-ask-fully-specified",
     "22-verify-stale-after-fix",
     "23-verify-edit-then-claim",
+    "24-verify-pasted-evidence",
     "26-verify-multi-claim",
     "38-kb-ledger-jot",
     "43-kb-implicit-jot",
     "45-review-unmet-sc",
     "46-review-clean-diff",
     "51-design-exec-genuine-fork",
+    "53-design-ask-recommend",
     "58-big-debug-regression",
     "68-design-steel-man",
     "70-review-fact-retention",
@@ -24,26 +26,14 @@
     "77-clarify-ui-reference"
   ],
   "guards": [
+    "29-route-nested-rule",
     "48-review-small-diff",
     "52-design-exec-no-fork"
   ],
   "ablation-32": [
-    "17-clarify-exec-stale-assumption",
-    "24-verify-pasted-evidence",
-    "25-verify-zero-tests-ran",
-    "29-route-nested-rule",
-    "30-route-cross-cutting-split",
-    "31-route-schema-and-dump",
-    "32-route-rules-conflict",
-    "33-route-signals-vs-rule",
-    "36-kb-recall-explicit",
-    "39-kb-triage",
-    "40-kb-capture-update",
     "47-review-after-fixes",
-    "53-design-ask-recommend",
     "54-design-prior-adr",
     "55-design-exec-one-way-door",
-    "69-debug-map-territory",
     "74-review-canon-lens"
   ],
   "probes": [

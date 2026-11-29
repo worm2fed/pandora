@@ -580,7 +580,7 @@ class VersionConflict(JournalError):
 SIGNALS_MISSING_KIND = "signals-missing"
 SIGNALS_MISSING_NOTE = (
     "route-and-map entered without a signals block: the map's risk signals were not "
-    "recorded (route-and-map step 3)"
+    "recorded (route-and-map step 2)"
 )
 
 

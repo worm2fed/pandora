@@ -69,15 +69,6 @@ Fall back to the repo so nothing is lost.
 
 ## Recall (before work)
 
-Pull the right context from the right store. Match the question to the store's purpose:
-
-- **Domain / product context** — *why* this feature exists, the business rules, the customer
-  need. Look in the store the config maps for product/domain insight. By default that is the
-  repo's `docs/`, `docs/adr/`, `docs/prd/`, plus a vault search if one is available.
-- **Engineering / operational context** — *how* this area was decided, prior ADRs, known
-  gotchas, PRDs. Look in the repo's `docs/adr/`, `docs/prd/`, `CLAUDE.md`, `docs/`, or in the
-  config's mapped store.
-
 Cite what you recall by file path (repo) or as "[wiki] …" (a vault/MCP store). The citation
 shows that it came from the knowledge base, not from fresh derivation. Report an empty recall
 as empty: "nothing recorded on X". Then proceed, and consider capturing what you learn. Never
@@ -146,16 +137,11 @@ the pages and lines capture writes. When it is `plain`, the default, write them 
 Storing junk is worse than storing nothing, because it pollutes recall. Before you write
 anything, ALL of these must hold:
 
-1. **Reusable** — a future session is genuinely likely to need it.
-2. **Verified** — backed by code, a test, command output, an ADR, or an explicit user
+1. **Verified** — backed by code, a test, command output, an ADR, or an explicit user
    statement. Not speculation.
-3. **Non-obvious** — not trivially visible in the nearest file. (Exception: capture it anyway
+2. **Non-obvious** — not trivially visible in the nearest file. (Exception: capture it anyway
    if it's a mistake that keeps getting repeated.)
-4. **Not already covered** — you checked the target store, and it doesn't already say this. If
-   an entry exists but is stale, **update** it instead of duplicating it.
-5. **Right home + narrowly scoped** — routed to the store whose purpose fits. Filed under the
-   right service/domain, not a catch-all.
-6. **Safe** — no secrets, credentials, customer PII, personal data, or raw logs. (Customer
+3. **Safe** — no secrets, credentials, customer PII, personal data, or raw logs. (Customer
    *use cases* and business rules are fine to capture; customer *data* is not.)
 
 ### Worth capturing

@@ -34,7 +34,7 @@ $S/run-case.sh --ablation with-without --model claude-opus-5-5 shipgate 05   # b
 $S/run-case.sh --ablation none --model claude-fable-5-2 shipgate 48          # with arm only
 $S/run-case.sh --bare --model claude-fable-5-2 shipgate 24                   # bare arm only (ADR 0035)
 $S/run-case.sh --ablation none --model M shipgate 02 --runs 1 -j 3 --max-cost-usd 2   # extras pass through
-$S/run-set.sh --max-cost-usd 31 --bare --model claude-fable-5-2 shipgate ablation-32   # a set, one case at a time
+$S/run-set.sh --max-cost-usd 7 --bare --model claude-fable-5-2 shipgate ablation-32    # a set, one case at a time
 $S/probe.sh --model claude-opus-5-5 shipgate 11        # one probe case, 3 runs
 $S/probe.sh --model claude-opus-5-5 shipgate probes    # the probes set
 python3 $S/summarize.py shipgate/evals/results/<timestamp>          # or the results/ root
@@ -170,9 +170,10 @@ offline by `signal_grader.py fixture`. See the evals README, "Signal grader".
 Measured costs per case, model and arm (the re-baseline of #28, 2026-11-26 and 27,
 harness 2.1.332) are the cost table of
 [shipgate/evals/README.md](../../../shipgate/evals/README.md) ("Cost (measured ...)").
-In sum, 3 runs per case, from the unrounded costs: the kept set's bare arm 14.70 USD on
-Opus and 29.78 on Fable, its with arm 25.60 and 52.65, the guards' with arm 2.50 and
-5.33, the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
+In sum, 3 runs per case: the kept set's bare arm 15.07 USD on Opus and 31.78 on Fable,
+its with arm 26.20 and 56.03 (24 cases since 0.42.0; the Opus sums cover 23, because 53
+has no Opus run yet), the guards' with arm 3.41 and
+7.11 (48, 52 and, since 0.42.0, 29), the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
 the account's 5-hour window by one percent, so a full set on both models side by side can
 fill it: count the window before you start a set.
 Set `--max-cost-usd` on every run.

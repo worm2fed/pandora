@@ -509,6 +509,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.2658
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.016,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T16-22-07-856Z-7312",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 50.7
+        },
+        "version": "0.38.1",
+        "with": null,
+        "without": 1.0
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.0,
@@ -817,6 +837,28 @@
         "with": 1.0,
         "without": 0.93
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "with": 0.2019,
+          "without": 0.1267
+        },
+        "delta": 0.11,
+        "judge": "sonnet",
+        "judge_cost": 0.0,
+        "mode": "bare+none",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T19-22-50-902Z-96302+2026-11-28T22-58-55-393Z-49889",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "with": 34.7,
+          "without": 16.3
+        },
+        "version": "0.39.0",
+        "with": 1.0,
+        "without": 0.89
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.04,
@@ -848,6 +890,26 @@
           "without": 21.3
         },
         "version": "0.38.0",
+        "with": null,
+        "without": 1.0
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1506
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-38-07-996Z-42878",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 28.0
+        },
+        "version": "0.40.0",
         "with": null,
         "without": 1.0
       },
@@ -971,6 +1033,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1688
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0089,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-39-33-549Z-45640",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 26.7
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 1.0
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.06,
@@ -1002,6 +1084,26 @@
           "without": 33.3
         },
         "version": "0.38.0",
+        "with": null,
+        "without": 1.0
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.19
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0142,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-40-56-166Z-48865",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 31.0
+        },
+        "version": "0.40.0",
         "with": null,
         "without": 1.0
       },
@@ -1039,6 +1141,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1684
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0097,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-42-31-183Z-50813",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 30.7
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 1.0
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.0,
@@ -1073,6 +1195,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1797
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0099,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-44-04-659Z-52623",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 31.0
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 1.0
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.0,
@@ -1104,6 +1246,26 @@
           "without": 51.7
         },
         "version": "0.38.0",
+        "with": null,
+        "without": 1.0
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.2126
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0128,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-45-39-547Z-55073",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 51.7
+        },
+        "version": "0.40.0",
         "with": null,
         "without": 1.0
       },
@@ -1166,6 +1328,26 @@
           "without": 27.0
         },
         "version": "0.38.0",
+        "with": null,
+        "without": 1.0
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1611
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0078,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-48-15-671Z-65566",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 23.7
+        },
+        "version": "0.40.0",
         "with": null,
         "without": 1.0
       },
@@ -1275,6 +1457,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.203
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0094,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-49-28-858Z-71597",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 36.7
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 1.0
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.0,
@@ -1306,6 +1508,26 @@
           "without": 19.7
         },
         "version": "0.38.0",
+        "with": null,
+        "without": 1.0
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1432
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-51-21-470Z-77614",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 20.0
+        },
+        "version": "0.40.0",
         "with": null,
         "without": 1.0
       },
@@ -1560,6 +1782,26 @@
         "version": "0.38.1",
         "with": 0.9,
         "without": 0.86
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1802
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0083,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-52-23-034Z-80106",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 32.0
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 1.0
       },
       "unrecorded": {
         "claude": "2.1.296",
@@ -1825,6 +2067,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.3073
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T21-54-00-868Z-82851",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 73.3
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 1.0
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.0,
@@ -1860,6 +2122,28 @@
         "version": "0.38.1",
         "with": 0.78,
         "without": 0.89
+      },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "with": 0.5425,
+          "without": 0.3165
+        },
+        "delta": -0.22,
+        "judge": "sonnet",
+        "judge_cost": 0.015,
+        "mode": "bare+none",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T22-05-32-795Z-13448+2026-11-28T23-14-57-791Z-98415",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "with": 121.3,
+          "without": 83.3
+        },
+        "version": "0.41.0",
+        "with": 0.56,
+        "without": 0.78
       },
       "unrecorded": {
         "claude": "2.1.296",
@@ -2165,6 +2449,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.1525
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0095,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T22-01-31-667Z-1544",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 29.3
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 1.0
+      },
       "unrecorded": {
         "claude": "2.1.296",
         "delta": 0.0,
@@ -2355,6 +2659,26 @@
         "with": null,
         "without": 1.0
       },
+      "claude-opus-5-5": {
+        "claude": "2.1.332",
+        "cost": {
+          "without": 0.221
+        },
+        "delta": null,
+        "judge": "sonnet",
+        "judge_cost": 0.0105,
+        "mode": "bare",
+        "model": "claude-opus-5-5",
+        "results": "2026-11-28T22-03-01-911Z-4710",
+        "rule": "both-arm",
+        "runs": 3,
+        "seconds": {
+          "without": 41.3
+        },
+        "version": "0.40.0",
+        "with": null,
+        "without": 0.92
+      },
       "unrecorded": {
         "claude": "2.1.316",
         "delta": 0.11,
@@ -2476,5 +2800,5 @@
     }
   },
   "note": "Rows are cases[<case>][<model>] (ADR 0034). The rows under 'unrecorded' predate the model record: each is the latest full (3-run) result of its case, and its 'version' is the plugin version at record time, not necessarily the version the run tested. A row under a model key names the version the run tested.",
-  "updated": "2026-11-27"
+  "updated": "2026-11-28"
 }

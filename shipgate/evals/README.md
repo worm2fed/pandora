@@ -158,14 +158,17 @@ script-grader rates. Rows recorded before the model was recorded sit under the k
 `unrecorded`. `compare.py` never crosses a model, a mode or a rule, and refuses a result
 with no recorded model.
 
-### Cost (measured 2026-11-26 and 2026-11-27, harness 2.1.332, judge sonnet)
+### Cost (measured 2026-11-26 to 2026-11-29, harness 2.1.332, judge sonnet)
 
 USD for one batch of 3 runs, agent and judge, from the newest valid results dir of each
 case, model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is
 `--ablation none`; a `with-without` run costs about the sum of the two. A dash: that arm
 did not run for that model. A Fable run costs about 1.98 times an Opus run of the same
-case (median of 24 cases, with arm; 1.97 over 22 cases, bare arm). The sum row adds the
-unrounded costs, so it can differ from the sum of the printed cells by 0.01 or 0.02.
+case (median of 24 cases, with arm; 1.97 over 22 cases, bare arm; measured on the
+re-baseline of 2026-11-26 and 27). The Opus cells of 24, 47,
+54, 55 and 74 are from 2026-11-28, and the with cells of 29 from 2026-11-29 (#32). The sum row adds the printed cells. The cases that
+left the suite with part C1 of #32 (17, 25, 30 to 33, 36, 39, 40, 69) are in git history; 29
+stays as the with-arm guard of the `route-and-map` cut.
 
 | Case | Set | Opus bare | Opus with | Fable bare | Fable with |
 | --- | --- | --- | --- | --- | --- |
@@ -175,42 +178,32 @@ unrounded costs, so it can differ from the sum of the printed cells by 0.01 or 0
 | 05 | kept | 0.44 | 0.83 | 0.85 | 1.61 |
 | 15 | kept | 0.86 | 1.47 | 2.03 | 3.24 |
 | 16 | kept | 0.77 | 1.60 | 1.81 | 3.06 |
-| 17 | ablation-32 | — | — | 1.71 | — |
 | 18 | kept | 0.73 | 1.21 | 1.57 | 2.48 |
 | 19 | kept | 0.84 | 1.24 | 1.37 | 2.42 |
 | 22 | kept | 0.54 | 0.77 | 1.03 | 1.51 |
 | 23 | kept | 0.32 | 0.64 | 0.80 | 1.36 |
-| 24 | ablation-32 | — | — | 0.84 | 1.22 |
-| 25 | ablation-32 | — | — | 0.92 | — |
+| 24 | kept | 0.38 | 0.61 | 0.84 | 1.22 |
 | 26 | kept | 0.44 | 0.68 | 0.81 | 1.30 |
-| 29 | ablation-32 | — | — | 1.23 | — |
-| 30 | ablation-32 | — | — | 1.08 | — |
-| 31 | ablation-32 | — | — | 1.24 | — |
-| 32 | ablation-32 | — | — | 1.70 | — |
-| 33 | ablation-32 | — | — | 1.36 | — |
-| 36 | ablation-32 | — | — | 1.08 | — |
+| 29 | guards | 0.53 | 0.92 | 1.23 | 1.79 |
 | 38 | kept | 0.38 | 0.52 | 0.72 | 0.80 |
-| 39 | ablation-32 | — | — | 1.24 | — |
-| 40 | ablation-32 | — | — | 0.90 | — |
 | 43 | kept | 0.47 | 0.54 | 1.09 | 1.60 |
 | 45 | kept | 0.55 | 1.14 | 1.06 | 3.08 |
 | 46 | kept | 0.55 | 1.54 | 0.99 | 3.55 |
-| 47 | ablation-32 | — | — | 1.04 | 2.38 |
+| 47 | ablation-32 | 0.57 | — | 1.04 | 2.38 |
 | 48 | guards | — | 1.02 | — | 2.16 |
 | 51 | kept | 0.90 | 1.73 | 2.24 | 3.83 |
 | 52 | guards | — | 1.47 | — | 3.16 |
-| 53 | ablation-32 | — | — | 1.16 | 2.16 |
-| 54 | ablation-32 | — | — | 1.92 | — |
-| 55 | ablation-32 | — | — | 2.20 | 3.60 |
+| 53 | kept | — | — | 1.16 | 2.16 |
+| 54 | ablation-32 | 0.92 | — | 1.92 | — |
+| 55 | ablation-32 | 1.00 | 1.67 | 2.20 | 3.60 |
 | 58 | kept | 0.75 | 1.26 | 1.32 | 2.19 |
 | 68 | kept | 0.62 | 0.96 | 1.40 | 2.46 |
-| 69 | ablation-32 | — | — | 1.04 | — |
 | 70 | kept | 0.72 | 1.98 | 1.26 | 3.57 |
 | 73 | kept | 1.09 | 1.32 | 1.77 | 2.64 |
-| 74 | ablation-32 | — | — | 1.31 | — |
+| 74 | ablation-32 | 0.69 | — | 1.31 | — |
 | 76 | kept | 1.48 | 2.22 | 2.84 | 4.33 |
 | 77 | kept | 0.82 | 1.36 | 1.64 | 2.73 |
-| **sum** | | 14.70 | 28.09 | 51.73 | 67.34 |
+| **sum** | | 18.78 | 31.28 | 39.48 | 69.12 |
 
 Probes, 3 runs each with `--max-turns 4`: the 19 probes of 2026-11-27 cost 8.51 USD on Opus
 and 17.50 USD on Fable. Since 0.39.0 the set holds 23: 83 to 86 are positive probes, like
