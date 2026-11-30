@@ -71,7 +71,9 @@ claude plugin eval <plugin-dir | bare stub> --runs 3 --ablation <with-without|no
 - **After the run** it calls `evalrun.py post-run`: `shadow.json` (which plugin loaded in
   each run, from the trace's init record), `script-graders.json` (when a case has
   `script-graders/*.py`), then it removes the kept sandboxes. Pass `--keep-temp` yourself
-  to keep them. The signal grader runs before the clean-up. The results dir is the
+  to keep them. A results dir keeps no trace. To keep the traces for a later reading, copy
+  each run's `tracePath` into the results dir as `trace-<sandbox id>.jsonl` before you clean
+  the sandboxes. The signal grader runs before the clean-up. The results dir is the
   script's own: a new dir under `evals/results/` that it passes as `--output-dir`. A run
   that leaves no `aggregate-result.json` there has no result, and no post-run step runs;
   any kept sandboxes stay on disk at the paths the harness printed.
@@ -177,6 +179,21 @@ has no Opus run yet), the guards' with arm 3.41 and
 the account's 5-hour window by one percent, so a full set on both models side by side can
 fill it: count the window before you start a set.
 Set `--max-cost-usd` on every run.
+
+The harness checks `--max-cost-usd` between runs, not inside one. A batch can pass the cap by
+the cost of its last run. Near the cap, the harness also skips the paid graders of the last
+run, so that run has no score. Set the cap at the batch's ceiling minus one run's cost, and
+treat a run with `skipped: cost ceiling` as unscored.
+
+## Testing an older plugin version
+
+To run the with arm against an older plugin text with today's eval files, make a detached
+worktree of the old commit outside the tracked files (`git worktree add --detach ../tmp-<v>
+<commit>`). Copy into it the case directories that changed since that commit, and run the
+case from that worktree. Check the results: `aggregate-result.json` names the plugin version,
+and `shadow.json` must show only that worktree's copy. Copy the results dirs out before you
+remove the worktree, because they live under its gitignored `evals/results/`. Record no
+baseline row for an old version.
 
 ## Running many cases
 

@@ -48,6 +48,8 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   two appends prune it (ADR 0032, amended by #81). A test still gives a process its own
   temporary directories when it needs isolation from other tests, as `run_journal` in
   `shipgate/tests/test_journal.py` and `run_hook` in `shipgate/tests/test_hooks.py` do.
+- A move of skill text into `references/` keeps every word: compare word counts against
+  `main` after each move. Only cross-references may change; the worklog names each one.
 - Plugins are independent: read the plugin's own `README.md` / `CHANGELOG.md` before
   editing it; do not assume one plugin's conventions apply to another.
 - shipgate's settings for this repo are in `.claude/shipgate.json`, and its config (behaviour
