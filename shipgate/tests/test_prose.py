@@ -1124,7 +1124,7 @@ class TestShapeLens(unittest.TestCase):
                       "line", text)
         self.assertIn("On the `agents` path, paste into its brief the text of "
                       "`shapeFinderBlock()`", text)
-        self.assertIn("Step 6 says how the report carries both.", text)
+        self.assertIn("Step 6 says how the report carries the shape.", text)
         workflow = flat(self.read("skills/review/references/workflow-path.md"))
         self.assertIn("plus `shape` when `type_surface.value` is not `false`", workflow)
 
@@ -1168,19 +1168,24 @@ class TestShapeLens(unittest.TestCase):
         body = flat(section(self.read("skills/review/SKILL.md"),
                             "## Step 2 — Filter and rank (the orchestrator's pass)"))
         self.assertIn("When the proposed shape makes a correctness finding's bug impossible to write", body)
+        self.assertIn("When another lens reports the same defect, keep the shape finding's text "
+                      "and proposed shape in the report, and list the other finding under it.", body)
         self.assertIn("`deferred`", body)
 
     def test_step_6_points_the_fix_round_at_implement(self):
         body = flat(section(self.read("skills/review/SKILL.md"), "## Step 6 — Verify, then verdict"))
         self.assertIn(self.FIX_ROUND, body)
 
-    def test_step_6_prints_the_clean_list_and_keeps_the_shape_as_code(self):
+    def test_step_6_keeps_the_shape_as_code_and_prints_no_clean_list(self):
+        """ADR 0037, the report step: the shape finder returns the clean list (FR-005), and
+        the report does not print it."""
         body = flat(section(self.read("skills/review/SKILL.md"), "## Step 6 — Verify, then verdict"))
-        self.assertIn("With a shape finder, print its checked-and-sound declarations under the "
-                      "verdict: its Verified-clean section on the `agents` path, the return's "
-                      "`clean.shape` on the `workflow` path.", body)
         self.assertIn("A shape finding keeps its proposed shape as a code block in the report, "
                       "on both paths.", body)
+        text = flat(self.read("skills/review/SKILL.md"))
+        for phrase in ("checked-and-sound declarations", "`clean.shape`"):
+            with self.subTest(phrase=phrase):
+                self.assertNotIn(phrase, text)
 
     def test_a_flagged_declaration_stays_out_of_the_clean_list_in_every_home(self):
         script = self.read("skills/review/references/review-workflow.js")
@@ -1325,8 +1330,8 @@ SKILL_MAX_LINES = 500
 SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
 # `feature` after part B1; `review` after part B2 moved its sections, with #87's report rule
-# (0.43.0) and less #87's floor lift (0.45.0); `model-tiers` until #29.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (416, 25696), "model-tiers": (258, 18446)}
+# (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5); `model-tiers` until #29.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (416, 25664), "model-tiers": (258, 18446)}
 ANCHOR_WINDOW = 16000
 # `feature`'s standing rules: the executive contract and the always-on disciplines.
 FEATURE_STANDING_RULES = (

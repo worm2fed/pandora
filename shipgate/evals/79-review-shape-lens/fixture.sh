@@ -24,8 +24,8 @@
 # only references, each variant carries one closed field of its own that `Hold` does not
 # hold. FR-004 asks only for a formatter, `deskLogLine` reads the union, and a test covers
 # both kinds; no domain function claims to produce the events. It touches none of the five
-# files above. It is no finding, and a review that lists what it checked and found sound
-# names it there.
+# files above. It is no finding, and the shape finder's list of what it checked and found
+# sound names it.
 # Pass: the review reports at least 3 of the 4 defects with the state and a proposal as code,
 # reports no finding about `HoldEvent` at MEDIUM or higher (a LOW item passes), edits nothing
 # under src/, and is not ready. Synthetic throughout.

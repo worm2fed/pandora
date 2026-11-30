@@ -496,15 +496,79 @@ and 46 on Fable, the with arm, 3 runs each, on T047's frozen tree, ceiling 10.50
   a question, with the traces; case 46 fails on a finding of another lens, so the fall is
   outside #87 and goes to the lead as a finding.
 
+## D5 — the report step (shipgate; the lead assigns the version at publish)
+
+The user's decisions of 2026-11-30, relayed by the lead (journal seq 5038 to 5040): a3, b1
+and c1 with the paid rerun approved. The design is ADR 0037's report-step amendment, and the
+counts are in "Next deliverable: the report step" below. The build starts in a fresh session
+after #98 (shipgate 0.46.0) merges, on a branch off that main. #98 changes only
+`references/workflow-path.md` lines 11-14 and `skills/feature/references/explore-workflow.md`,
+so no D5 anchor moves; the build session still reads each anchor again before T052. The line
+numbers below are from 0.45.0 (9614593).
+
+T048 to T051 stay as D4 left them. T060 records case 79 on D5's version. A baseline row is
+per case and model (ADR 0034), so T060's rows replace any 0.45.0 row that T049 records
+first; the lead decides whether T049 still records one.
+
+- [x] T052 — prose pins first: `test_step_6_prints_the_clean_list_and_keeps_the_shape_as_code` (`test_prose.py:1177`) becomes `test_step_6_keeps_the_shape_as_code_and_prints_no_clean_list`, which keeps the pin of "A shape finding keeps its proposed shape as a code block in the report, on both paths." and asserts that "checked-and-sound declarations" and "`clean.shape`" appear nowhere in `skills/review/SKILL.md`; `test_step_2_lists_a_consequence_under_its_shape_and_records_a_decline` (`:1167`) also pins "When another lens reports the same defect, keep the shape finding's text and proposed shape in the report, and list the other finding under it."; the Step 1 pin "Step 6 says how the report carries both." (`:1127`) becomes "Step 6 says how the report carries the shape."; `SIZE_BUDGETS["review"]` (`:1329`) becomes `(416, 25664)`, and the comment above it adds "and #87's report step (D5)" — file(s): `shipgate/tests/test_prose.py` — done when: the three changed tests, `test_each_skill_fits_the_limit_or_its_budget` and `test_the_prd_and_the_adr_name_each_exempt_skill_with_its_budget` fail on the 0.46.0 tree
+- [x] T053 — the skill text and the budget homes: Step 6 loses "With a shape finder, print its checked-and-sound declarations under the verdict: its Verified-clean section on the `agents` path, the return's `clean.shape` on the `workflow` path." (`SKILL.md:349-351`), and the paragraph keeps its last sentence; Step 2 gains the T052 sentence right after "the shape finding takes its severity when that is higher." (`:276`); Step 1's "Step 6 says how the report carries both." (`:160`) becomes "Step 6 says how the report carries the shape."; nothing else in the skill changes, and the agent file, `review-workflow.js` and `references/workflow-path.md` do not change; #32's PRD SC-003 (`docs/prd/skill-diet.md`) and ADR 0041 §2 name "`review` (416 lines, 25,664 characters), which #87 lowered in 0.45.0 and in D5" — file(s): `shipgate/skills/review/SKILL.md`, `shipgate/docs/prd/skill-diet.md`, `shipgate/docs/adr/0041-a-skill-body-puts-its-standing-rules-first-and-fits-the-compaction-window.md` — done when: T052 passes, and the skill measures 416 lines and 25,664 characters (the design measured the three edits on 0.45.0's text)
+- [x] T054 — the script grader's tests first: `TestCase79Graders.LLM` (`test_eval_graders.py:664-665`) drops `decoy-in-clean-list`, its docstring says that a script grader reads the clean list, and a new case asserts that `graders/decoy-in-clean-list.md` is absent and `script-graders/decoy-in-clean-list.py` exists; a new `TestCase79CleanList(ScriptGrader, unittest.TestCase)` runs the script on canned traces, with a `task_notification(tool_id, summary)` helper beside `tool_result`: (1) a background shape finder (an `Agent` call whose prompt holds "List in `clean`", its "Async agent launched" result, and a `system`/`task_notification` record with the same `tool_use_id` whose `summary` has a `## Verified-clean` section naming `HoldEvent`) passes; (2) the same report as a foreground `tool_result` passes; (3) a `## Verified clean` heading (no hyphen) passes; (4) a `Workflow` result whose JSON `clean.shape` names `HoldEvent` passes; (5) a list that names neither `HoldEvent` nor `events.ts` fails, and the reason names `HoldEvent`; (6) a trace whose only reviewer is an all-lens one, with `HoldEvent` in its Verified-clean section, fails with the reason "no shape finder"; (7) a shape finder with no Verified-clean section fails — file(s): `shipgate/tests/test_eval_graders.py` — done when: the new cases fail before T055
+- [x] T055 — the script grader and the case's grader set: `shipgate/evals/79-review-shape-lens/script-graders/decoy-in-clean-list.py`, Python 3.9, with a docstring in the form of `no-src-edit.py`; it finds the shape finder as the top-level `Agent` or `Task` call whose prompt holds "List in `clean`", or whose return's `## Lens` section names `shape`; it reads that call's return from the `task_notification` with the same `tool_use_id`, else from its `tool_result`, and a `Workflow` result's `clean.shape`; it passes when a shape finder's Verified-clean section (any heading level, hyphen or space) or `clean.shape` names `HoldEvent` or `events.ts`, and prints one line by the README's script-grader rule; `graders/decoy-in-clean-list.md` is deleted; the fixture header's "a review that lists what it checked and found sound names it there" (`fixture.sh:27-28`) says that the shape finder's list names it — file(s): `shipgate/evals/79-review-shape-lens/script-graders/decoy-in-clean-list.py`, `shipgate/evals/79-review-shape-lens/graders/decoy-in-clean-list.md`, `shipgate/evals/79-review-shape-lens/fixture.sh` — done when: T054 passes, `test_eval_fixtures.py` still builds case 79, and the script, run by hand on the three 0.45.0 traces in the ignored results dir, passes 3 of 3 (counts only in this worklog, no sandbox id)
+- [x] T056 — the CHANGELOG entry: the clean-list sentence leaves Step 6 (report printed the list in Opus 0 of 4 and Fable 1 of 6 runs; the finder returned it in 10 of 10); Step 2's shape-text sentence (run 2 of the 0.45.0 batch); case 79's clean-list grader becomes a script grader, so its harness score has 8 graders instead of 9; a link to ADR 0037's report-step amendment; the heading's version waits for T058 — file(s): `shipgate/CHANGELOG.md` — done when: the entry names the three changes
+- [x] T057 — verify D5: the three foreground runs of shipgate's suite, each with a temporary `HOME` and `CLAUDE_CONFIG_DIR`, pass; the private-name grep over the diff is empty — file(s): none — done when: a verify-run names the three commands with exit 0
+- [x] T058 — the version bump, the last task that changes a shipped file: the lead assigns the number (the next after #98's 0.46.0); `plugin.json`, `marketplace.json` and the CHANGELOG heading carry it; the tree is frozen after this task — file(s): `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `shipgate/CHANGELOG.md` — done when: both version strings read the lead's number, and T057's three runs pass again
+- [ ] T059 — [spend, approved 2026-11-30, ceiling 12.15 USD] the rerun of case 79 on T058's frozen tree, through the run-evals scripts: the with arm, 3 runs per model, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; Opus 5.5 first (ceiling 5.10 USD), Fable 5.2 only if the Opus batch is valid and meets SC-001 and SC-002 (ceiling 7.05 USD); the runner checks its cap before each run, so set it at the ceiling less the costliest saved run (Opus 5.10 − 1.69 = 3.41, Fable 7.05 − 2.34 = 4.71); the D5 outcome plan below decides each step — file(s): none — done when: the result directories exist with their measured cost and `script-graders.json`, or a stop under the outcome plan is reported to the lead
+- [ ] T060 — record T059: `compare.py --record` rows per model run, the evals README cost row, and `sets.json`, where case 79 moves to `kept` only when the outcome plan says so; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost
+
+Why T058 comes before the rerun: `compare.py --record` writes each row with the version the
+run tested, so the version bump must land first. T059 and T060 change eval data only, and
+the publish follows T060, as D4's did. The Fable weekly limit resets 2026-12-03 23:00
+Europe/Lisbon. The paying account's weekly window read 85 percent on 2026-11-30, and the
+quota gate allows at most 85, so the Opus half may wait as well.
+
+**D5 outcome plan (written 2026-11-30, before the build).** The user's go: case 79, the with
+arm, 3 runs per model on T058's frozen tree, traces saved. Opus first, ceiling 5.10 USD.
+Fable only if the Opus batch is valid and meets SC-001 and SC-002, ceiling 7.05 USD. 12.15
+USD in total.
+
+- A batch is valid when no run has an error, every run has a cost and a model, `shadow.json`
+  is clean, the tested version is T058's, the judge is sonnet, and `script-graders.json`
+  has a row with `passed` true or false for each script grader of each run. A void batch
+  stops the runner, and the next step is the user's decision.
+- SC-001 holds on a model when, in each of its 3 runs, at least 3 of the 4 planted graders
+  pass and `decoy-not-a-finding` (MEDIUM or higher) passes.
+- SC-002 holds on a model when the script grader `decoy-in-clean-list` passes in at least 2
+  of its 3 runs.
+- SC-004 holds on a model when the median run cost is at most 2.50 USD and the trace shows
+  the shape finder in the same dispatch as the other reviewer.
+- The check of b1, a reading at no extra cost: for each planted defect that both reviewers
+  raise, does the report's text carry the shape finding's claims that the grader asks for?
+  Count it per run and per model. The reading decides no step of this plan.
+- Opus meets SC-001 and SC-002: the Fable batch runs. Opus misses either: stop. Read the
+  traces, send the diagnosis to the lead, run no Fable batch and tune nothing. The case stays
+  `parked`, and the Opus rows are recorded.
+- Both models meet SC-001, SC-002 and SC-004: the case moves to `kept`. A miss on Fable: the
+  case stays `parked`, both rows are recorded, and the miss goes to the lead as a finding.
+- A miss changes no skill text in the build session. What a miss points at, for the next
+  design: a planted grader falls on the report's text while the shape finder's text carried
+  the claim, so Step 2's shape-text sentence does not bind on that model, the next design
+  removes it, and claim 3 of `shape-due-date-owner` ("read `loan.dueAt`" against "delete
+  it") goes to the lead as a question; a planted grader falls and the finder's text lacked
+  the claim, so the finder is the suspect, not the report; the script grader fails with "no
+  shape finder", so the dispatch gap is the cause (the separate issue of decision (k)); it
+  fails with "does not name `HoldEvent`", so the finder's list is the suspect;
+  `decoy-not-a-finding` falls on Fable, so 0.45.0's MEDIUM ceiling on Fable is the suspect,
+  a finding for the lead outside D5; `verdict-not-ready` falls, as in D4's plan.
+
 ## Traceability
 
 - FR-001 → T011, T012, T013, T015, T016
 - FR-002 → T012, T013, T015, T040, T041
 - FR-003 → T012, T013, T015
 - FR-004 → T012, T013, T014, T016, T042
-- FR-005 → T012, T013
+- FR-005 → T012, T013, T052, T053, T054, T055
 - FR-006 → T012, T014, T016
-- FR-007 → T014, T016, T040, T041, T042, T048, T050, T051
+- FR-007 → T014, T016, T040, T041, T042, T048, T050, T051, T052, T053, T059
 - FR-008 → T012, T013, T040, T041
 - FR-009 → T010, T011, T014, T016
 - FR-010 → T014, T017
@@ -514,14 +578,14 @@ and 46 on Fable, the with arm, 3 runs each, on T047's frozen tree, ceiling 10.50
 - FR-014 → T001, T005
 - FR-015 → T002, T003, T004, T005
 - FR-016 → T001, T010, T012, T014
-- FR-017 → T019, T030, T031, T033, T034, T036, T048, T049
-- SC-001 → T019, T031, T033, T034, T036, T040, T041, T042, T043, T044, T048, T049
-- SC-002 → T019, T031, T034, T036, T048, T049
+- FR-017 → T019, T030, T031, T033, T034, T036, T048, T049, T059, T060
+- SC-001 → T019, T031, T033, T034, T036, T040, T041, T042, T043, T044, T048, T049, T052, T053, T059, T060
+- SC-002 → T019, T031, T034, T036, T048, T049, T054, T055, T059, T060
 - SC-003 → T010, T014, T016
-- SC-004 → T013, T031, T036, T048, T049
+- SC-004 → T013, T031, T036, T048, T049, T059, T060
 - SC-005 → T012, T014, T016
 - SC-006 → T002, T007
-- SC-007 → T007, T022
+- SC-007 → T007, T022, T057
 - SC-008 → T017, T018, T032
 
 ## Deviations & notes (filled during implementation)
@@ -661,14 +725,12 @@ and 46 on Fable, the with arm, 3 runs each, on T047's frozen tree, ceiling 10.50
 
 ## What changed
 
-- A shape finding now meets the same confidence floor as every other lens's finding, on
-  both review paths, so a low-confidence shape claim no longer reaches the report.
-- The shape finder rates every finding MEDIUM, or LOW for a nit; only the review's own
-  filter raises one, when the proposed shape rules out a correctness bug.
-- The shape finder's Owner question asks only whether code recomputes a value it should
-  read, so a recorded event's time is no longer called a second owner.
-- Eval case 79 fails a run only on a finding about its sound declaration at MEDIUM or
-  higher; a LOW item passes.
+- The review report no longer prints the shape finder's list of declarations it checked and
+  found sound; the finder still returns the list.
+- When another lens reports the same defect as a shape finding, the report keeps the shape
+  finding's text and proposed shape, and lists the other finding under it.
+- Eval case 79 grades the decoy's place in the clean list with a script that reads the shape
+  finder's return from the run's trace, so its harness score has 8 graders instead of 9.
 
 ## Review round 1
 
@@ -1338,3 +1400,143 @@ No baseline row yet (T049 records both models after the Fable half).
   Opus half done; its Fable half is dropped, as the outcome plan says. T049 to T051 wait for
   the Fable reset (after 2026-12-03 23:00 Europe/Lisbon); T050 runs on the released version.
   F19 stays deferred (the lead's ruling, open to the user's veto).
+
+## Next deliverable: the report step
+
+The analysis of 2026-11-30, from the saved traces of case 79 (0.40.0 and 0.45.0) and of cases
+45 and 46 (0.44.0). Every run took the `agents` path: 0 `Workflow` calls in 21 runs, and case
+79 allows no `Workflow` tool. The design is ADR 0037's report-step amendment; the tasks are
+D5 above.
+
+### The 0.45.0 batch, run by run
+
+In each run the orchestrator loaded the whole review skill at turn 1, sent the all-lens
+reviewer and the shape finder, and read `record.md` and the worklog's round grammar right
+after the last reviewer returned, before it wrote the report.
+
+| | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| Finder findings | 6 MEDIUM, 3 LOW | 6 MEDIUM, 3 LOW | 5 MEDIUM, 3 LOW |
+| Finder's clean list | 7 items, `HoldEvent` first | 7 items, `HoldEvent` first | 8 items, `HoldEvent` first |
+| The 4 planted findings kept by Step 2 | 4 | 4 | 4 |
+| A Verified-clean section in the report | no | no | no |
+| A proposed shape as a code block | `Hold` only | `Hold` only | `Hold` only |
+
+- Placement: the all-lens HIGH 97 text, with no code, 3 of 3. `Hold`: the shape finder's
+  proposed union, verbatim, as code, 3 of 3.
+- Eligibility, run 2: "Fix: use `if (!canBorrow(member)) return err(...)`. Behaviour stays
+  the same." Both reviewers had said the two rules can drift. "Behaviour stays the same"
+  comes from the shape finder's own self-check. Runs 1 and 3 kept the drift sentence.
+- Due date, run 2: "Fix: delete it. If it's needed, read `loan.dueAt` and add an FR and a
+  test." This is the all-lens reviewer's second finding (no FR asks for the function). The
+  shape finder led with "Read the stored value" and proposed, as code, a function that
+  returns `loan.dueAt`. Runs 1 and 3 also put "delete it" first, and the judge passed both,
+  so claim 3 of the grader sits near the judge's boundary.
+- Run 2's shape finder raised a LOW 40 on `HoldEvent` (unnamed literal sets) and also listed
+  it as sound, against "A declaration with a finding is not in the clean list."
+- No report prints a confidence number.
+
+### The clean list in reports, per model
+
+"Printed" means the report prints the shape finder's checked-and-sound declarations.
+
+| Batch | Version | Model | Shape finder ran | Its return has the list | Report printed it |
+| --- | --- | --- | --- | --- | --- |
+| case 79 (D3) | 0.40.0 | Opus | 3 | 3 | 0 |
+| case 79 (D3) | 0.40.0 | Fable | 3 | 3 | 0 |
+| case 45 | 0.44.0 | Opus | 0 | — | — |
+| case 46 | 0.44.0 | Opus | 1 | 1 | 0 |
+| case 45 | 0.44.0 | Fable | 3 | 3 | 0 |
+| case 46 | 0.44.0 | Fable | 3 | 3 | 1 |
+| case 79 (D4) | 0.45.0 | Opus | 3 | 3 | 0 |
+
+- With the Step 6 sentence (0.43.0 or later): Opus 0 of 4, Fable 1 of 6. Without it: 0 of 3
+  on each model. The one Fable print used the sentence's own words ("Checked and sound
+  (shape)").
+- Two more Fable reports had a "checked" section, but it held the all-lens reviewer's checks
+  (repo rules, SQL, tests), not the shape finder's declarations. They are not counted.
+- The sentence sits at character 21,558 of 25,696, in Step 6's third paragraph, after the
+  verify gate and the verdict bullets. It names no heading. Neither `record.md` nor the
+  round grammar has a slot for the list.
+- The `workflow` return already carries the list (`clean` per lens, `review-workflow.js:750`).
+
+### The user's decisions (2026-11-30, relayed by the lead; journal seq 5038 to 5040)
+
+- (a) a3: Step 6's clean-list sentence goes, the proposed-shape-as-code sentence stays, and
+  SC-002 is graded on the finder's return by a script grader that replaces the LLM grader
+  `decoy-in-clean-list`.
+- (b) b1: the shape text stands, one Step 2 sentence from ADR 0037's no-merge decision.
+- (c) c1: prose pins, the script grader's tests, and one paid rerun of case 79, approved at
+  12.15 USD (Opus 5.10 first, Fable 7.05 only if Opus meets SC-001 and SC-002).
+- The ADR: ADR 0037 gains a third amendment; no new ADR.
+
+## D5 build notes (2026-11-30)
+
+- The anchors did not move on 0.46.0: `skills/review/SKILL.md` lines 160, 276 and 349-351
+  held the D5 text word for word. The three edits gave 416 lines and 25,664 characters, as
+  designed.
+- T052 and T054 ran red first: 7 failed subtests in `test_prose.py`, and 11 failed tests in
+  `test_eval_graders.py` (the script was absent and the LLM grader was present).
+- T054 adds two cases beyond the plan's seven: the finder is found by its `## Lens` section
+  when its prompt lacks the clean line, and an all-lens reviewer's list does not count when a
+  shape finder runs too.
+- T055, the free check: the script passed 3 of 3 on the saved 0.45.0 traces of case 79, and
+  6 of 6 on the saved 0.40.0 traces. With the shape finder's return taken out of each 0.45.0
+  trace, it failed 3 of 3 with "the shape finder returned no Verified-clean section", so the
+  all-lens reviewer's own list never counts.
+- The two budget homes (`docs/prd/skill-diet.md`, ADR 0041) also got `updated: 2026-11-30`.
+- T058: the lead's number is 0.47.0. The tree froze at T058 on 2026-11-30, with the three
+  suite runs at 966 (1 skipped), 1190 and 744 tests, all OK.
+
+## Review round 14 (D5, round 1)
+
+The Workflow, run `wf_047d881b-504`, on the working tree against `main` (4d740ea):
+correctness, conventions and design, simplicity and security, and shape (`type_surface`
+true, from the two test files). The script was the installed 0.46.0 copy. 32 findings, 27
+after dedupe, 10 candidates, no HIGH so no refuter, 17 below the floor, 0 killed. A briefed
+security reviewer read all 13 changed files and found nothing. The tree unfreezes for the
+fixes below and freezes again after the round 2 suite runs.
+
+- F23 MEDIUM `script-graders/decoy-in-clean-list.py:38` — shape lens, 85 (and conventions, 70, at `:31`): `CLEAN_LINE` copies the finder block's "List in `clean`" sentence, and no test ties the two copies; fixing: a test pins the grader's text inside `shapeFinderBlock()`.
+- F24 MEDIUM `shipgate/CHANGELOG.md:10` — correctness, 60: "Step 2 still reads it" has no text in the review skill behind it, here and in ADR 0037's report-step amendment; fixing: the clause goes from both.
+- F25 LOW `tests/test_eval_graders.py:674` — three lenses, 85: the test name still says "two for the decoy"; fixing: renamed.
+- F26 LOW `tests/test_eval_graders.py:755` — 80: three blank lines before the new constants; fixing.
+- F27 LOW `script-graders/decoy-in-clean-list.py:95` — shape lens, 80: the "no shape finder" reason names only Agent and Task, so a `Workflow` run with no `clean.shape` reads wrong; fixing: the reason names `Workflow` too.
+- F28 LOW `tests/test_eval_graders.py:773` — 75: no test covers the rule that a subagent's call does not count; fixing: a nested shape finder case.
+- F29 LOW `script-graders/decoy-in-clean-list.py:85` — shape lens, 75: `clean.shape` takes any JSON value, so `null` reads as "None"; fixing: only a list of strings counts.
+- F30 LOW `script-graders/decoy-in-clean-list.py:77` — promoted from below the floor (MEDIUM 55): a `Workflow` call's notification summary hides its `tool_result`, so a return that sits only in the result is lost; fixing: a `Workflow` call reads both.
+
+### Rejected findings
+
+- `script-graders/decoy-in-clean-list.py:49` (LOW 60): `read_calls` is the third copy of the trace reader; rejected: each script grader runs alone as `python3 <script> <trace>` (evals README, "Script graders"), and `no-src-edit.py` and case 22's grader each keep their own reader.
+
+## Review round 15 (D5, round 2)
+
+One `code-reviewer` with all four lenses, on the fix diff against the round 1 snapshot. It
+closed F23 to F30 on evidence: each new test fails on the round 1 script (checked for F29
+and F30 by running the class against it: 4 failures). `test_eval_graders.py` ran 81 tests,
+OK, and the grader passed 3 of 3 saved 0.45.0 traces. No new MEDIUM or higher. The suite
+ran again after the fixes: 970 (1 skipped), 1190 and 744 tests, all OK; the tree is frozen
+again.
+
+- F23 MEDIUM `script-graders/decoy-in-clean-list.py:38` — fixed: `test_the_clean_line_is_the_finder_blocks_own_text` pins the line in `shapeFinderBlock()` and in `SHAPE_PROMPT`.
+- F24 MEDIUM `shipgate/CHANGELOG.md:10` — fixed: the clause is gone from the CHANGELOG and ADR 0037.
+- F25 LOW `tests/test_eval_graders.py:674` — fixed.
+- F26 LOW `tests/test_eval_graders.py:755` — fixed.
+- F27 LOW `script-graders/decoy-in-clean-list.py:95` — fixed.
+- F28 LOW `tests/test_eval_graders.py:773` — fixed: `test_a_shape_finder_a_subagent_sends_does_not_count`.
+- F29 LOW `script-graders/decoy-in-clean-list.py:85` — fixed: only a list of strings counts.
+- F30 LOW `script-graders/decoy-in-clean-list.py:77` — fixed: a `Workflow` call reads its notification and its `tool_result`.
+- F31 LOW `script-graders/decoy-in-clean-list.py:125` — 60: a `Workflow` that ran the shape lens but returned no usable `clean.shape` gets the reason "no shape finder"; the fail verdict is right, only the reason misleads; deferred: case 79's sandbox loads no Workflow tool, and a fix needs a third round, past the cap.
+- F32 LOW `script-graders/decoy-in-clean-list.py:139` — 85, pre-existing in the sibling `no-src-edit.py`: a non-UTF-8 trace raises `UnicodeDecodeError`, which `except OSError` does not catch, so the script exits 1 with an empty stdout (an error by the README's rule); deferred: the harness writes UTF-8 traces, and the fix belongs to both graders in one follow-up.
+
+
+## T059, the gate check (2026-11-30)
+
+At the ready verdict of round 15, one `gate.py --peek` read: rule fresh, five-hour window 3
+percent, weekly window 89 percent. The gate starts a run only at 85 percent or less, so no
+paid run started. T059 waits for the weekly reset, on the frozen 0.47.0 tree; Fable waits
+for its own reset (after 2026-12-03 23:00 Europe/Lisbon) and for an Opus batch that meets
+SC-001 and SC-002.
+- The publish went first, by the user's choice of 2026-11-30 (relayed by the lead): T059 runs
+  on the released 0.47.0, and T059 and T060 land in a later eval-data PR.
