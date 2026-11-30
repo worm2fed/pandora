@@ -1616,5 +1616,59 @@ class TestMeasuredCuts(unittest.TestCase):
         self.assertEqual(re.findall(r"^(\d+)\. \*\*", body, re.M), ["1", "2", "3"])
 
 
+# ADR 0045: each Workflow path copies its script into the scratchpad and passes the copy as
+# `scriptPath`; the inline text is only the fallback.
+WORKFLOW_COPIES = {
+    "skills/review/references/workflow-path.md": ("review", "review-workflow.js"),
+    "skills/feature/references/explore-workflow.md": ("feature", "explore-workflow.js"),
+}
+
+
+class TestWorkflowScriptCopy(unittest.TestCase):
+    NOT_SET = ("`CLAUDE_PLUGIN_ROOT` is not set in Bash: write the plugin root as an absolute "
+               "path, the part before `skills/` in the path you read this file from. Quote both "
+               "paths.")
+    CALL = ("Call `Workflow` with that copy as `scriptPath`, and with `args` (below). The tool "
+            "accepts a file in the scratchpad. It refuses a bundled plugin file and any other "
+            "temporary directory. On a re-run in the same session, pass the path the tool result "
+            "names.")
+    FALLBACK = ("If your environment names no scratchpad directory, the `cp` fails or is denied, "
+                "or the tool refuses the path: Read the script, pass its full text as `script`, "
+                "and record a `deviation` (journaled projects) with `kind: workflow-script-inline` "
+                "and the reason in `note`.")
+
+    def test_each_path_copies_the_script_and_does_not_read_it(self):
+        for rel, (skill, script) in WORKFLOW_COPIES.items():
+            with self.subTest(file=rel):
+                text = flat((SHIPGATE / rel).read_text())
+                self.assertIn(
+                    "Copy the script; do not Read it. Run one Bash `cp` of "
+                    f"`${{CLAUDE_PLUGIN_ROOT}}/skills/{skill}/references/{script}` into the "
+                    "scratchpad directory that your session's environment names, as "
+                    f"`shipgate-{script}`.", text)
+                self.assertIn(self.NOT_SET, text)
+                self.assertNotIn("Read `${CLAUDE_PLUGIN_ROOT}", text)
+
+    def test_each_path_passes_the_copy_as_script_path(self):
+        for rel in WORKFLOW_COPIES:
+            with self.subTest(file=rel):
+                text = flat((SHIPGATE / rel).read_text())
+                self.assertIn(self.CALL, text)
+                self.assertNotIn("persisted copy", text)
+
+    def test_the_inline_text_is_only_the_fallback(self):
+        for rel in WORKFLOW_COPIES:
+            with self.subTest(file=rel):
+                text = flat((SHIPGATE / rel).read_text())
+                self.assertIn(self.FALLBACK, text)
+                self.assertEqual(text.count("full text as `script`"), 1)
+
+    def test_the_explore_fan_falls_to_the_agents_fan_only_when_the_user_refuses_the_call(self):
+        text = flat((SHIPGATE / "skills/feature/references/explore-workflow.md").read_text())
+        self.assertIn("If `Workflow` is unavailable or the user refuses the call, run the explorer "
+                      "fan of `SKILL.md`", text)
+        self.assertNotIn("the call is refused", text)
+
+
 if __name__ == "__main__":
     unittest.main()

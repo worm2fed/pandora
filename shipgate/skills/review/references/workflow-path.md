@@ -8,10 +8,17 @@ fan through the `Workflow` tool instead. Do these steps:
 
 - Build the brief exactly as `SKILL.md` Step 1 says: diff ref, worklog, PRD, impact map,
   do-not-flag, pre-rulings.
-- Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-workflow.js`.
-- Call `Workflow` with its full text as `script`, and with `args` (below). The tool accepts
-  `scriptPath` only inside the session's working directory, and a bundled plugin file never
-  is. The tool result names a persisted copy that you can pass as `scriptPath` on a re-run.
+- Copy the script; do not Read it. Run one Bash `cp` of
+  `${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-workflow.js` into the scratchpad
+  directory that your session's environment names, as `shipgate-review-workflow.js`.
+  `CLAUDE_PLUGIN_ROOT` is not set in Bash: write the plugin root as an absolute path, the
+  part before `skills/` in the path you read this file from. Quote both paths.
+- Call `Workflow` with that copy as `scriptPath`, and with `args` (below). The tool accepts a
+  file in the scratchpad. It refuses a bundled plugin file and any other temporary directory.
+  On a re-run in the same session, pass the path the tool result names.
+- If your environment names no scratchpad directory, the `cp` fails or is denied, or the tool
+  refuses the path: Read the script, pass its full text as `script`, and record a `deviation`
+  (journaled projects) with `kind: workflow-script-inline` and the reason in `note`.
 
 The `args`:
 

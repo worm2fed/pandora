@@ -2,7 +2,7 @@
 type: adr
 title: "0043. The Workflow scripts are passed by path"
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-30
 tags:
   - adr
   - shipgate
@@ -12,6 +12,7 @@ date: 2026-11-28
 issue: "#32 (shipgate); child of #37"
 related:
   - "../prd/skill-diet.md"
+  - "./0045-the-workflow-scripts-are-passed-as-a-scratchpad-copy.md"
 ---
 
 # 0043. The Workflow scripts are passed by path
@@ -93,3 +94,5 @@ What stays possible, not part of #32:
   plugin's.
 
 The 14,000 tokens per flow stay until one of these is decided.
+
+Decided on 2026-11-30 by ADR 0045 (#98): a copy in the session's scratchpad, which the tool accepts.
