@@ -181,10 +181,35 @@ def paragraph(text: str, lead: str) -> str:
     return text[start : end if end != -1 else len(text)]
 
 
+# ADR 0041: the reference files a skill's text moved into, read together with its `SKILL.md`.
+SKILL_REFERENCES = {
+    "setup": ("references/update-mode.md",),
+    "review": ("references/record.md",),
+    "structured-debug": ("references/record.md",),
+}
+REVIEW_RECORD = "skills/review/" + SKILL_REFERENCES["review"][0]
+REVIEW_PUBLISH = "skills/review/references/publish.md"
+GO_HEADING = "### The user's go (commit and publish)"
+MR_HEADING = "## Opening the MR/PR (on the user's publish go)"
+
+
+def skill_text(skill: str) -> str:
+    """The skill and its declared reference files; a declared file that is missing raises."""
+    base = SHIPGATE / "skills" / skill
+    return "\n\n".join((base / rel).read_text() for rel in ("SKILL.md",) + SKILL_REFERENCES.get(skill, ()))
+
+
 def setup_text() -> str:
     """`setup` with its update mode, which ADR 0041 moved into `references/update-mode.md`."""
-    return "\n\n".join((SHIPGATE / rel).read_text() for rel in
-                       ("skills/setup/SKILL.md", "skills/setup/references/update-mode.md"))
+    return skill_text("setup")
+
+
+def review_go() -> str:
+    return flat(section((SHIPGATE / REVIEW_RECORD).read_text(), GO_HEADING))
+
+
+def review_mr() -> str:
+    return flat(section((SHIPGATE / REVIEW_PUBLISH).read_text(), MR_HEADING))
 
 
 def template_header(text: str) -> str:
@@ -390,7 +415,8 @@ JOURNALED_READERS = {
     "skills/feature/SKILL.md": 1,
     "skills/implement/SKILL.md": 1,
     "skills/knowledge-base/SKILL.md": 1,
-    "skills/review/SKILL.md": 2,
+    "skills/review/SKILL.md": 1,
+    REVIEW_RECORD: 1,
     "skills/route-and-map/SKILL.md": 1,
     "skills/structured-debug/SKILL.md": 1,
     "skills/verify/SKILL.md": 1,
@@ -636,9 +662,9 @@ class TestReviewGoPins(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        text = (SHIPGATE / "skills/review/SKILL.md").read_text()
-        cls.go = flat(section(text, "### The user's go (commit and publish)"))
-        cls.mr = flat(section(text, "## Opening the MR/PR (on the user's publish go)"))
+        # ADR 0041: the go moved to `references/record.md`, the MR/PR to `references/publish.md`.
+        cls.go = review_go()
+        cls.mr = review_mr()
 
     def test_step_1_records_the_go_request_first(self):
         self.assertIn("1. **Record the go request** on the stream whose work the user "
@@ -676,7 +702,8 @@ class TestPublishDigestText(unittest.TestCase):
     def setUpClass(cls):
         cls.text = (SHIPGATE / "skills/review/SKILL.md").read_text()
         cls.step6 = section(cls.text, "## Step 6 — Verify, then verdict")
-        cls.go = flat(section(cls.text, "### The user's go (commit and publish)"))
+        cls.record = (SHIPGATE / REVIEW_RECORD).read_text()
+        cls.go = review_go()
 
     def test_a_the_review_writes_the_what_changed_section(self):
         body = flat(paragraph(self.step6, "**Before a ready verdict, write what changed.**"))
@@ -708,15 +735,15 @@ class TestPublishDigestText(unittest.TestCase):
         self.assertNotIn("multi-select question has no preview", self.go)
 
     def test_d_a_teammate_sends_its_stream_and_worktree(self):
-        body = flat(paragraph(self.text, "A session that asks the user about another "
-                                         "session's stream"))
+        body = flat(paragraph(self.record, "A session that asks the user about another "
+                                           "session's stream"))
         self.assertIn("cd <worktree> && python3", body)
         self.assertIn(self.COMMAND + " <stream>", body)
         self.assertIn("its stream name and its worktree path, not the digest text", body)
         self.assertIn("It prints that output as its own message, then asks.", body)
 
     def test_e_the_summary_starts_from_what_changed(self):
-        mr = flat(section(self.text, "## Opening the MR/PR (on the user's publish go)"))
+        mr = review_mr()
         self.assertIn("- **Summary** ← the worklog's What changed section, then the PRD for "
                       "the why.", mr)
 
@@ -1023,7 +1050,8 @@ class TestRecordSteps(unittest.TestCase):
         cls.J = load_journal_module()
 
     def text(self, skill: str) -> str:
-        return (SHIPGATE / "skills" / skill / "SKILL.md").read_text()
+        """The skill and its record forms, which ADR 0041 may have moved into `references/`."""
+        return skill_text(skill)
 
     def examples(self, skill: str, event: str) -> list:
         found = [json.loads(m["data"]) for m in APPEND_EXAMPLE.finditer(self.text(skill))
@@ -1098,10 +1126,11 @@ class TestShapeLens(unittest.TestCase):
         self.assertIn("On the `agents` path, paste into its brief the text of "
                       "`shapeFinderBlock()`", text)
         self.assertIn("Step 6 says how the report carries both.", text)
-        self.assertIn("plus `shape` when `type_surface.value` is not `false`", text)
+        workflow = flat(self.read("skills/review/references/workflow-path.md"))
+        self.assertIn("plus `shape` when `type_surface.value` is not `false`", workflow)
 
     def test_the_review_skill_names_the_key_not_the_patterns(self):
-        text = self.read("skills/review/SKILL.md")
+        text = "\n".join(p.read_text() for p in sorted((SHIPGATE / "skills/review").rglob("*.md")))
         for pattern in ("discriminatedUnion", ".proto", "TypedDict", "defineProps"):
             with self.subTest(pattern=pattern):
                 self.assertNotIn(pattern, text)
@@ -1285,9 +1314,9 @@ class TestSkillDescriptions(unittest.TestCase):
 SKILL_MAX_LINES = 500
 SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
-# `feature` after part B1; `review` at its size with #87's shape lens and its report rule
-# (shipgate 0.43.0) until part B2 moves its sections; `model-tiers` until #29.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (754, 48124), "model-tiers": (258, 18446)}
+# `feature` after part B1; `review` after part B2 moved its sections, with #87's report rule
+# (0.43.0); `model-tiers` until #29.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (417, 25811), "model-tiers": (258, 18446)}
 ANCHOR_WINDOW = 16000
 # `feature`'s standing rules: the executive contract and the always-on disciplines.
 FEATURE_STANDING_RULES = (
@@ -1296,6 +1325,17 @@ FEATURE_STANDING_RULES = (
     "- **Record as you go, on journaled projects.**", "**The stream exists before the first event.**",
     "**Pointer, not prose.**", "**Say who decided.**", "- **Match model tier to the work**",
     "- **Test-first on real behavior.**",
+)
+# `review`'s standing rules (ADR 0041 §1): moved from Step 6 and the record section, with the
+# pointer to the record forms and the journaled pre-flight.
+REVIEW_STANDING_RULES = (
+    "**Journaled: append `review-verdict` as you state the verdict.**",
+    "**Cap the internal loop at two rounds.**", "This phase **is** the flow's verification",
+    "**Publishing follows the record, not the momentum.**", "Never record a go as the user's yourself",
+    "A missing or unreadable database is an infrastructure failure",
+    "${CLAUDE_PLUGIN_ROOT}/" + REVIEW_RECORD,
+    "> **Journaled project — name the stream before you start.**",
+    "When the `writing_style` setting is `ste-80`",
 )
 
 
@@ -1320,6 +1360,19 @@ class TestSkillSize(unittest.TestCase):
                 self.assertTrue(lines > SKILL_MAX_LINES or chars > SKILL_MAX_CHARS,
                                 f"{skill} fits the limit: drop its budget")
 
+    def test_the_prd_and_the_adr_name_each_exempt_skill_with_its_budget(self):
+        """The lead's amendment of 2026-11-29: SC-003 and ADR 0041 §2 name every skill the size
+        test exempts, with the budget the test holds."""
+        homes = {
+            "PRD SC-003": paragraph((SHIPGATE / "docs/prd/skill-diet.md").read_text(), "- **SC-003**"),
+            "ADR 0041 §2": paragraph(next((SHIPGATE / "docs/adr").glob("0041-*.md")).read_text(),
+                                     "2. **Size.**"),
+        }
+        for home, text in homes.items():
+            for skill, (lines, chars) in SIZE_BUDGETS.items():
+                with self.subTest(home=home, skill=skill):
+                    self.assertIn(f"`{skill}` ({lines} lines, {chars:,} characters)", flat(text))
+
     def test_feature_states_its_standing_rules_first(self):
         text = (SHIPGATE / "skills/feature/SKILL.md").read_text()
         body = section(text, "## Always-on disciplines")
@@ -1330,6 +1383,26 @@ class TestSkillSize(unittest.TestCase):
                 self.assertIn(anchor, text[:ANCHOR_WINDOW])
         self.assertLess(text.index("## Always-on disciplines"), text.index("## Running the Explore phase"),
                         "the standing rules come before the procedures")
+
+    def test_review_states_its_standing_rules_first(self):
+        text = (SHIPGATE / "skills/review/SKILL.md").read_text()
+        body = section(text, "## Standing rules")
+        end = text.index(body) + len(body)
+        self.assertLessEqual(end, ANCHOR_WINDOW, "the standing rules end past the window")
+        self.assertTrue(body.lstrip().startswith("> **Journaled project — name the stream before you start.**"),
+                        "the journaled callout opens the standing rules")
+        self.assertLess(text.index("> **Config:**"), text.index("## Standing rules"))
+        for anchor in REVIEW_STANDING_RULES:
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, body)
+        for procedure in ("**Standalone asks**", "**Re-review after a round of fixes", "## Step 1 — "):
+            with self.subTest(procedure=procedure):
+                self.assertNotIn(procedure, body, "the standing rules come before the procedures")
+                self.assertGreater(text.index(procedure), end)
+        step6 = flat(section(text, "## Step 6 — Verify, then verdict"))
+        for moved in ("**Cap the internal loop at two rounds.**", "This phase **is** the flow's verification"):
+            with self.subTest(moved=moved):
+                self.assertNotIn(moved, step6, "moved, not copied")
 
 
 # ADR 0041 §3 and §4: each moved section, the files that point at it, and a phrase that proves
@@ -1343,6 +1416,14 @@ MOVED_SECTIONS = {
     "skills/setup/references/update-mode.md": (("skills/setup/SKILL.md",), 'lean_config.py" --move-settings'),
     "skills/structured-debug/references/record.md": (("skills/structured-debug/SKILL.md",),
                                                      "--type debug-root-cause"),
+    "skills/review/references/workflow-path.md": (("skills/review/SKILL.md",),
+                                                  "`maxRefuters`: hard cap on refuter agents"),
+    "skills/review/references/security-review.md": (("skills/review/SKILL.md",),
+                                                    "git ls-files --others --exclude-standard"),
+    REVIEW_PUBLISH: (("skills/review/SKILL.md",), "**Use the canonical template. Don't invent a body.**"),
+    REVIEW_RECORD: (("skills/review/SKILL.md",), "--type go-requested"),
+    "skills/design/references/worklog-template.md": (("skills/review/SKILL.md",),
+                                                     "The HUD parses this worklog grammar."),
 }
 # design's `design-queued` paragraph moved with epic mode.
 DESIGN_QUEUED = "Append `design-queued` {issue, assumes} on `epic/<slug>`"
@@ -1403,6 +1484,20 @@ CUT_TEXT = {
         "**Not already covered** — you checked",
         "**Right home + narrowly scoped**",
     ),
+    # Part C2 (PR 4). C2: case 55, harmful on both models; C5: case 54; C7: case 73.
+    "skills/design/SKILL.md": (
+        "don't ask. **Commit to your recommendation and record it.**",
+        "First, **recall prior decisions** (`knowledge-base`).",
+        "for forks already settled in this area",
+        "That way you extend past decisions rather than re-litigate them.",
+        "Give the architects any relevant ADR as context.",
+    ),
+    "skills/implement/SKILL.md": (
+        "Libraries usually ship the combinator for their own domain",
+        "The cheapest correct code is the code you don't add.",
+        "Only write new code when nothing fits cleanly.",
+        "but do not reinvent either",
+    ),
 }
 KEPT_TEXT = {
     "skills/route-and-map/SKILL.md": (
@@ -1427,6 +1522,28 @@ KEPT_TEXT = {
         "### Worth capturing",
         "### Not worth capturing",
         "Shape each entry to be useful out of context.",
+    ),
+    "skills/design/SKILL.md": (
+        "Subagents don't read the project config themselves.",
+        "and any relevant prior ADRs.",
+        "The ADR in Step 3 is the record; note that it was an executive decision.",
+        "The reversibility lens below finds one of them, and an approach you genuinely can't rank "
+        "is another.",
+        "Present the committed choice and its rationale in the phase summary, so the user can veto it.",
+        "Write each ADR in the ADR home, the directory of the `artifact_homes.adr` setting.",
+    ),
+    "skills/implement/SKILL.md": (
+        "**Reuse before writing.** Grep the codebase for an existing utility, helper, or pattern "
+        "that already does this.",
+        "When you integrate a dependency, **read its API surface first**.",
+        "A sibling function in the same module that uses that dependency is the template to match.",
+        "Consult a library-docs tool rather than trusting memory of the API.",
+        "prefer the LSP tool the config names over grep-and-read.",
+        "Search the code graph before you grep.",
+        "graph --repo <repo> --json query <name>",
+        "graph --repo <repo> node <symbol>",
+        "hotspots <candidate-files> --json",
+        "choose on reading alone and say so. Do not force-fit a near-match.",
     ),
 }
 
@@ -1463,6 +1580,25 @@ class TestMeasuredCuts(unittest.TestCase):
                             "## Capture (after work) — pass the quality gate first"))
         item = body[body.index("**Safe**"):body.index("### Worth capturing")]
         self.assertIn("no secrets, credentials,", item)
+
+    def test_design_escalates_first_in_executive_mode(self):
+        """C2 (ADR 0042 §1): the escalation sentence opens design's executive paragraph."""
+        body = flat(paragraph((SHIPGATE / "skills/design/SKILL.md").read_text(), "**Executive mode**"))
+        self.assertTrue(body.startswith("**Executive mode** (the `autonomy` setting is `executive`): "
+                                        "Escalate to the user only in the cases `feature`'s executive "
+                                        "contract names."), body[:200])
+
+    def test_review_step_4_keeps_the_walk(self):
+        """R1 (ADR 0042 §1): case 46 is repaired, and Step 4 stays whole until its repaired rows
+        decide C1 (S5)."""
+        body = flat(section((SHIPGATE / "skills/review/SKILL.md").read_text(),
+                            "## Step 4 — Acceptance-criteria check (the issue's, not just the tasks)"))
+        for phrase in ("Walk them one by one.", "point to the **concrete evidence** that it's satisfied",
+                       "An assertion that it \"should\" be satisfied is not evidence.",
+                       "Any criterion you can't demonstrate is **unfinished work on this issue**",
+                       "The issue earns a Ready verdict only when *every* AC is demonstrably met."):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
 
     def test_the_capture_gate_numbers_its_items_in_order(self):
         body = section((SHIPGATE / "skills/knowledge-base/SKILL.md").read_text(),

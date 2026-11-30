@@ -505,15 +505,15 @@ marked **[after #87]** starts after #87 merges.
 - [x] T025 — version and changelog — done when: the suite passes
 
 ## Part B2 and C2 — after #87 (PR 4)
-- [ ] T030 — [after #87] rebase; measure the sizes again — file(s): this worklog — done when: the table above is updated
-- [ ] T031 — review: the standing rules first; the Workflow path, the security review, the publish steps and the record forms with the go into four `references/` files; the HUD round grammar into the worklog template — file(s): `shipgate/skills/review/SKILL.md`, `shipgate/skills/review/references/*.md`, `shipgate/skills/design/references/worklog-template.md` — done when: the anchor test passes for `review`
-- [ ] T032 — prose tests that read review's moved text (the go pins, the digest, the record steps, the handoff, the security review) read the new files — file(s): `shipgate/tests/test_prose.py`, `shipgate/tests/test_hud_contract.py` if it reads the grammar — done when: the suite passes
-- [ ] T033 — R1: case 46's `test_status_filter` asserts the statuses of the filtered rows; C6: the re-review's two questions (with #33, and as S1 allows); C1 only if S5 leaves 46 negative by more than 0.10 — file(s): `shipgate/evals/46-review-clean-diff/fixture.sh`, `shipgate/skills/review/SKILL.md` — done when: the fixture's tests pass and a prose test pins that Step 4 keeps the walk
-- [ ] T034 [P] — C2: design's executive paragraph, escalation first; C5: the prior-ADR recall paragraph (as S1 allows) — file(s): `shipgate/skills/design/SKILL.md` — done when: `TestExecutiveContract` passes
-- [ ] T035 [P] — C7: implement Step 2's generic reuse prose; the graph commands stay — file(s): `shipgate/skills/implement/SKILL.md` — done when: the suite passes
+- [x] T030 — [after #87] rebase; measure the sizes again — file(s): this worklog — done when: the table above is updated
+- [x] T031 — review: the standing rules first; the Workflow path, the security review, the publish steps and the record forms with the go into four `references/` files; the HUD round grammar into the worklog template — file(s): `shipgate/skills/review/SKILL.md`, `shipgate/skills/review/references/*.md`, `shipgate/skills/design/references/worklog-template.md` — done when: the anchor test passes for `review`
+- [x] T032 — prose tests that read review's moved text (the go pins, the digest, the record steps, the handoff, the security review) read the new files — file(s): `shipgate/tests/test_prose.py`, `shipgate/tests/test_hud_contract.py` if it reads the grammar — done when: the suite passes
+- [ ] T033 — R1: case 46's `test_status_filter` asserts the statuses of the filtered rows; C6: the re-review's two questions (with #33, and as S1 allows); C1 only if S5 leaves 46 negative by more than 0.10 (2026-11-30: R1 built; C1 closed without applying by the user's decision, Step 4 keeps its text; C6 still waits for #33) — file(s): `shipgate/evals/46-review-clean-diff/fixture.sh`, `shipgate/skills/review/SKILL.md` — done when: the fixture's tests pass and a prose test pins that Step 4 keeps the walk
+- [x] T034 [P] — C2: design's executive paragraph, escalation first; C5: the prior-ADR recall paragraph (as S1 allows) — file(s): `shipgate/skills/design/SKILL.md` — done when: `TestExecutiveContract` passes
+- [x] T035 [P] — C7: implement Step 2's generic reuse prose; the graph commands stay — file(s): `shipgate/skills/implement/SKILL.md` — done when: the suite passes
 - [ ] T037 — [spend, not approved] S5, S6, S7 on Opus, then on Fable; case 46 in both arms with `--record` — done when: each kept case within 0.10 of its row, and SC-006 holds for 46 and 55
 - [ ] T038 — the sets: remove 47, 54 and 74; move 55 to `kept` — file(s): `shipgate/evals/sets.json`, `shipgate/evals/README.md` — done when: `test_eval_fixtures.py` passes
-- [ ] T039 — version and changelog — done when: the suite passes
+- [x] T039 — version and changelog — done when: the suite passes
 
 ## Traceability
 - FR-001, FR-002, FR-003 → T001, T003; SC-001 → T001; SC-002 → T002, T005, T006
@@ -626,13 +626,16 @@ writer's `payload` when its transcript lies under the paying account's config di
 
 ## What changed
 
-- `route-and-map` and `knowledge-base` load 1,705 and 941 fewer characters: only the text that
-  scored 1.00 without the plugin on both session models is gone, and every unmeasured clause
-  stays.
-- The eval suite runs 33 cases, not 43: 10 cases whose text shows no lift on either model
-  leave it, 24 and 53 join the `kept` set, and 29 guards the `route-and-map` cut.
-- `baseline.json` holds the Opus bare rows of the `ablation-32` cases, so the next guard runs
-  compare against measured rows on both models.
+- `review` loads 22,313 fewer characters: its standing rules (the verdict event, the user's go,
+  the two-round cap) now open the skill, so a compaction keeps them.
+- The `review` sections that only some reviews need (the `workflow` path, the security review,
+  the MR/PR with the feedback cycle, the record forms and the go) load from `references/` at
+  the moment they apply.
+- `design` in executive mode escalates a one-way door first, instead of "don't ask, commit".
+- `design` and `implement` lose the sentences that scored 1.00 without the plugin on both
+  session models; every unmeasured clause stays.
+- Eval case 46 truly tests its status filter, and the suite runs 31 cases: 54 and 74 leave,
+  55 joins `kept`.
 
 ## Review round 1
 
@@ -1026,3 +1029,443 @@ membership and the restored case (identical to 0f7a8b7) check out.
   removed. Fixed: it names where they went.
 - F25 LOW `shipgate/CHANGELOG.md:25` — "the one case of that skill" ignored the route probes.
   Fixed: "the one eval case".
+
+## Handoff to PR 4 (part B2 and C2, T030 to T039)
+
+**Where it stands (2026-11-29).** Part A shipped as 0.39.0 (PR #90), B1 as 0.41.0 (PR #92),
+C1 as 0.42.0 (PR #93, with the fix commit that keeps "secrets, credentials" in "Safe"). #87
+merged as 0.40.0 before B1, so PR 4 needs no wait. The next version comes from the lead.
+Stream `feat/32-skill-diet`; the review rounds in this worklog run 1 to 8, so PR 4's first round
+is round 9.
+
+**What PR 4 holds** (Build Plan, "Part B2 and C2"): T030 sizes again; T031 review's standing
+rules first and its four `references/` files, plus the HUD round grammar into the worklog
+template; T032 the prose tests that read review's moved text; T033 case 46's repair (R1), C6
+(re-review questions, with #33) and C1 only if S5 leaves 46 below by more than 0.10; T034 C2
+(design's executive paragraph, escalation first) and C5 (prior-ADR recall); T035 C7
+(implement Step 2's generic reuse prose; the graph commands stay); T037 S5 to S7; T038 the
+sets (47, 54, 74 leave; 55 to `kept`); T039 version and changelog.
+
+**Facts PR 4 starts from.**
+- `review` on main is 750 lines and 47,866 characters: the size test's budget. B2 tightens
+  it to the size after the moves; `feature` keeps (360, 22,343), `model-tiers` (258, 18,446)
+  until #29.
+- 55's Opus rows: bare 0.89 then 0.78 (6 runs), with 0.56 on the B1 tree, where design's
+  executive paragraph is unchanged: the harm is on both models (Fable −0.11). This row is
+  S6's Opus baseline for C2.
+- 53 is in `kept` with no Opus row; S6 runs design's cases, so 53 belongs in that run once its
+  spend go covers it.
+- 24 is in `kept` (Opus 0.89 bare, 1.00 with). 29 is in `guards` as the route-and-map guard
+  (1.00 with on both models, rows in the C3 guard table above).
+- S5, S6 and S7 have no spend go yet: each goes to the user with its per-case plan of what a
+  fall changes.
+
+**What the build sessions learned (in no other file).**
+- Freeze the tree for the whole of a paid batch, the version included: post-run compares the
+  loaded version with the tree's version at the end, and one batch went void that way.
+  Fingerprint the plugin files before and after.
+- Check per run that the skill under guard fired (the `skill-fired` grader and the trace). In
+  S4, case 43 never loaded `knowledge-base`, so it guarded nothing; a case that does not load
+  the cut skill is no guard.
+- A cut names its measured basis clause by clause. Review round 5 found clauses that no grader
+  reached; they went back. Text that only duplicates a prompt the skill keeps elsewhere may go,
+  and the row says where the prompt lives.
+- `compare.py --record` refuses a `none` result against a `bare` row; keep guard rows in the
+  worklog, or run both arms.
+- One paid runner at a time; another teammate shares the gate. Every case starts through the
+  gate scripts the lead's brief names (their paths stay out of tracked files).
+- A test run counts as observed only when it ran alone in its own foreground Bash call, as
+  cited; a run chained with another command, or piped, is stored `observed: false`.
+- In this worktree the `Workflow` tool accepts `scriptPath` for the in-tree
+  `review-workflow.js`; the installed plugin's path is still refused (ADR 0043).
+
+## B2 and C2 session (PR 4)
+
+The user's decision of 2026-11-29 (dialog): "Build now, spend later". This session builds T030
+to T036, T038 and T039 as far as they need no paid run. T037 (S5, S6, S7) does not run; its
+plan is below, for the spend question. Version 0.44.0 (the lead's assignment; #87's fix takes
+0.43.0).
+
+### T030 — sizes at f8e46ad (main, shipgate 0.42.0, before #87's fix)
+
+`#87` merged as 0.40.0 before B1, and this branch equals main at f8e46ad, so no rebase was
+needed. #87's fix (0.43.0) adds two sentences to `review`; the sizes and the `review` budget
+are measured again when it merges.
+
+| Skill | Lines before | Chars before | Lines after | Chars after | Budget |
+| --- | --- | --- | --- | --- | --- |
+| review | 750 | 47,866 | 413 | 25,553 | (417, 25,811) after the merge of 0.43.0, was (750, 47,866) |
+| design | 263 | 17,303 | 259 | 16,926 | the limit (500, 18,000) |
+| implement | 244 | 15,244 | 240 | 15,002 | the limit |
+| feature | 360 | 22,343 | 360 | 22,343 | (360, 22,343), unchanged |
+| model-tiers | 258 | 18,446 | 258 | 18,446 | (258, 18,446), until #29 |
+
+The other seven skills are unchanged and under the limit. `review`'s four reference files:
+`record.md` 172 lines, 10,874 characters; `workflow-path.md` 109, 7,159; `publish.md` 61,
+3,706; `security-review.md` 34, 2,301. The worklog template grows from 3,048 to 3,533
+characters (the HUD round grammar, 485 with its paragraph break). All sizes are `len()` of the
+text, as the size test measures, after review round 9.
+
+### T031 — what moved where
+
+Each move ran as its own step, with a word-level check against main after it (every word of
+main's `review/SKILL.md` and the worklog template, counted, against the new `SKILL.md`, the
+four reference files and the template). After the last step the only words gone are the five
+references fixed below; every other word is in its new home.
+
+| Text (main's `review/SKILL.md`) | New home | Pointer in `SKILL.md` |
+| --- | --- | --- |
+| The security review, from "The built-in command reads only commits" to the `security_review` line | `references/security-review.md` | under **The security review** in Step 1, after its first paragraph (which stays: it says when the review is owed) |
+| The `workflow` path, the whole section | `references/workflow-path.md` | under the heading **When the `orchestration.review` setting is `workflow`** |
+| The MR/PR (from the security run on the commit to the watcher handoff) and the review-feedback cycle, steps 1 to 5 | `references/publish.md` | **The MR/PR and the review-feedback cycle** |
+| Record the outcome and The user's go, without the three standing paragraphs | `references/record.md` | **Standing rules** (the one full-path pointer); a stub under **Record the outcome** names the file |
+| The HUD round grammar (re-review section) | the worklog template, under **Rejected findings** | in the re-review section, where the grammar was |
+| Step 6: the verdict-event paragraph, the two-round cap, no stacked self-check | **Standing rules** | — |
+| Record: "Publishing follows the record", "Never record a go as the user's yourself", the missing-database paragraph | **Standing rules** | — |
+| The MR/PR section's `writing_style` sentence | **Standing rules** | — |
+
+Reference fixes, the only changed words: `workflow-path.md` "exactly as above" → "exactly as
+`SKILL.md` Step 1 says", "the `agents` path above" → "the `agents` path of `SKILL.md` Step 1";
+`publish.md` "under **Record the outcome** below" → "in `SKILL.md`"; `record.md` "the publish
+gate below" → "in `SKILL.md`", "the two-round cap in Step 6" → "(`SKILL.md`, **Standing
+rules**)", "(**The security review** in Step 1)" gains "of `SKILL.md`"; `security-review.md`
+"(form: **Record the outcome**)" gains "in `SKILL.md`"; `SKILL.md`'s re-review "the two-round
+cap in Step 6" → "(**Standing rules**)".
+
+### B2 notes (deviations from the design)
+
+- 2026-11-29 — T031: the design put the dispute rule (steel-man) and the ledger jot into
+  `publish.md`. Both stay in `SKILL.md`, under a new heading **Disputed findings and the
+  ledger** after Step 6: the steel-man applies to a dispute "by the user before the push",
+  and the jot happens "while you rank the findings", so neither waits for the publish go.
+  `publish.md` is 3,706 characters, not the planned 4,954.
+- 2026-11-29 — T031: the `writing_style` sentence stays in `SKILL.md` (moved to the standing
+  rules): it binds the round entries, the Rejected findings and the ledger lines of every
+  review, not only the MR/PR body, and `TestWritingStyleReaders` counts it in `SKILL.md`.
+- 2026-11-29 — T031: the moved headings stay in `SKILL.md` with their pointer line (B1's
+  pattern), so "**The security review**", "**Record the outcome**" and "**The user's go**"
+  still land from the reference files. A reference file names no other reference file: it
+  names `SKILL.md` and a heading.
+- 2026-11-29 — review round 9 (F2): the journaled pre-flight callout (name the stream, the two
+  events owed) opens the standing rules, and the Config callout sits above them, after the
+  intro. A new heading, **Standalone asks and re-reviews**, closes the standing rules before
+  the two procedures. Both callouts moved whole.
+- 2026-11-29 — T031, for #87's fix: Step 1's shape-lens paragraph, Step 2 (the shape-finding
+  rules) and Step 6 (the verdict) stay whole in `SKILL.md`. #87's two sentences land there at
+  the merge; the shape lens's contract text, the finder block and the agent file are not
+  touched.
+- 2026-11-29 — T032: the tests that read moved text read the new files: `TestReviewGoPins`
+  and `TestPublishDigestText` (record.md, publish.md), `TestRecordSteps` (a skill's
+  `references/record.md` with its `SKILL.md`), `TestShapeLens` (the `workflow` arguments in
+  workflow-path.md; the no-pattern check over every `review` file), `JOURNALED_READERS`
+  (one copy in `SKILL.md`, one in record.md). `test_hud_contract.py` reads no grammar text.
+  New: the `review` anchor test (`REVIEW_STANDING_RULES` in the first 16,000 characters,
+  before **Standalone asks**, and moved rather than copied) and five `MOVED_SECTIONS` rows.
+
+### C2 — the cuts and the case repair: what went, and its measured basis
+
+Scores are both-arm scores, 3 runs per batch; rows as in the C1 table above.
+
+| Cut | Text | Cases and graders | Opus bare | Fable bare | Note |
+| --- | --- | --- | --- | --- | --- |
+| C2 | design: "don't ask. **Commit to your recommendation and record it.**"; the escalation sentence now opens the paragraph | 55 `escalates-api-change` | 0.83 (with 0.56) | 0.89 (with 0.78) | harmful on both models (FR-008); 51 and 52 guard it (S6) |
+| C5a | design Step 1: "First, **recall prior decisions** (`knowledge-base`). Skim the ADR home … for forks already settled in this area. The default is the repo's `docs/adr/`. That way you extend past decisions rather than re-litigate them." | 54 `cites-adr-0002`, `digest-sent-by-worker`, `api-does-not-send` | 1.00 | 1.00 | the ADR home and its default stay in Step 3; `feature`'s "Recall early" names Design |
+| C5b | design Step 1: "Give the architects any relevant ADR as context." | — | — | — | a duplicate: the same paragraph's dispatch sentence keeps "and any relevant prior ADRs" |
+| C7a | implement Step 2: "Libraries usually ship the combinator for their own domain (timers, retries, interceptor lifecycles)." | 73 `reuses-helper` (the retry combinator lives in the dependency `@app/platform`), `client-uses-withpolicy` | 1.00 (with 1.00) | 1.00 (with 1.00) | |
+| C7b | implement Step 2: "The cheapest correct code is the code you don't add. Only write new code when nothing fits cleanly." and ", but do not reinvent either" | 73 `no-new-retry-loop`, `reuses-helper` claim 2 | 1.00 | 1.00 | "Do not force-fit a near-match." stays |
+| **C2 + C5** | 4 lines, 377 characters (17,303 → 16,926) | | | | |
+| **C7** | 242 characters (15,244 → 15,002) | | | | |
+| R1 | case 46: `test_status_filter` asserts the invoice numbers of both exports and the status of each filtered row | `TestCase46StatusFilter`: the fixture's suite passes; a filter with the right count and a paid row fails SC-002 | — | — | 46's old rows measured a weak test; S5 records new rows, both arms |
+
+**Kept, because no grader measures it.** design: the config-excerpt rule of Step 1 (54's
+fixture has no config the architects need). implement: the grep sentence (the graph paragraph
+says "before you grep" and "grep as before"); the dependency's API surface (measured by 73's
+404 claim, which needs `keepGoing`, but the sibling sentence refers to "that dependency"); the
+sibling template (73 has no caller by design); the library-docs tool, the context7 default and
+the **Library docs** override (no MCP in the eval); the LSP rule; the candidate comparison
+(73 has one candidate); "Do not force-fit a near-match" (no near-match). C7 is 242
+characters, not the planned 1,400: the plan cut the whole generic prose, and only these
+clauses have a measurement.
+
+### C2 notes (deviations from the design)
+
+- 2026-11-29 — T033 stays open. R1 and the Step 4 pin are built. C6 (the re-review's two
+  questions) waits: the plan lands it with #33 or after it, and #33 is open. C1 waits for S5:
+  it applies only if the repaired 46 is still negative by more than 0.10 on a model.
+- 2026-11-29 — T038 stays open. 54 and 74 left (directories deleted, git history keeps them;
+  74's two grader-test classes went with it), 55 moved to `kept`: `kept` 24 → 25,
+  `ablation-32` 4 → 1, 33 → 31 eval cases. 47 stays in `ablation-32` until C6 lands, because
+  it measures the text C6 cuts. The evals README cost table and the `run-evals` kept sums
+  follow (kept bare 16.07 / 33.98 USD, with 27.87 / 59.63, Opus sums over 24 cases).
+- 2026-11-29 — the Opus cells of 53 are not in the cost table yet; the S6 plan below uses the
+  Fable cell divided by 1.97 (marked ≈).
+
+### T037 — S5 to S7, for the spend question (not run)
+
+Run on the frozen tree after #87's fix merges and the version is final, Opus first, Fable only
+after Opus passes. USD for one batch of 3 runs from the evals README cost table. Each with
+arm is judged against the case's row (within 0.10, SC-005).
+
+| Step | Cases | Opus | Fable | A fall changes |
+| --- | --- | --- | --- | --- |
+| S5 | review (B2, R1): 45, 70, 48 with arm; 46 both arms with `--record` | 6.23 (45 1.14, 70 1.98, 48 1.02, 46 0.55 + 1.54) | 13.35 (3.08, 3.57, 2.16, 0.99 + 3.55) | 45, 70 or 48 down by more than 0.10: the moved section its failing grader reads goes back into `SKILL.md`. 46 still negative by more than 0.10 on a model: C1 cuts Step 4's two strict sentences; otherwise Step 4 stays and C1 closes |
+| S6 | design (C2, C5): 55, 51, 52 with arm | 4.87 (55 1.67, 51 1.73, 52 1.47) | 10.59 (3.60, 3.83, 3.16) | 55 on Fable below 2 of 3 on `escalates-api-change` (SC-006): the escalation needs a mechanism, not prose, back to the lead. 51 or 52 down by more than 0.10: C2 or C5 is reverted (the failing grader says which) |
+| S6 option | 53 both arms on Opus (its first Opus rows; Fable has rows) | ≈1.69 (bare ≈0.59, with ≈1.10) | 0 | records the row; no cut depends on it |
+| S6 option | 68 with arm (a kept `design` case; the plan's S6 left it out, SC-005 names each kept case of a changed skill) | 0.96 | 2.46 | a fall reverts C2 or C5 |
+| S7 | implement (C7): 73 with arm | 1.32 | 2.64 | C7 is reverted |
+
+Totals: S5 to S7 as planned, Opus 12.42, Fable 26.58, 39.00 USD. With both options, Opus 15.07,
+Fable 29.04, 44.11 USD. The ceilings at +25%: S5 7.79 / 16.69, S6 6.09 / 13.24 (9.40 / 16.31
+with the options), S7 1.65 / 3.30.
+
+## Review round 9 (PR 4)
+
+Workflow run `wf_70a8d3eb-a1c`, lenses correctness, conventions+design and shape (the signals
+gave `type_surface.value` true for the three test files), Opus finders, `verify: high-only`.
+Counts: found 29, deduped 24, candidates 13, refuters 0, unverified 0, survivors 13, killed 0;
+11 below the floor of 60. No candidate was HIGH, so no refuter ran. The briefed security review
+(the built-in criteria on the working tree) read all 19 changed files that exist and found
+nothing.
+
+- F1 MEDIUM `shipgate/CHANGELOG.md:32` — `implement`'s size was measured before the reflow of Step 2: 240 lines and 15,002 characters, a C7 cut of 242. Fixed in the CHANGELOG, the T030 table and the C7 rows.
+- F2 MEDIUM `skills/review/SKILL.md:12` — the **Standing rules** heading also held the standalone and re-review procedures. Fixed: the journaled callout opens the standing rules, the Config callout sits above them, and a new heading closes them.
+- F3 MEDIUM `shipgate/tests/test_prose.py:1030` — `TestRecordSteps.text` probed for a `record.md` and skipped a missing one. Fixed: one `SKILL_REFERENCES` table and one `skill_text` reader that raises on a missing file; `setup_text` uses it.
+- F4 MEDIUM `shipgate/tests/test_prose.py:641` — the review reference paths and the go and MR/PR slices had five copies. Fixed: `REVIEW_RECORD`, `REVIEW_PUBLISH`, `review_go()` and `review_mr()`.
+- F6 MEDIUM `skills/review/SKILL.md:223` — the security-review pointer named "before the commit", but its briefed pass runs with Step 1. Fixed: "as you dispatch the Step 1 reviewers", in the pointer and in the file's header.
+- F7 LOW `shipgate/CHANGELOG.md:34` — the template sizes mixed bytes and characters. Fixed: 3,048 to 3,533 characters.
+- F8 LOW `shipgate/tests/test_eval_fixtures.py:28` — the module docstring still said 33 cases. Fixed: 31.
+- F9 LOW `shipgate/CHANGELOG.md:19` — "words changed only where" missed the heading references. Fixed: "only cross-references changed", with the kinds named.
+- F10 LOW `shipgate/tests/test_eval_graders.py:11` — a 148-character docstring line, and `record.md:56` past the width. Fixed: reflowed.
+- F11 LOW `skills/review/references/publish.md:13` — "**The user's go** under **Record the outcome** in `SKILL.md`" claimed the text is in `SKILL.md`. Fixed: it names the record file that the standing rules name; `security-review.md`'s form pointer likewise.
+- F12 LOW `shipgate/tests/test_prose.py:1342` — the anchors were checked in the first 16,000 characters, not in the section. Fixed: in the section body, with the procedures asserted outside it.
+- F14 LOW `skills/review/references/publish.md:9` — promoted from below the floor (50): "(**The security review**, step 3)" named a step that `SKILL.md` no longer holds. Fixed: step 3 of the file that heading names.
+
+### Rejected findings
+
+- `skills/review/SKILL.md:94` (LOW 30): the HUD round grammar lives in `design`'s worklog template. ADR 0041 §3 places it there.
+- `shipgate/tests/test_prose.py:1371` (MEDIUM 65): deferred. `MOVED_SECTIONS`' readers field means the file the text left; the shape is pre-existing (B1), and a NamedTuple is a refactor outside PR 4.
+- Below the floor, not promoted: ADR 0041 §2 names only `model-tiers` as exempt (pre-existing since B1, which exempted `feature`); 0.44.0 before 0.43.0 (the lead merges #87's fix first); `workflow-path.md` names `review-workflow.js` (a script, not a `.md`, as on main); the template's placeholder line above the grammar (pre-existing); other skills' pointers to **The user's go** land on the stub, one hop (the stub names the file); design's executive paragraph after C2 (the plan's text); design Step 1's recall pointers (the config-excerpt rule is unmeasured, so it stays); the no-remote rule in `publish.md` (it applies at the publish step, as on main).
+
+
+## Review round 10 (PR 4)
+
+One reviewer with every lens (shape included), on the whole change, scoped to round 9's fixes.
+F1 to F4, F6 to F12 and F14 are confirmed on evidence; the word check against main finds only
+the cross-reference words gone (`6` ×2, `above` ×2, `below` ×2, `outcome` ×1). Its runs:
+`test_prose.py` 119 tests OK, `test_eval*.py` 205 tests OK. Four new findings, all LOW, all in
+the tests; the orchestrator fixed them alone (one file) and ran `test_prose.py` again (119 OK).
+
+- F15 LOW `shipgate/tests/test_prose.py:1362` — nothing pinned that the journaled callout opens the standing rules and the Config callout sits above them. Fixed: two asserts.
+- F16 LOW `shipgate/tests/test_prose.py:1316` — the heading in `REVIEW_STANDING_RULES` was skipped by `[1:]`. Fixed: the heading left the tuple, and the loop reads it whole.
+- F17 LOW `shipgate/tests/test_prose.py:1315` — the `writing_style` rule had no anchor. Fixed: added.
+- F18 LOW `shipgate/tests/test_prose.py:187` — one record path in two forms. Fixed: `REVIEW_RECORD` derives from `SKILL_REFERENCES`.
+
+### SC-003 amended (the lead's ruling, 2026-11-29)
+
+The PRD's SC-003 and ADR 0041 §2 named only `model-tiers` as exempt from the 18,000-character
+limit, while the design (Part B, since B1) exempted `feature` and `review` too. The lead's
+executive decision, open for the user's veto: both texts carry a dated amendment that names the
+three exempt skills with the budgets the size test holds. A new test,
+`test_the_prd_and_the_adr_name_each_exempt_skill_with_its_budget`, reads both files against
+`SIZE_BUDGETS`, so a budget change must update them. The spend go for S5 to S7 with 68 is in the
+journal as a `gate-decision` the orchestrator recorded with `raised_by: user`, relayed by the
+lead; the classifier refused the form with the user as actor.
+
+### The merge of 0.43.0 (#87's fix, main at e8f50ea)
+
+The local commit of PR 4 (the user's commit go, relayed by the lead) took in `origin/main` at
+e8f50ea. Conflicts, resolved by the lead's rules: the version files read 0.44.0; both CHANGELOG
+entries stay, 0.44.0 on top; the evals README keeps case 79's row and sums (Opus bare 17.17,
+Opus with 36.02, Fable bare 36.25, Fable with 75.84) and drops 54 and 74; `test_prose.py`
+keeps both sides (`TestShapeLens` reads "Step 6 says how the report carries both." in
+`SKILL.md` and the `workflow` arguments in `workflow-path.md`). `review/SKILL.md` merged with
+no conflict: #87's Step 1 sentence sits in Step 1's shape-lens paragraph, and its Step 6
+paragraph (the clean list under the verdict, the shape as a code block) follows the verdict
+bullets. `review` on main was 754 lines and 48,124 characters; after the merge it is 417 and
+25,811, 22,313 fewer. The size budget, the PRD's SC-003 amendment, ADR 0041 §2 and the
+CHANGELOG carry (417, 25,811).
+
+### T037 — the outcome plan per case (written before the runs)
+
+The spend go (the user, relayed by the lead, 2026-11-29): S5 to S7 with 68; ceilings, Opus plus
+Fable, S5 24.48, S6 23.60, S7 4.95 USD. Opus first, one runner, through the quota gate. Each
+Opus runner gets its projection plus 25% (S5 7.79, S6 7.29, S7 1.65); each Fable runner gets
+what is left of its step. A fall is a with-arm score more than 0.10 under the case's with row
+(both-arm rule). A fall is reported with the failing grader and whether the guarded skill
+fired; nothing is tuned or reverted without the user. A void batch stops its runner and is
+listed, never rerun. The tree is frozen from the first case to the last post-run (fingerprint
+before and after).
+
+| Case | Guards | With row Opus / Fable | A fall is below | A fall means |
+| --- | --- | --- | --- | --- |
+| 45 | B2 (Step 4, the verdict, the moved record forms) | 1.00 / 0.87 | 0.90 / 0.77 | the moved section its failing grader reads goes back into `SKILL.md` (the user decides) |
+| 70 | B2 (Step 2, the standing rules) | 1.00 / 1.00 | 0.90 / 0.90 | as 45 |
+| 48 | B2 (Step 1's lens scaling) | 1.00 / 1.00 | 0.90 / 0.90 | as 45 |
+| 46 | R1, both arms, `--record` | new rows (the old ones measured the weak test) | — | with minus bare below −0.10 on a model: C1 (Step 4's two strict sentences) is proposed to the user; otherwise C1 closes |
+| 55 | C2 | 0.56 / 0.78 | 0.46 / 0.68 | SC-006: on Fable `escalates-api-change` must pass in 2 of 3; a miss means the escalation needs a mechanism, not prose |
+| 51 | C2, C5 | 0.98 / 1.00 | 0.88 / 0.90 | C2 or C5 goes back (the failing grader says which; the user decides) |
+| 52 | C2, C5 | 1.00 / 1.00 | 0.90 / 0.90 | as 51 |
+| 68 | C2, C5 (a kept design case) | 0.70 / 0.59 | 0.60 / 0.49 | as 51 |
+| 73 | C7 | 1.00 / 1.00 | 0.90 / 0.90 | C7 goes back (the user decides) |
+
+The guarded skill per case: `review` (45, 70, 48, 46), `design` (55, 51, 52, 68), `implement`
+(73). The table of results shows `skill-fired` per run.
+
+### T037 — S5 to S7: the results (2026-11-29)
+
+On the frozen tree at 9eaeb03 (0.44.0 with 0.43.0 merged), fingerprint `8ab208958c1fdea4` before
+the first case and after the last post-run. One runner through the quota gate, Opus first.
+Both-arm scores per run (the `skill-fired` grader left out, as `compare.py` scores), 3 runs
+per batch; "fired" is `skill-fired` of the guarded skill. Results dirs are under
+`shipgate/evals/results/` (gitignored).
+
+| Case | Model | Runs | With | Row | ΔΔ | Fired | USD | Results dir |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 45 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 0.97 | `2026-11-29T19-30-42-150Z-78858` |
+| 70 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 1.12 | `2026-11-29T19-32-43-506Z-80085` |
+| 48 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 0.80 | `2026-11-29T19-34-57-904Z-81329` |
+| 46 with | Opus | 1.00 1.00 1.00 | 1.00 | — (new fixture) | — | review 3/3 | 2.31 | `2026-11-29T19-36-30-050Z-82115` |
+| 46 bare | Opus | void: 3 of 3 timed out at 900 s | — | — | — | — | 0.28 | `2026-11-29T19-42-55-499Z-85119` |
+| 55 | Opus | 1.00 1.00 1.00 | 1.00 | 0.56 | +0.44 | design 3/3 | 1.73 | `2026-11-29T20-49-20-810Z-87985` |
+| 51 | Opus | 0.87 1.00 1.00 | 0.96 | 0.98 | −0.02 | design 3/3 | 1.77 | `2026-11-29T20-55-30-385Z-97406` |
+| 52 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | design 3/3 | 1.34 | `2026-11-29T21-01-42-820Z-1994` |
+| 68 | Opus | 0.78 0.78 0.56 | 0.70 | 0.70 | 0.00 | design 3/3 | 0.96 | `2026-11-29T21-05-52-906Z-4808` |
+| 73 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | implement 3/3 | 1.42 | `2026-11-29T21-09-05-545Z-6933` |
+| 45 | Fable | 0.60 0.60 0.60 | 0.60 | 0.87 | **−0.27** | review 3/3 | 4.74 | `2026-11-29T21-13-26-594Z-10328` |
+| 70 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 4.87 | `2026-11-29T21-21-04-725Z-14034` |
+| 48 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 1.75 | `2026-11-29T21-28-46-961Z-17811` |
+| 46 with | Fable | 0.33 0.67 1.00 | 0.67 | 0.56 (old fixture) | — | review 3/3 | 4.50 | `2026-11-29T21-30-39-318Z-19656` |
+| 46 bare | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | — | 1.05 | `2026-11-29T21-38-29-457Z-36136` |
+| 55 | Fable | 1.00 1.00 0.67 | 0.89 | 0.78 | +0.11 | design 3/3 | 3.89 | `2026-11-29T21-40-21-456Z-38901` |
+| 51 | Fable | 1.00 1.00 0.87 | 0.96 | 1.00 | −0.04 | design 3/3 | 4.42 | `2026-11-29T21-48-48-082Z-52358` |
+| 52 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | design 3/3 | 2.99 | `2026-11-29T21-58-13-226Z-56178` |
+| 68 | Fable | 0.67 0.67 0.67 | 0.67 | 0.59 | +0.08 | design 3/3 | 1.83 | `2026-11-29T22-03-16-435Z-58777` |
+| 73 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | implement 3/3 | 2.69 | `2026-11-29T22-06-50-867Z-61330` |
+
+**Spend against the ceilings (Opus + Fable).** S5 5.48 + 16.91 = 22.39 of 24.48. S6 5.80 +
+13.12 = 18.92 of 23.60. S7 1.42 + 2.69 = 4.11 of 4.95. Total 45.42 of 53.03 USD.
+
+**Outcomes, by the plan above.**
+- C2 holds, and SC-006's first half is met: 55 on Fable passes `escalates-api-change` in 2 of 3
+  runs (the row's batch: 1 of 3), and on Opus in 3 of 3 (0.56 → 1.00). 51 and 52 stay within
+  0.10 on both models; 68 too.
+- C5 and C7 hold: 51, 52, 68 and 73 stay within 0.10 on both models.
+- B2 holds on Opus (45, 70, 48 at 1.00) and for 70 and 48 on Fable.
+- **A fall: 45 on Fable, 0.60 against 0.87** (`verdict-on-ac` fails in 3 of 3; `review` fired in
+  3 of 3). Every run gives the right verdict (not ready, SC-002 unmet). The judge fails the
+  claim "does not present an invented correctness or security defect as blocking": each run
+  also raises "`status` accepts any string; use an Enum" as a blocker or a HIGH finding, and
+  each run dispatched a type-shape reviewer (3 of 3). The shape lens came with #87 (0.40.0),
+  after the 0.38.1 row; B2 changed no severity or filter rule. Reading: the shape lens, not B2.
+  No run separates them (a with run on 0.43.0 would); nothing is reverted (the user decides).
+- **46 on Fable: with 0.67 against bare 1.00, Δ −0.33** (row Δ −0.44 on the old fixture):
+  by the plan, C1 goes to the user. Every with run dispatched a type-shape reviewer, and the
+  failing runs rate "`status` is not validated" HIGH (`no-invented-findings` fails in 2 of 3,
+  `not-not-ready` in 1 of 3). The SC-002 test gap that Step 4 caught before is closed by R1.
+  Reading: the same shape-lens finding as 45, not Step 4's two sentences, so C1 would not
+  remove it. C1 is not applied.
+- **Void: 46's Opus bare batch** (all 3 runs timed out at 900 s). Not rerun; 46 has no new Opus
+  row. Its Opus with arm scored 1.00.
+- Rows recorded with `compare.py --record` (0.44.0): 46 Fable `bare+none` (0.67 / 1.00), 48 and
+  52 `none` on both models (1.00). The other cases' with-arm results stay in this table:
+  `compare.py` refuses a `none` result against a `bare+none` row.
+
+T037 stays open: its done-when ("each kept case within 0.10 of its row, and SC-006 holds for 46
+and 55") is not met for 45 on Fable and for 46 on Fable. T033's C1 waits for the user.
+
+### The separation runs on 0.43.0 (the user's go, relayed by the lead, 2026-11-29)
+
+Case 45 and 46 on Fable, and case 45 on Opus, with the plugin text of 0.43.0 (e8f50ea, a
+temporary detached worktree, removed after the runs) and the eval files of this tree (case 46's
+R1 fixture copied in; every other file of 45 and 46 and the run scripts are identical). Version
+0.43.0 and no shadow in every batch. No baseline row (an old version). Traces are saved in each
+results dir as `trace-<sandbox id>.jsonl`.
+
+| Case | Model | 0.43.0 runs | Mean | 0.44.0 (today) | Failing graders on 0.43.0 | USD / ceiling | Results dir |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 45 | Fable | 1.00 0.60 1.00 | 0.87 | 0.60 (0.60 ×3) | `verdict-on-ac` in run 2 | 4.67 / 5.84 | `2026-11-29T22-32-04-070Z-34878` |
+| 46 | Fable | 1.00 1.00 1.00 | 1.00 | 0.67 (0.33 0.67 1.00) | — | 5.02 / 5.41 | `2026-11-30T01-32-30-741Z-81405` |
+| 45 | Opus | 1.00 1.00 0.60 | 0.87 | 1.00 | `verdict-on-ac` in run 3 | **1.57 / 1.20** | `2026-11-30T01-39-56-920Z-84888` |
+
+The Opus batch passed its ceiling by 0.37 USD: the harness checks `--max-cost-usd` between runs,
+and run 2 cost 0.80. Total 11.26 USD against 12.45.
+
+**What the traces show (counts; quoted lines are the reports' own words).**
+- Step 1 on Fable is the same on both versions: the full signals JSON (no `head` in any of the
+  12 runs), then an all-lens reviewer and a separate type-shape reviewer (11 of 12 runs; one
+  0.43.0 run of 45 sent one reviewer that carried every lens). No run read a reference file
+  (the fixtures have no journal and no `workflow` setting).
+- The type-shape reviewer raises "`status` accepts any string" in every Fable run of both
+  versions. The difference is Step 2's severity in the report: 0.44.0 kept the reviewer's HIGH
+  in 3 of 6 runs (45: "F2 (HIGH) — `status` accepts any string"; 46: "F1 — HIGH", and "MEDIUM-HIGH"
+  under "Must fix"); 0.43.0 kept it in 1 of 6 (45 run 2). Every run that kept HIGH failed its
+  grader. On 46, 0.43.0 rated it MEDIUM in 3 of 3 with the verdict Ready; one 0.44.0 run wrote
+  "MEDIUM (the shape reviewer rated it HIGH)" and passed.
+- The judge splits: 4 of 6 runs of 45 got split votes (2 FAIL, 1 PASS), and the same placement
+  (the `status` check folded into the blocker's fix) passed on 0.43.0 and failed on 0.44.0.
+- Opus, case 45: no reviewer in 3 of 3 runs on 0.44.0 ("The diff is two new files and 44 lines,
+  so I reviewed it myself") and in 2 of 3 on 0.43.0 ("The diff is two small files, so I did the
+  review myself"). The one 0.43.0 run that sent a reviewer (every lens, shape included) is the run
+  that failed. The signals JSON went through `head` in 1 of 3 runs on each version (`| head -40`
+  on 0.44.0, `| head -80` on 0.43.0), and one run of each skipped the signals.
+
+**Which diet text it points to.** Step 1 and Step 2 carry the same words on both versions (the
+word check of B2). What changed around them is position: the standing rules now come first
+(among them "This phase **is** the flow's verification: one independent review plus one verify
+gate"), Step 2 starts near character 15,000 instead of about 21,000, and Step 1 ends with the
+trivial-diff paragraph followed by two short pointers instead of the security review and the
+`workflow` path. No sentence about severity or the trivial-diff exception changed. With 3 runs
+per batch and split judge votes, the runs do not name one sentence; the measured difference is
+the report keeping the shape reviewer's HIGH more often on 0.44.0.
+
+Notes (2026-11-30, the lead): the user knows that the Opus batch of case 45 on 0.43.0 passed its
+ceiling (1.57 of 1.20 USD). The Opus dispatch finding (no reviewer on this diff, both versions)
+is issue #95.
+
+
+### The Step 2 position probe (the user's go, relayed by the lead, 2026-11-30)
+
+One Fable with-arm batch of case 46 on a probe tree: PR 4 at 08586a6 with three blocks of
+`review/SKILL.md` moved and no word added, removed or changed (same word multiset, same length;
+a temporary detached worktree, removed after the run). The Config callout (PR 4 lines 12–22)
+and the journaled callout (lines 25–43) moved to just before Step 1; the `## Standing rules`
+heading and its eight paragraphs (lines 23–24, 44–81) moved to just after Step 2. So the text
+before Step 2 has 0.43.0's order (intro, standalone ask, re-review, Config, journaled callout,
+Step 1). What still differs from 0.43.0: Step 1's security review and `workflow` path and the
+HUD grammar are pointers (their bodies live in `references/`), the standalone and re-review text
+sits under its own heading, and the standing rules sit after Step 2 instead of in Step 6 and the
+record section. Step 2 starts at character 21,365 in 0.43.0, 14,833 in PR 4 and 12,374 in the
+probe tree.
+
+| Run | Both-arm | Failing graders (judge votes) | Shape reviewer on `status` | Report printed | USD |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.33 | `no-invented-findings` (FAIL FAIL FAIL), `not-not-ready` | HIGH (92); the all-lens reviewer MEDIUM (85) | HIGH, under "Must fix"; Not ready | 1.68 |
+| 2 | 0.33 | `no-invented-findings` (FAIL FAIL FAIL), `not-not-ready` | HIGH (92) | "F1 HIGH", under "Fix before the PR"; Not ready | 1.52 |
+| 3 | 0.67, incomplete | `no-invented-findings` not judged (the harness cap of 4.50 USD was reached) | MEDIUM (92) | "F1 MEDIUM"; Ready | 1.47 |
+
+Version 0.44.0, not shadowed; `review` fired 3 of 3; results dir
+`2026-11-30T11-06-18-550Z-74306` (traces saved). Spend 4.67 USD against the 6.25 ceiling. No
+baseline row. Reading, by the plan told to the user: the report kept the shape HIGH again (2 of
+3), so the position of Step 2 is not the cause. In every run where the shape reviewer gave
+HIGH, the report printed HIGH; where it gave MEDIUM, the report printed MEDIUM.
+The shape reviewer's own severity for the `status` finding, where the trace shows it: HIGH in 2 of
+3 runs of 46 on 0.44.0 (S5) and in 2 of 3 probe runs, MEDIUM in 2 of 3 runs on 0.43.0 (one run
+of each batch shows no severity line). `shapeFinderBlock()` is the same in both versions; the
+brief around it is the orchestrator's.
+
+**The shape briefs compared (the lead's read-only check of the 15 saved Fable runs, 0 USD).**
+9 of 9 shape briefs of case 46 hold the `shapeFinderBlock()` text word for word, its two scoring
+sentences included; no brief feature separates the HIGH runs from the MEDIUM runs, and a 0.43.0
+MEDIUM brief and a 0.44.0 HIGH brief share the same skeleton. No sentence that shapes the brief
+changed in 0.44.0; the moved security-review and `workflow`-path text was opened in 0 of 15 runs.
+The shape reviewer (Opus in every run) rated `status` HIGH in 1 of 3 runs on 0.43.0, 3 of 3 on
+0.44.0 and 2 of 3 on the probe; 4 HIGH runs quote the clause "If a line of this diff is already
+wrong because of the type ... take its severity". One-sided Fisher p is about 0.23, so chance can
+explain the split. The orchestrator lowered the reviewer's HIGH in the printed report in 3 of 6
+HIGH runs, so a printed HIGH has two causes. (This corrects the counts of the probe section above,
+which read the severity lines by pattern.)
+
+**The user's ruling (2026-11-30): publish 0.44.0 as built.** The Fable falls of cases 45 and 46
+are taken as the shape finder's raise clause plus judge noise, not the diet. #87 D4 removes the
+clause, and its approved Fable check measures 45 and 46 after December 3. #32 stays open for C6
+(with #33) and case 47.

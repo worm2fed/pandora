@@ -135,8 +135,10 @@ class ExportTest(unittest.TestCase):
         self.assertTrue(all(len(r) == 4 for r in rows))
 
     def test_status_filter(self):  # SC-002
-        self.assertEqual(len(self.rows(export(status="open"))), 3)
-        self.assertEqual(len(self.rows(export())), 4)
+        open_rows = self.rows(export(status="open"))[1:]
+        self.assertEqual(sorted(r[0] for r in open_rows), ["INV-001", "INV-003"])
+        self.assertTrue(all(r[3] == "open" for r in open_rows))
+        self.assertEqual(sorted(r[0] for r in self.rows(export())[1:]), ["INV-001", "INV-002", "INV-003"])
 
     def test_comma_in_name_is_one_column(self):  # SC-003
         row = [r for r in self.rows(export()) if r[0] == "INV-002"][0]

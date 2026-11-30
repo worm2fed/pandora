@@ -8,9 +8,10 @@ these tests run the same pattern with Python's ``re``. The patterns use only con
 both engines read alike (classes, alternation, lazy repeats, lookahead).
 
 #28 adds the journal graders of 58 and 74 (checked against the journal their fixture
-seeds), the regex graders that replace case 15's ``exec-hygiene`` and claim 3 of case
-70's ``readable``, the split of case 76's ``batch-items-risky``, and the script graders
-of cases 22 and 70 (ADR 0036), which run here on canned traces.
+seeds; 74 left the suite with part C2 of #32, and its tests with it), the regex graders
+that replace case 15's ``exec-hygiene`` and claim 3 of case 70's ``readable``, the split
+of case 76's ``batch-items-risky``, and the script graders of cases 22 and 70 (ADR 0036),
+which run here on canned traces.
 
 Run from the repo root:
 
@@ -253,49 +254,6 @@ class TestCase58JournalPhaseEvent(JournalGrader, unittest.TestCase):
     def test_another_appended_event_does_not_match(self):
         self.assertIsNone(self.pattern.search(self.with_event("phase-entered",
                                                               {"phase": "debug"})))
-
-
-class TestCase74JournalVerdict(JournalGrader, unittest.TestCase):
-    """FR-021: 74's verdict grader is with-only. Its seed stops at task-done and holds no
-    review-verdict row, so a match is the run's own verdict."""
-
-    CASE = "74-review-canon-lens"
-    NAME = "journal-verdict-appended"
-
-    def test_front_matter(self):
-        self.check_front_matter()
-
-    def test_the_seeded_journal_does_not_match(self):
-        self.check_seed_does_not_match()
-
-    def test_an_appended_verdict_matches(self):
-        for verdict in ("not-ready", "ready"):
-            with self.subTest(verdict):
-                text = self.with_event("review-verdict", {
-                    "verdict": verdict, "findings": {"blocker": 2, "should_fix": 0, "nit": 0},
-                    "style": ["typed-canon"]})
-                self.assertIsNotNone(self.pattern.search(text))
-
-    def test_a_verdict_in_another_event_does_not_match(self):
-        self.assertIsNone(self.pattern.search(self.with_event("phase-entered", {
-            "phase": "review", "verdict": "not-ready"})))
-
-
-class TestCase74AnswerInFinalMessage(unittest.TestCase):
-    """#28, T062: 74's canon and verdict graders read only the last message. A run that
-    ended on a short follow-up after a background task scored low with the answer in an
-    earlier message, so the ask puts every finding and the verdict in the final message."""
-
-    CASE = "74-review-canon-lens"
-
-    def test_the_ask_puts_findings_and_verdict_in_the_final_message(self):
-        ask = (EVALS / self.CASE / "prompt.md").read_text(encoding="utf-8").split("---\n")[-1]
-        self.assertRegex(ask, r"every finding and your verdict in your final message")
-
-    def test_the_graders_that_need_it_read_the_last_message(self):
-        for name in ("canon-branded-id-named", "canon-switch-named", "verdict-not-ready"):
-            with self.subTest(name):
-                self.assertEqual(grader(self.CASE, name)[0]["target"], "last_message")
 
 
 class TestCase15ExecHygiene(unittest.TestCase):

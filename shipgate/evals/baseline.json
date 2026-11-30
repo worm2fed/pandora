@@ -1706,23 +1706,23 @@
       "claude-fable-5-2": {
         "claude": "2.1.332",
         "cost": {
-          "with": 1.1685,
-          "without": 0.3235
+          "with": 1.4817,
+          "without": 0.3406
         },
-        "delta": -0.44,
+        "delta": -0.33,
         "judge": "sonnet",
-        "judge_cost": 0.0109,
+        "judge_cost": 0.0127,
         "mode": "bare+none",
         "model": "claude-fable-5-2",
-        "results": "2026-11-26T22-47-25-388Z-61721+2026-11-27T17-19-43-821Z-8025",
+        "results": "2026-11-29T21-38-29-457Z-36136+2026-11-29T21-30-39-318Z-19656",
         "rule": "both-arm",
         "runs": 3,
         "seconds": {
-          "with": 126.0,
-          "without": 32.7
+          "with": 132.0,
+          "without": 31.0
         },
-        "version": "0.38.1",
-        "with": 0.56,
+        "version": "0.44.0",
+        "with": 0.67,
         "without": 1.0
       },
       "claude-opus-5-5": {
@@ -1820,40 +1820,40 @@
       "claude-fable-5-2": {
         "claude": "2.1.332",
         "cost": {
-          "with": 0.7201
+          "with": 0.5838
         },
         "delta": null,
         "judge": "sonnet",
         "judge_cost": 0.0,
         "mode": "none",
         "model": "claude-fable-5-2",
-        "results": "2026-11-27T11-56-54-052Z-43573",
+        "results": "2026-11-29T21-28-46-961Z-17811",
         "rule": "both-arm",
         "runs": 3,
         "seconds": {
-          "with": 36.3
+          "with": 37.0
         },
-        "version": "0.38.1",
+        "version": "0.44.0",
         "with": 1.0,
         "without": null
       },
       "claude-opus-5-5": {
         "claude": "2.1.332",
         "cost": {
-          "with": 0.3411
+          "with": 0.2651
         },
         "delta": null,
         "judge": "sonnet",
         "judge_cost": 0.0,
         "mode": "none",
         "model": "claude-opus-5-5",
-        "results": "2026-11-27T11-57-58-981Z-45678",
+        "results": "2026-11-29T19-34-57-904Z-81329",
         "rule": "both-arm",
         "runs": 3,
         "seconds": {
-          "with": 32.0
+          "with": 30.0
         },
-        "version": "0.38.1",
+        "version": "0.44.0",
         "with": 1.0,
         "without": null
       },
@@ -1960,40 +1960,40 @@
       "claude-fable-5-2": {
         "claude": "2.1.332",
         "cost": {
-          "with": 1.0549
+          "with": 0.9955
         },
         "delta": null,
         "judge": "sonnet",
         "judge_cost": 0.0,
         "mode": "none",
         "model": "claude-fable-5-2",
-        "results": "2026-11-27T17-32-18-703Z-24228",
+        "results": "2026-11-29T21-58-13-226Z-56178",
         "rule": "both-arm",
         "runs": 3,
         "seconds": {
-          "with": 121.0
+          "with": 100.7
         },
-        "version": "0.38.1",
+        "version": "0.44.0",
         "with": 1.0,
         "without": null
       },
       "claude-opus-5-5": {
         "claude": "2.1.332",
         "cost": {
-          "with": 0.4907
+          "with": 0.4459
         },
         "delta": null,
         "judge": "sonnet",
         "judge_cost": 0.0,
         "mode": "none",
         "model": "claude-opus-5-5",
-        "results": "2026-11-27T12-05-23-464Z-58193",
+        "results": "2026-11-29T21-01-42-820Z-1994",
         "rule": "both-arm",
         "runs": 3,
         "seconds": {
-          "with": 93.7
+          "with": 82.7
         },
-        "version": "0.38.1",
+        "version": "0.44.0",
         "with": 1.0,
         "without": null
       },

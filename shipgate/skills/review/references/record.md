@@ -1,0 +1,172 @@
+# Record the outcome (journaled projects)
+
+> Read by `review` before it appends a `review-verdict`, a `review-disposition`, `mr-opened`,
+> `review-feedback` or a go request (`SKILL.md`, **Standing rules**).
+
+On a journaled project (the status brief is present, or `.claude/shipgate.json` exists and
+`journal.py config db` prints a `db` that is not null), three moments here are events. Append
+each one when it happens:
+- the Step 6 verdict, as it is stated, not after the MR/PR question;
+- the MR/PR going up;
+- reviewer feedback landing.
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
+  --stream <branch> --type review-verdict \
+  --data '{"verdict":"ready","findings":{"blocker":0,"high":1,"medium":3},
+           "criteria":{"SC-001":"met","SC-002":"met"},
+           "dispositions":{"src/api.py:42":"fixed","src/db.py:?":"rejected"},
+           "ranking":{"source":"graph","files":[{"path":"src/api.py","fix":"top","churn":"high","fan_in":"mid"}]}}'
+```
+
+`ranking` is the Step 1 hotspots JSON's `ranking`, copied as it is: the ranking the
+reviewer briefs were dispatched from. When the signals were unavailable, it is
+`{"source":"none","unavailable":<reason>}`; record that too. A fix-round verdict that does not
+rerun the signals copies the ranking of the round it re-reviews. `journal.py stats` reads the
+`source` of the last verdict that carries `ranking` to count how often the graph fed the
+review.
+
+Write two more keys with the verdict. The HUD's Review tab draws them, and without them it
+shows every criterion unticked and every finding open:
+- `criteria` maps each PRD success criterion you checked in Step 4 to `met` or `unmet`.
+  The key is the criterion's PRD id (`SC-001`). The HUD draws only `SC-` ids, so when the
+  issue has no PRD, leave `criteria` out.
+- `dispositions` maps each finding you reported to what happened to it: `fixed`,
+  `rejected` or `deferred`. The key is `<path>:<line>`, or `<path>:?` when the finding has
+  no line. A finding with no disposition counts as open.
+
+A disposition key is the finding's location, `<path>:<line|?>`. Never use an invented label
+as the key, such as `null-guard` or `F2`. A free label matches no card and no worklog line,
+so the HUD cannot show the finding's state. `append` refuses a key that is not a location, in
+a verdict's `dispositions` and in a `review-disposition`'s `dispositions` and `labels`.
+`--force` does not change that. Put the human name in `labels`, keyed by the location.
+
+Keep the keys compact. For the path, use the last segments of the path the review reported,
+at most three, and enough to be unique (`skills/review/SKILL.md`, not
+`/home/.../skills/review/SKILL.md`). The HUD matches such a tail against the finding's full
+path. The whole payload must stay under the journal's 1 KB cap on a work stream, or the
+append is refused. With many findings, keep the dispositions and drop the `findings`
+counts first. Then cut `ranking.files` to its first 3 entries. Never drop `ranking` itself
+or its `source`. A verdict that closes about 20 findings still does not fit, even with no
+counts and 3 ranking files. Then append `review-disposition` rows with state `fixed` for
+those findings just before the verdict, and let the verdict's map carry the rest. `position`
+folds both, and the latest event wins for each key.
+`journal.py vocab --shape review-verdict` lists both keys and the values each one accepts.
+
+When the change owed a security review (**The security review** in Step 1 of `SKILL.md`),
+the verdict also carries `security_review`: `{"kind":"briefed","files":8}`. A change that
+owed none leaves the key out.
+- `kind` is `briefed` for a reviewer with the built-in criteria on the working tree, and
+  `builtin` for the command on a commit. `none` records that a review was owed and did not
+  run; say why in `note`.
+- `files` is the number of files the review read. `append` refuses `briefed` or `builtin`
+  with no `files` or with `files: 0`, because a review of an empty diff is no review.
+- `ref` is the commit the built-in command read. `append` refuses `builtin` without it.
+
+The built-in run on the commit is a second `review-verdict`. It carries
+`{"kind":"builtin","files":8,"ref":"<sha>"}` and copies `criteria`, `dispositions` and
+`ranking` from the verdict before it, because the HUD draws the newest verdict only. With no
+`task-done` since the last `verify-run`, it needs no new verify. It counts as a round for
+the `round` numbering, not for the two-round cap (`SKILL.md`, **Standing rules**).
+
+The verdict comes at the end of a round. Between verdicts, record each decision as it is
+made with `review-disposition`. Send one key or a few keys at a time, with the same keys as
+the verdict. `round` is the review round the decision belongs to: 1 for the first round.
+`append` takes any non-negative integer:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
+  --stream <branch> --type review-disposition \
+  --data '{"dispositions":{"src/api.py:42":"fixing"},"round":1,"labels":{"src/api.py:42":"null-guard"}}'
+```
+
+`labels` is optional. It maps a key to a short human name (`{"<key>": "<short name>"}`).
+The name travels beside the key and never takes its place. Keep each name to a word or two,
+because `labels` counts toward the same 1 KB cap. A later event without a label keeps the
+earlier one. `journal.py vocab --shape review-disposition` prints the shape with `labels`.
+
+The states are `fixing` (a fix is dispatched), `fixed`, `rejected` and `deferred`. Only
+this event takes `fixing`. Append the closed state when the fix is confirmed. A later event
+wins for its key, so the newest record is the finding's current state. The verdict's
+`dispositions` still lists every finding: it is the final word for the round.
+`journal.py vocab --shape review-disposition` prints the shape. The event implies no phase,
+so it is safe to append from the fix round in `implement`.
+
+The stream may not exist yet (a commit reviewed on the integration branch). Then opening it
+and recording the verdict is one `--batch` (JSONL on stdin; stdin form: see `verify`):
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append --stream <type>/<issue>-<slug> --batch <<'EOF'
+{"type":"flow-started","data":{"request":"<the change, one line>","branch":"<type>/<issue>-<slug>"}}
+{"type":"review-verdict","data":{"verdict":"not-ready","findings":{"blocker":1,"high":0,"medium":2}}}
+EOF
+```
+
+The verdict is `ready` or `not-ready`. Use those two spellings and no others, because the
+publish gate in `SKILL.md` reads them.
+
+A review run through the `Workflow` tool sets `review-verdict.data.workflow_run_id` to the
+tool result's `runId`. Then the run's agent transcripts stay reachable from the record. Report
+its `counts` (`found`, `deduped`, `candidates`, `refuters`, `unverified`, `survivors`,
+`killed`) as the finding counts; don't recount by hand. A run that returned `aborted` earns no
+verdict at all. Record the fallback `deviation` and review again.
+`journal.py vocab --shape <type>` prints the payload for this and the next two events.
+
+Then append `mr-opened` {ref, url} once the MR/PR exists. The event name is historical and
+covers a PR just as well. Append `review-feedback` {ref, threads} each time comments arrive.
+It holds counts and references only; the finding text and thread bodies stay in the request.
+
+### The user's go (commit and publish)
+
+A go is the user's approval of one gate on one stream: `commit`, or `publish` (a push and the
+MR/PR creation). A publish go also covers the commit. A go lasts until the stream's next
+`task-done`. On a journaled project the command gate holds a model's `git commit` until the
+stream holds a commit go, and a `git push`, `gh pr create` or `glab mr create` until it holds
+a publish go. A ready verdict is no go. Get the go in one form, every time:
+
+1. **Record the go request** on the stream whose work the user approves, then ask:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append --stream <branch> \
+     --type go-requested --data '{"gate":"commit","question":"Commit T003-T005?"}'
+   ```
+
+2. **Ask with `AskUserQuestion`.** The header is the gate: `Commit` or `Publish`. The first
+   option is the gate word: `Commit` or `Publish`. For several streams, ask one multi-select
+   question whose option labels are the stream names, and record one go request per stream
+   first. For the `publish` gate, run the digest of each stream you ask about just before
+   you ask, and print its output, as printed, as a message right before the question. When
+   the ready verdict comes right before the question, the digest under it is that message.
+   The user reads it in the chat before the dialog opens, and the option carries no preview.
+3. **The recorder records the answer.** An answer that is the gate word, a selected stream
+   name, or a typed `commit`, `publish`, `push`, `yes`, `y`, `ok`, `go`, `approve` or `all` is an
+   exact go. You record nothing.
+4. **Any other reply gets one confirming question.** The recorder writes a witness, and
+   its context line says that the reply was no exact go ("it can go", "commit and start
+   the next batch"). Unless the reply refuses, record a new go request (the line prints
+   the command), then ask one confirming question with the same header and the gate word
+   as the first option. The recorder records the click as the go. When the answer to the
+   confirming question is no go either, the user did not confirm: record nothing and ask
+   no more. Every new question needs a new go request.
+
+A session that asks the user about another session's stream records the go request itself,
+on that stream. It runs the digest for that stream with the other session's worktree as its
+working directory (`cd <worktree> && python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py"
+digest --stream <stream>`), because the PRD and the worklog are uncommitted there. It prints
+that output as its own message, then asks. A session that reports to a lead sends, with its ready verdict, its stream name and its
+worktree path, not the digest text.
+The go then authorizes the session that works on the stream; it does not
+bind the asking session. A worker never asks the user: when the command gate holds its
+commit, it reports the hold and hands the question back.
+
+The user can also approve a publish in the shipgate-hud publish dialog ("Approve
+publishing"), or run the append in their own shell with `!`. Give the user the command
+with the stream name and the script's full path written out (`commit` in place of both
+`publish` words for the commit gate):
+
+```bash
+! python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
+  --stream <branch> --type gate-decision --actor user \
+  --data '{"gate":"publish","question":"Open the MR/PR now?","decision":"publish",
+           "mode":"ask","raised_by":"user","source":"shell"}'
+```
