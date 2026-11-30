@@ -6,9 +6,17 @@
 When the `orchestration.explore` setting is `workflow` (the default is `agents`), run that
 fan through the `Workflow` tool instead:
 
-- Read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.js` and pass its full
-  text as `script`. Bundled files are outside the working directory, so the tool refuses
-  `scriptPath`.
+- Copy the script; do not Read it. Run one Bash `cp` of
+  `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.js` into the scratchpad
+  directory that your session's environment names, as `shipgate-explore-workflow.js`.
+  `CLAUDE_PLUGIN_ROOT` is not set in Bash: write the plugin root as an absolute path, the
+  part before `skills/` in the path you read this file from. Quote both paths.
+- Call `Workflow` with that copy as `scriptPath`, and with `args` (below). The tool accepts a
+  file in the scratchpad. It refuses a bundled plugin file and any other temporary directory.
+  On a re-run in the same session, pass the path the tool result names.
+- If your environment names no scratchpad directory, the `cp` fails or is denied, or the tool
+  refuses the path: Read the script, pass its full text as `script`, and record a `deviation`
+  (journaled projects) with `kind: workflow-script-inline` and the reason in `note`.
 - Pass `args = {lenses: [{name, prompt}], brief, model}`, with one entry per lens you would
   have dispatched.
 - `brief` is **required**. It is the only context the explorers get, so the script throws on
@@ -29,4 +37,4 @@ Treat it as the degradation case, not as "there was nothing to find".
 Step 2 of the explorer fan in `SKILL.md` is unchanged and non-negotiable: **you still read
 those files yourself**. The workflow locates; you build the understanding. A lens prompt that
 reads another ref follows the fetch-first rule in `SKILL.md`. If `Workflow` is unavailable or
-the call is refused, run the explorer fan of `SKILL.md` and record a `deviation`.
+the user refuses the call, run the explorer fan of `SKILL.md` and record a `deviation`.

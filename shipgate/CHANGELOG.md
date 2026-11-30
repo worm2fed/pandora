@@ -2,6 +2,34 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.46.0 — the review and explore fans pass their Workflow script as a copy in the session's
+scratchpad, so the script text never enters the context (#98, [ADR 0045](docs/adr/0045-the-workflow-scripts-are-passed-as-a-scratchpad-copy.md)).
+
+**What changes on your machine.** When the `orchestration.review` or `orchestration.explore`
+setting is `workflow`, each fan now runs one Bash `cp` before its first Workflow call. The
+`cp` copies the plugin's own script into the scratchpad directory that the session's
+environment names, as `shipgate-review-workflow.js` or `shipgate-explore-workflow.js`. It
+writes that one file and nothing else. In the default permission mode the `cp` asks for
+permission, because it reads the plugin's file outside the project. The prompt offers to
+always allow the plugin's `references` directory for the project. A denied prompt stops the
+turn for the user; when the session goes on, the skill falls back to the inline text. Skills
+read the script only in that fallback.
+
+**The call (#98).** The fan passes the copy as `scriptPath`. The Workflow tool accepts a file
+in the scratchpad. It refuses the plugin's own file (ADR 0043) and any other temporary
+directory. A re-run in the same session passes the path the tool result names.
+
+**The fallback (#98).** When the environment names no scratchpad directory, the `cp` fails or
+is denied, or the tool refuses the path, the skill reads the script and passes its full text
+as `script`, as before. On a journaled project it records a `deviation` with
+`kind: workflow-script-inline`. When `Workflow` is unavailable or the user refuses the call,
+the `agents` fan runs, as before. The explore text now says "the user refuses the call", so a
+refused path does not read as that case.
+
+**The saving.** On Opus 5.5 the inline text cost about 12,900-15,000 output tokens and 80
+seconds per flow that runs both fans, measured from saved transcripts. Neither script changes.
+A new test pins that both scripts throw on empty `args` before any agent starts.
+
 v0.45.0 — the shape lens gets more precise: no shape finding skips the confidence floor, the
 Owner question asks only about a recomputed value, and the shape finder rates a finding MEDIUM
 or LOW (#87, [ADR 0037's lens-precision amendment](docs/adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md#amendment-2026-11-29-lens-precision)).

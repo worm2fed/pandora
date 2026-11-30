@@ -873,5 +873,19 @@ class ExploreWorkflow(ScriptCase):
         self.assertTrue(any("dropping 5" in line for line in out["logs"]))
 
 
+@unittest.skipUnless(NODE, "node is required to run the Workflow scripts")
+class EmptyArgs(unittest.TestCase):
+    """ADR 0045 §5: a call with empty `args` throws before any agent starts, so a check of
+    whether the tool accepts a script path costs nothing."""
+
+    def test_both_scripts_throw_on_empty_args_before_any_agent(self):
+        for script in (REVIEW, EXPLORE):
+            with self.subTest(script=script.name):
+                out = run_script(script, {}, {})
+                self.assertFalse(out["ok"], out.get("result"))
+                self.assertIn("args.model is required", out["error"])
+                self.assertEqual(out["calls"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
