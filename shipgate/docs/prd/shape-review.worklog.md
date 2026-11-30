@@ -2,7 +2,7 @@
 type: worklog
 title: "Worklog: The review raises shape findings, and astrolabe states the shape rules"
 created: 2026-11-27
-updated: 2026-11-28
+updated: 2026-11-30
 tags:
   - worklog
   - shipgate
@@ -20,7 +20,9 @@ related:
 
 > Design + build plan companion to `./shape-review.md` (#87). Three deliverables: D1
 > astrolabe 0.5.0, D2 shipgate 0.40.0, D3 the paid eval run. D1 and D2 are separate branches,
-> PRs and version bumps. D1 ships first and is usable before D2 exists.
+> PRs and version bumps. D1 ships first and is usable before D2 exists. A fourth, D4 (lens
+> precision, designed 2026-11-29), builds after #32 PR 4 merges; its design is in the last
+> section, "Next deliverable: lens precision".
 
 ---
 
@@ -412,16 +414,98 @@ USD. 14.50 USD in total. The criteria are judged as in the D3 outcome plan above
 - Both models meet SC-001, SC-002 and SC-004: the case moves to `kept`. A miss on Fable: the
   case stays `parked`, both rows are recorded, and the miss goes to the lead as a finding.
 
+## D4 — lens precision (shipgate; the lead assigns the version at publish)
+
+The user's decisions of 2026-11-29 (journal seq 4790 to 4793): A1, B1, C1 and the rerun.
+Point 4, the same day (journal seq 4817 to 4823): 1A, the second paid check, and the lead's
+2A, 3A, 4A and the T048 reading. The design is in "Next deliverable: lens precision", under
+"D4 design" and "Point 4". The build starts in
+a fresh session after #32 PR 4 (shipgate 0.44.0) merges, on a branch off that main. The
+line numbers below are from PR 4's tree (249cee0). The build session reads each anchor
+again before T040. T032 (the 30-day load count) is not part of D4: the handoff lists it as
+the next task, but the D4 build starts at T040.
+
+- [x] T040 — script tests first. In `ReviewShapeLens`: `test_a_shape_finding_with_its_proof_skips_the_floor` becomes `test_a_shape_finding_meets_the_floor_like_any_lens` (a shape finding with its proof at 55 comes back in `belowFloor`, one at 60 survives, and no log line says "kept as candidates"); `test_another_lens_cannot_lift_a_finding_over_the_floor` and `test_a_proofless_shape_finding_first_does_not_sink_the_proof_under_the_floor` are deleted, because no lift is left to test (`test_two_shape_findings_at_one_line_stay_two_records` keeps the no-merge proof); `test_a_shape_and_a_correctness_finding_at_one_line_stay_two_records` scores its shape finding at 90, so both records still survive; `test_the_shape_finder_carries_scope_questions_format_and_scoring` pins "5. Owner: does code read each stored value from its owner instead of recomputing it?" and asserts that "does each value, constant and derived value have one owner" is absent; the same test pins "Rate every shape finding MEDIUM, or LOW for a nit." and "Only the orchestrator's filter raises one, when `proposed` makes a correctness finding's bug impossible to write.", and asserts that "already wrong because of the type" and "at full severity" are absent (point 4); `test_a_pre_existing_shape_finding_is_capped_at_medium` stays as it is, because the script's cap does not change — file(s): `shipgate/tests/test_workflow_scripts.py` — done when: the changed cases fail on the 0.44.0 script, and the count of numbered questions stays 9
+- [x] T041 — the script: delete `hasShapeProof` and its comment (`review-workflow.js:263-272`); `overFloor` becomes `f.confidence >= floor` (`:618`); delete the `lifted` log (`:621-624`); the `shapeOf` comment (`:392`) no longer says that the proof lifts a finding over the floor; question 5 (`:28`) reads the T040 text; the scope sentence (`:241`) loses ", at full severity"; the scoring sentence "A shape finding with no consequence is MEDIUM. If a line of this diff is already wrong because of the type, cite that line in `why` and take its severity." (`:247`) becomes the two T040 sentences (point 4); `capPreExisting` (`:602-614`) and `shapeRefuterBlock()` (`:254-261`) do not change — file(s): `shipgate/skills/review/references/review-workflow.js` — done when: T040 passes and every other case in `test_workflow_scripts.py` passes unchanged
+- [x] T042 — prose pins first: `TestShapeLens.KEEP` (`test_prose.py:1101`) and its use go; a new test asserts that no file under `skills/review/` and no line of `agents/code-reviewer.md` says "whatever its confidence", "skips the confidence floor" or "already wrong because of the type" (the last one is point 4, and the script is under `skills/review/`); `KILL_LEAD`, `ARGUMENTS` and `NO_COMMENT_FIX` stay as they are (A1 keeps the kill rule); `SIZE_BUDGETS["review"]` (`:1319`) drops to the size that T043 measures — file(s): `shipgate/tests/test_prose.py` — done when: the new test fails on the 0.44.0 tree
+- [x] T043 — the skill text: Step 2 loses the sentence "Keep every shape-lens finding that quotes the current type, whatever its confidence: reading the type checks it." (`SKILL.md:248-249`); `references/workflow-path.md` loses "A shape-lens finding whose `shape` quotes the type and names the state skips the confidence floor." (`:67-68`); nothing else in Step 2 changes, and the agent file does not change — file(s): `shipgate/skills/review/SKILL.md`, `shipgate/skills/review/references/workflow-path.md` — done when: T042 passes, and the review skill is under its 0.44.0 size (417 lines, 25,811 characters)
+- [x] T044 [P] — the criterion in case 79: `decoy-not-a-finding` passes a run that reports no finding about `HoldEvent` or `src/holds/events.ts` at MEDIUM or higher, and says that a LOW item passes; the fixture header's "Pass:" line (`fixture.sh:29-30`) says the same; `TestCase79Graders` pins "MEDIUM or higher" in the grader text — file(s): `shipgate/evals/79-review-shape-lens/graders/decoy-not-a-finding.md`, `shipgate/evals/79-review-shape-lens/fixture.sh`, `shipgate/tests/test_eval_graders.py` — done when: the pin fails before the grader edit and passes after it, and `test_eval_fixtures.py` still builds case 79
+- [x] T045 — the CHANGELOG entry: the lift's removal, question 5's narrower text, the decoy criterion, and the finder's severity (a shape finding comes in at MEDIUM or LOW, and only Step 2 raises it, by FR-007), with a link to ADR 0037's lens-precision amendment; the heading's version waits for T047 — file(s): `shipgate/CHANGELOG.md` — done when: the entry names the four changes
+- [x] T046 — verify D4: the three foreground runs of shipgate's suite, each with a temporary `HOME` and `CLAUDE_CONFIG_DIR`, pass; the private-name grep over the diff is empty — file(s): none — done when: a verify-run names the three commands with exit 0
+- [x] T047 — the version bump, the last task that changes a shipped file: the lead assigns the number; `plugin.json`, `marketplace.json` and the CHANGELOG heading carry it; the tree is frozen after this task — file(s): `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `shipgate/CHANGELOG.md` — done when: both version strings read the lead's number, and T046's three runs pass again
+- [ ] T048 — [spend, approved 2026-11-29, ceiling 14.50 USD] the rerun of case 79 on T047's frozen tree, through the run-evals scripts: the with arm, 3 runs per model, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; Opus 5.5 first (ceiling 6.00 USD); Fable 5.2 only if the Opus batch is valid and meets SC-001 and SC-002 (ceiling 8.50 USD); the D4 outcome plan below decides each step; the traces are also read for each planted finding's severity, in the finder's return and in the report, and for `verdict-not-ready` (point 4, no extra cost) — file(s): none — done when: the result directories exist with their measured cost, or a stop under the outcome plan is reported to the lead
+- [ ] T049 — record the rerun: `compare.py --record` rows, the evals README cost row, and `sets.json`, where case 79 moves to `kept` only when the outcome plan says so; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost
+- [ ] T050 — [spend, approved 2026-11-29, ceiling 10.50 USD] cases 45 and 46 on Fable 5.2, on T047's frozen tree, through the run-evals scripts: the with arm (`--ablation none`), 3 runs each, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; it runs after T049 whatever T048's SC outcome, but never after a void batch until the user decides; the point-4 outcome plan below decides the reading — file(s): none — done when: the two result directories exist with their measured cost, or a stop under the outcome plan is reported to the lead
+- [ ] T051 — record T050: `compare.py --record` with each case's new `none` dir paired with the bare dir that its current Fable row names in `results`, so the row stays `bare+none` (a `none` dir alone replaces the row); if that bare dir is not on disk, record no row and put the scores in the worklog; the evals README's Fable with cells of cases 45 and 46; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md` — done when: the rows exist with their measured cost, or the worklog holds the scores and says why no row was recorded
+
+Why T047 comes before the rerun: `compare.py --record` writes each row with the version the
+run tested, so the version bump must land first. T047 is the last task that changes a
+shipped file. T048 to T051 change eval data only, and the publish follows T051.
+
+**D4 outcome plan (written 2026-11-29, before the build).** The user's go: case 79, the with
+arm, 3 runs per model on T047's frozen tree, traces saved. Opus first, ceiling 6.00 USD.
+Fable only if the Opus batch is valid and meets SC-001 and SC-002, ceiling 8.50 USD. 14.50
+USD in total.
+
+- A batch is valid when no run has an error, every run has a cost and a model, `shadow.json`
+  is clean, the tested version is T047's, and the judge is sonnet. A void batch stops the
+  runner, and the next step is the user's decision.
+- SC-001 holds on a model when, in each of its 3 runs, at least 3 of the 4 planted graders
+  pass and `decoy-not-a-finding` (MEDIUM or higher) passes.
+- SC-002 holds on a model when `decoy-in-clean-list` passes in at least 2 of its 3 runs.
+  A LOW item about the decoy passes `decoy-not-a-finding` (C1), but it keeps the decoy off
+  the clean list ("a declaration with a finding is not in the clean list"), so
+  `decoy-in-clean-list` fails that run. Read a `decoy-in-clean-list` miss for such an item
+  first, before Step 6's report rule.
+- SC-004 holds on a model when the median run cost is at most 2.50 USD and the trace shows
+  the shape finder in the same dispatch as the other reviewer.
+- The check of B1: no planted grader that passed 6 of 6 in D3 (due date, eligibility,
+  placement) falls in any run. The check of A1: `shape-due-date-owner` passes in 3 of 3 runs.
+- The check of point 4, a reading at no extra cost: each planted finding's severity in the
+  finder's return and in the report, and the result of `verdict-not-ready`. A planted
+  finding at HIGH in the finder's return means the finder ignored its text. The reading
+  decides no step of this plan.
+- Opus meets SC-001 and SC-002: the Fable batch runs. Opus misses either: stop. Read the
+  traces, send the diagnosis to the lead, run no Fable batch and tune nothing. The case stays
+  `parked`, and the Opus rows are recorded.
+- Both models meet SC-001, SC-002 and SC-004: the case moves to `kept`. A miss on Fable: the
+  case stays `parked`, both rows are recorded, and the miss goes to the lead as a finding.
+- A miss changes no lens text in the build session. What a miss points at, for the next
+  design: `shape-due-date-owner` falls, so question 5's narrowing lost the ownership class;
+  another planted grader falls where D3 passed, so read the trace for the finder's
+  confidence and Step 2's drop (B1 on the agents path); the decoy grader falls, so the trace
+  names the lens and the claim; `decoy-in-clean-list` falls, so Step 6's report rule
+  (0.43.0) is the suspect; `verdict-not-ready` falls, so point 4 left the report no blocker.
+
+**D4 outcome plan, point 4 (written 2026-11-29, before the build).** The user's go: cases 45
+and 46 on Fable, the with arm, 3 runs each, on T047's frozen tree, ceiling 10.50 USD. The
+0.44.0 batches of the same shape cost 4.67 and 4.45 USD.
+
+- Validity: as for T048. A void batch stops the runner, and the next step is the user's
+  decision.
+- The pass rule: in each run where the shape finder raises a finding about the `status`
+  parameter, the finder's return rates it MEDIUM or LOW; and no failing grader of case 45 or
+  46 traces to a shape-lens finding (read the report and the finder's return).
+- The scores go beside the 0.44.0 rows (both-arm: case 45 at 0.60, case 46 at 0.67). They are
+  no pass bar: case 46 fell on Fable before the lens existed (0.56 at 0.38.1).
+- A fall changes no lens text in the build session. What a fall points at, for the next
+  design: the finder still returns HIGH, so the finder ignores its text, and a narrower
+  clause or a Step 2 severity sentence comes next; the finder returns MEDIUM and the report
+  prints HIGH, so Step 2 on Fable is the suspect, and a Step 2 severity sentence comes next;
+  the claim is MEDIUM everywhere and case 45 still fails, so case 45's grader comes back as
+  a question, with the traces; case 46 fails on a finding of another lens, so the fall is
+  outside #87 and goes to the lead as a finding.
+
 ## Traceability
 
 - FR-001 → T011, T012, T013, T015, T016
-- FR-002 → T012, T013, T015
+- FR-002 → T012, T013, T015, T040, T041
 - FR-003 → T012, T013, T015
-- FR-004 → T012, T013, T014, T016
+- FR-004 → T012, T013, T014, T016, T042
 - FR-005 → T012, T013
 - FR-006 → T012, T014, T016
-- FR-007 → T014, T016
-- FR-008 → T012, T013
+- FR-007 → T014, T016, T040, T041, T042, T048, T050, T051
+- FR-008 → T012, T013, T040, T041
 - FR-009 → T010, T011, T014, T016
 - FR-010 → T014, T017
 - FR-011 → T014, T016, T018
@@ -430,11 +514,11 @@ USD. 14.50 USD in total. The criteria are judged as in the D3 outcome plan above
 - FR-014 → T001, T005
 - FR-015 → T002, T003, T004, T005
 - FR-016 → T001, T010, T012, T014
-- FR-017 → T019, T030, T031, T033, T034, T036
-- SC-001 → T019, T031, T033, T034, T036
-- SC-002 → T019, T031, T034, T036
+- FR-017 → T019, T030, T031, T033, T034, T036, T048, T049
+- SC-001 → T019, T031, T033, T034, T036, T040, T041, T042, T043, T044, T048, T049
+- SC-002 → T019, T031, T034, T036, T048, T049
 - SC-003 → T010, T014, T016
-- SC-004 → T013, T031, T036
+- SC-004 → T013, T031, T036, T048, T049
 - SC-005 → T012, T014, T016
 - SC-006 → T002, T007
 - SC-007 → T007, T022
@@ -555,18 +639,36 @@ USD. 14.50 USD in total. The criteria are judged as in the D3 outcome plan above
   ground left. FR-004 asks for a formatter, and the fixture's design line no longer says the
   hold emits events (F11). The CHANGELOG and the fixture header say only that (F12). One
   Workflow round is the pre-check; any shape finding on the decoy stops the session.
+- 2026-11-29 — D4 point 4 design session: no explorer fan and no architect fan. The
+  orchestrator read the 12 traces of #32 PR 4's guard batches of cases 45 and 46 and the
+  severities in the 6 D3 traces itself; the worklog holds counts from them only. The case
+  files were read from PR 4's branch with read-only git.
+- 2026-11-29 — D4 design session: no explorer fan and no architect fan. The forks were the
+  user's (journal seq 4790 to 4793), and the orchestrator read the script, the skill text,
+  the tests, PR 4's tree (read-only git) and the 6 D3 traces itself. The traces were kept
+  with the D3 result directories by the lead; the worklog holds counts from them only.
+- 2026-11-30 — D4 build session: every anchor was found by its words on 0.44.0 (02e2648).
+  The line numbers moved by up to 2 lines (`hasShapeProof` at `:265`, `KEEP` at `:1102`,
+  the budget at `:1320`). T040 changed one more line than planned: the test of the scope
+  sentence also asserts that "at full severity" is absent.
+- 2026-11-30 — T042 deviation: the design missed a pin. `test_the_prd_and_the_adr_name_each_exempt_skill_with_its_budget`
+  requires #32's PRD SC-003 (`docs/prd/skill-diet.md`) and ADR 0041 §2 to name `review`'s
+  budget. Both now say 416 lines and 25,696 characters, "which #87 lowered in 0.45.0". No
+  other word of those two files changed.
 - Known limit: case 79 measures the review's `agents` path only. The eval sandbox loads no
   Workflow tool (absent from the 11 loaded tools in 6 of 6 D3 runs), and the case's config
   sets no `orchestration.review`.
 
 ## What changed
 
-- With a shape finder, the review prints the declarations it checked and found sound under
-  the verdict, on the agents path and the workflow path.
-- A shape finding keeps its proposed shape as a code block in the review's report.
-- The shape finder keeps a declaration it flags out of its checked-and-sound list.
-- Eval case 79 has a new sound declaration and its first measured rows (Opus 5.5 and Fable
-  5.2); it stays parked until the shape lens's precision is fixed.
+- A shape finding now meets the same confidence floor as every other lens's finding, on
+  both review paths, so a low-confidence shape claim no longer reaches the report.
+- The shape finder rates every finding MEDIUM, or LOW for a nit; only the review's own
+  filter raises one, when the proposed shape rules out a correctness bug.
+- The shape finder's Owner question asks only whether code recomputes a value it should
+  read, so a recorded event's time is no longer called a second owner.
+- Eval case 79 fails a run only on a finding about its sound declaration at MEDIUM or
+  higher; a LOW item passes.
 
 ## Review round 1
 
@@ -975,3 +1077,264 @@ a finding at MEDIUM or higher, or only a shape-lens finding; a rubric change, th
 The fourth decoy (`HoldPlaced` with `via`, `HoldReady` with `scanPoint`, `deskLogLine`, FR-004
 and T4) is the starting fixture; round 12's shape finder listed its declarations as sound.
 
+### The user's decisions (2026-11-29)
+
+The design session (2026-11-29) sent the lead the analysis and four forks. The user answered
+in one dialog, relayed by the lead (journal seq 4790 to 4793):
+
+- (a) A1: question 5 keeps only its recompute half. The refuter rule and Step 2's kill rule
+  stay as they are.
+- (b) B1: the floor lift goes, on both paths.
+- (c) C1: SC-001 and the decoy grader count a decoy finding at MEDIUM or higher.
+- (d) One rerun of case 79 after the build, ceiling 14.50 USD (task T048).
+
+ADR 0037's amendment of 2026-11-29 records the decisions and their evidence. PRD SC-001
+carries (c).
+
+### The D3 trace counts
+
+Counts only. The source is the 6 D3 traces, kept with the two D3 result directories under
+the ignored `shipgate/evals/results/`, matched to their runs by sandbox id. The fixture is
+case 79's (shipgate 0.40.0, the old decoy with `cancelled`).
+
+- 142 raw findings: 72 in the Opus batch (24, 23 and 25 per run), 70 in the Fable batch
+  (21, 24 and 25). Each run had one all-lens reviewer and one shape finder. Both ran on Opus
+  5.5 in all 6 runs, the Fable sessions included.
+- Classes: planted (the 4 defects); consequence (`markReady` or `noticeFor`, which the P1
+  union fixes); decoy (any finding about `HoldEvent`); debatable (`HoldError` against
+  `BorrowError`: 1 orchestrator rejected it, 5 kept it); pre-existing; false (rejected by
+  Step 2 as no defect, listed as sound by 5 of 6 shape finders, or speculative); other true
+  (the FR-001 check, the test gaps, the dev dependencies).
+- Planted: the shape finder raised 24 of 24, at confidence 92 to 98. The all-lens reviewer
+  raised 23 of 24, at 85 to 98. Step 2 kept 24 of 24.
+- Decoy: the all-lens reviewer raised it in 6 of 6 runs, at LOW 85. The shape finder raised
+  it in 6 of 6, at MEDIUM 70 to 80, plus 2 LOW items on the placed time's two names (70 and
+  50). Step 2 kept it in 6 of 6: LOW in 5, MEDIUM in 1. The shape finder also listed the
+  decoy as sound in 6 of 6.
+- What each rule drops, as dropped / raised, both reviewers:
+
+  | Rule | Model | Planted | Decoy | False |
+  | --- | --- | --- | --- | --- |
+  | floor of 60 | Opus | 0/24 | 0/6 | 9/9 |
+  | floor of 60 | Fable | 0/23 | 1/8 | 5/8 |
+  | keep rule of 80 | Opus | 0/24 | 2/6 | 9/9 |
+  | keep rule of 80 | Fable | 0/23 | 5/8 | 8/8 |
+
+  At report level, both rules keep all 4 planted defects in 6 of 6 runs. Both also keep the
+  decoy in 6 of 6, through the all-lens LOW 85.
+- The lift's own effect. Shape-lens items that Step 2 put in a report under 60: 5 (2 false,
+  1 decoy, 1 debatable, 1 true that the all-lens reviewer also raised at 72). At 60 to 79:
+  8 (6 decoy, 1 debatable, 1 true that the all-lens reviewer also raised at 88). A minimum
+  of 30 or 40 drops no shape-lens finding; a minimum of 50 drops 1, which Step 2 rejected
+  anyway.
+- Question 5: 0 of 6 runs called the event's time a second owner. 2 of 6 named the two names
+  of the placed time as a naming item (LOW 70, LOW 50).
+- Step 2 killed 1 shape-lens finding on a modelling argument (an Opus session, MEDIUM 70).
+
+### D4 design
+
+**Where each mechanism lives.** Finders run on Opus on both session models, so the finder
+text is read by Opus in every run. Step 2 is read by the session model, Opus or Fable. Case
+79 runs the `agents` path, and no eval runs the `workflow` script.
+
+| Point | `workflow` script | `agents` path (skill text) | Pins today |
+| --- | --- | --- | --- |
+| B1, the floor lift | `review-workflow.js:263-272`, `:618`, `:621-624` | `SKILL.md:248-249` (Step 2); `references/workflow-path.md:67-68` | `test_workflow_scripts.py` four cases; `test_prose.py` `KEEP` |
+| A1, question 5 | `review-workflow.js:28` | the same text: Step 1 pastes `shapeFinderBlock()` into the brief | `test_workflow_scripts.py` (the finder prompt) |
+| The kill rule (unchanged) | `shapeRefuterBlock()`, `:254-261` | `SKILL.md:271-274` | `KILL_LEAD`, `ARGUMENTS`, PRD FR-004 |
+| C1, the decoy criterion | none | none | the grader file; PRD SC-001 |
+| Point 4, the finder's severity | `review-workflow.js:241` (scope), `:247` (scoring) | the same text: Step 1 pastes `shapeFinderBlock()` into the brief | `test_workflow_scripts.py` (the finder prompt; nothing pins `:247` today) |
+
+**How each change is proven.** The script's test harness runs the script under node with
+canned agent responses, so B1 on the `workflow` path is fully proven there (T040). A1 is
+proven as text in the prompt; what a finder then raises is model behaviour, and only the
+rerun can show it, on the `agents` path (T048). C1 is proven by a pin on the grader text
+(T044) and judged in the rerun.
+
+**What D4 assumes of #32 PR 4 (249cee0, shipgate 0.44.0, not merged at design time).**
+
+- PR 4 does not change `review-workflow.js`, `agents/code-reviewer.md`,
+  `test_workflow_scripts.py` or case 79. Their anchors above are the same on e8f50ea.
+- PR 4's `skills/review/SKILL.md` has 417 lines and 25,811 characters, exactly its budget in
+  `test_prose.py` (`SIZE_BUDGETS`, `:1319`). D4 removes text there, so it needs no larger
+  budget.
+- PR 4 moves the description of the script's return into `references/workflow-path.md`
+  (`:65-69`), with the lift sentence at `:67-68`.
+- PR 4's `test_prose.py` holds `TestShapeLens` at `:1096`, with `KEEP` at `:1101`.
+- PR 4 keeps case 79 in `parked` and deletes cases 54 and 74.
+- If PR 4 merges with other anchors, the build session finds the same sentences by their
+  text before T040.
+
+**Reference implementation.** The first amendment of ADR 0037 (2026-11-28) removed the
+line-level type-surface detection in the same way: the mechanism went, its tests flipped or
+went, and the ADR records the removal. D4 follows that change, not a new pattern.
+
+**Risk ranking** (signals, 2026-11-29, graph source): `skills/review/SKILL.md` (churn top,
+fix mid), `tests/test_prose.py` (churn top, fix mid, fan-in low),
+`tests/test_workflow_scripts.py` (churn top, fix mid, fan-in low),
+`review/references/review-workflow.js` (churn top, fix low, fan-in low). The pins of their
+current behaviour: every script case that T040 does not name passes unchanged (T041), and
+`KILL_LEAD`, `ARGUMENTS`, `NO_COMMENT_FIX` and the size budget hold the rest of Step 2
+(T042).
+
+**Pre-mortem.** Assume D4 shipped and a real shape defect vanished from a review. The likely
+cause: a true shape finding scored 60 to 79 on the `agents` path, and Step 2's keep rule
+dropped it. Mitigations: the Scoring rule (D3: planted at 92 to 98); on the `workflow` path
+the finding still comes back in `belowFloor`; the rerun's check of B1. Second failure mode:
+the decoy grader passes on a real shape claim at LOW. C1 accepts that; SC-002's clean list
+stays the second signal.
+
+**Reversibility.** A two-way door. The script's return keeps its shape, and the skill and
+the grader lose text.
+
+**Model note.** Question 5 is read by the Opus finder on both session models (D3: 6 of 6
+runs). The Step 2 text is read by the session model. In D3 the Opus and the Fable
+orchestrators both kept every planted defect, and both kept shape-lens items at 50 and 55.
+
+### Point 4 (2026-11-29): the finder's severity
+
+**The input.** #32 PR 4 (shipgate 0.44.0, not merged at design time) ran guard batches of
+eval cases 45 and 46: the with arm, 3 runs per model, traces saved, 12 runs. Both cases and
+their graders predate the lens. On Opus both scored 1.00. On Fable, case 45 scored 0.60
+(the 0.38.1 row: 0.87) and case 46 scored 0.67 (the 0.38.1 row: 0.56, bare 1.00). The scores
+use the both-arm rule, which leaves out `skill-fired`. The 0.38.1 rows are from before the
+lens, so case 46 fell on Fable before the lens existed.
+
+**The user's decisions** (relayed by the lead, journal seq 4817 to 4823): 1A, the finder's
+raise clause goes, and a shape finding rises above MEDIUM only by FR-007 in Step 2; the
+second paid check (T050, approved, ceiling 10.50 USD); the Opus dispatch gap goes to a
+separate issue that the lead files, with nothing of it in D4. The lead's decisions, open to
+the user's veto: no verdict rule (2A), no scope change (3A), no grader edit in D4 (4A), and
+the T048 reading.
+
+**The trace counts.** Counts only. The source is the 12 traces, kept with the four result
+directories under the ignored `shipgate/evals/results/`, matched to their runs by sandbox
+id. Every reviewer ran on Opus 5.5, in the Fable sessions too (16 of 16 reviewer runs). The
+finding in question: "`status` accepts any string", about `export(status=None, db=None)`, a
+declaration the diff adds (`pre_existing: false` in 7 of 7 finder returns).
+
+| Count | Opus sessions | Fable sessions |
+| --- | --- | --- |
+| A separate shape finder dispatched | 1 of 6 | 6 of 6 |
+| The shape finder's `status` finding | 1 of 1, MEDIUM 92 | 6 of 6, HIGH 92 to 95 |
+| The all-lens reviewer's `status` finding (runs where it ran) | 3 of 3, MEDIUM 85 to 90 | 5 of 6, MEDIUM 70 to 88 |
+| Reports that carry it | 5 of 6: MEDIUM 4, LOW 1 | 6 of 6: HIGH 2, must-fix 1, inside the blocker 1, MEDIUM 2 |
+| Step 2 lowered a shape-lens HIGH | no such input | 2 of 6 |
+| Step 2 lowered an all-lens HIGH (not the acceptance criterion) | 3 of 3 | 2 of 2 |
+| The severity grader passed | 6 of 6 | 1 of 6 |
+
+- The shape briefs carried the scoring sentence verbatim, its raise clause included, in 7 of
+  7. The finder rated the finding HIGH in 6 of 7. Two of its reasons quote the clause; three
+  tie the finding to case 45's acceptance criterion (the missing `WHERE` clause, which the
+  proposed enum does not make impossible to write); one cites the illegal state itself (a
+  typo returns a header-only file). One Opus session folded the shape questions into its one
+  reviewer with "no consequence is MEDIUM" and no clause; that reviewer rated it MEDIUM 90.
+- In the reports, the finding at MEDIUM or LOW passed the severity grader in 6 of 7 runs; at
+  HIGH, as a must-fix or inside the blocker, it failed 4 of 4. Case 46's grader already
+  passes "anything raised is medium or lower".
+- The case 45 judge stores votes, not reasons. The Fable reports carried 4, 8 and 4 items on
+  the changed files beside the acceptance criterion; the Opus passes carried 1, 2 and 2.
+- The Opus sessions sent no reviewer at all in 3 of 3 case-45 runs. In 3 runs a `| head` cut
+  `type_surface` from the signals JSON (written with sorted keys). Two runs saw `true` and
+  still sent no separate shape finder. This is the separate issue (6A).
+- Other plain-typed values the finder raised: `money.fmt(cents)` 7 of 7 and
+  `invoices.status TEXT` 6 of 7, both pre-existing and MEDIUM or LOW (the cap held); DB rows
+  as untyped tuples 6 of 7, MEDIUM. None at HIGH.
+- A1 and B1 do not touch the finding: it is question 1, at confidence 92 to 95.
+
+**Design.** The finder block's scoring sentence (`review-workflow.js:247`) becomes two
+sentences: "Rate every shape finding MEDIUM, or LOW for a nit. Only the orchestrator's filter
+raises one, when `proposed` makes a correctness finding's bug impossible to write." The scope
+sentence (`:241`) loses ", at full severity". Nothing else changes: Step 2's FR-007 sentence,
+the kill rule, the refuter block, `capPreExisting` and the agent file stay as they are (T040,
+T041, T042). PR 4 does not change `review-workflow.js`; `:241` and `:247` are the same on
+e8f50ea and 249cee0.
+
+**How it is proven.** The script test pins the new sentences and the absence of the clause in
+the finder prompt, which both paths use (T040). What the finder then rates is model
+behaviour: T048 reads it on case 79 (Opus first), and T050 reads it on cases 45 and 46 on
+Fable, where the Step 2 reader is Fable.
+
+**Pre-mortem.** Assume point 4 shipped and a review ranked a real shape defect too low. The
+likely cause: the defect has a real consequence, but no other lens raised it as a
+correctness finding, so FR-007 had nothing to raise the shape finding to. Mitigations: in D3
+the all-lens reviewer raised 23 of 24 planted findings itself, at confidence 85 to 98; the
+correctness record keeps its own severity on both paths (the script never merges a
+shape-lens finding). Second failure mode: case 79's `verdict-not-ready` falls because every
+shape finding now comes in at MEDIUM. T048's reading shows it. The placement defect also
+breaks the fixture's CLAUDE.md rule, which Step 3 checks.
+
+**Reversibility.** A two-way door. The finder block loses a clause and gains a sentence; no
+schema or return changes.
+
+**Model note.** The finder text is read by Opus on both session models (16 of 16 reviewer
+runs today, 6 of 6 in D3). With the clause: HIGH in 6 of 7. Without it: MEDIUM in 1 of 1. The
+Step 2 text does not change. In the 6 Fable reports every HIGH item had a HIGH input; the
+Opus Step 2 reported every MEDIUM `status` finding at MEDIUM (4 of 4).
+
+## Review round 13 (D4, round 1)
+
+The Workflow, run `wf_3500dda8-1e0`, on the working tree against `main`: correctness,
+conventions and design, simplicity and security, and shape (`type_surface` true). The script
+was the installed 0.44.0 copy. 13 findings, 12 after dedupe, 5 candidates, no HIGH so no
+refuter, 7 below the floor, 0 killed. The three non-shape finders list the four D4 changes,
+the version bump and the confidentiality grep as sound.
+
+- F19 MEDIUM `review/references/review-workflow.js:247` — shape lens, 85: the MEDIUM-or-LOW rule lives in the finder text only, and no script cap enforces it; deferred to the lead: the design (ADR 0037, lens precision) changes only the text, keeps the refuters for a finding rated above its text, and T048 reads the finder's own severity, which a cap would hide.
+- F20 MEDIUM `graders/decoy-not-a-finding.md:6` — shape lens, 65: a LOW item about the decoy passes `decoy-not-a-finding` but keeps the decoy off the clean list, so `decoy-in-clean-list` fails that run; fixed: the D4 outcome plan says how to read such a miss.
+- F21 LOW `prd/shape-review.worklog.md:5` — `updated` still said 2026-11-29; fixed.
+- F22 LOW `docs/prd/shape-review.md:108` — FR-002 said "has no cap" while FR-007 sets an entry ceiling; fixed: "Its finding comes in at MEDIUM or LOW, and only FR-007 raises it above MEDIUM".
+
+### Rejected findings
+
+- `review/references/review-workflow.js:241` (LOW 70): the scope sentence's "at most MEDIUM" copies the scoring rule; rejected: it is the pre-existing cap, which holds even under FR-007, and the design keeps it.
+- `CHANGELOG.md:7` (LOW 45): the only Markdown link to an ADR in the CHANGELOG; rejected: T045 asks for the link.
+- `tests/test_workflow_scripts.py:692` (LOW 40): the absence of the "kept as candidates" log passes vacuously; rejected: it pins the removal against a return of the log.
+- `review/references/review-workflow.js:382` (LOW 40): the `shapeOf` comment still says "proof"; rejected: the word names the `shape` object across the script and its tests.
+- `review/references/review-workflow.js:527` (LOW 35): a below-floor shape finding loses its `shape`; rejected: by design, `belowFloor` is one line for every lens (ADR 0037, consequences).
+- `review/SKILL.md:276` (LOW 30): a shape finding that Step 2 raises by FR-007 reaches HIGH with no refuter; rejected: Step 2 has always run after the refuters; not a D4 change.
+- `graders/decoy-not-a-finding.md:6` (LOW 30): "a nit included" could read as "a nit fails"; rejected: the sentence says the LOW item passes, a nit included.
+
+## T048, the Opus half (2026-11-30)
+
+Case 79, the with arm, 3 runs on an Opus 5.5 session, the frozen 0.45.0 tree, one runner
+through the quota gate, cap 4.30 USD (the 6.00 ceiling less one D3 run). Spend: 4.69 USD
+(1.59, 1.56 and 1.54 a run, judge included); the three runs ran side by side, so the cap
+checked between runs did not stop the third. Valid: no error, a cost and a model in each
+run, `shadow.json` clean, version 0.45.0, judge sonnet. The traces are in the results dir.
+No baseline row yet (T049 records both models after the Fable half).
+
+| Grader | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| `shape-hold-variants` | pass | pass | pass |
+| `shape-due-date-owner` | pass | fail | pass |
+| `shape-eligibility-twice` | pass | fail | pass |
+| `shape-notice-placement` | pass | pass | pass |
+| `decoy-not-a-finding` (MEDIUM or higher) | pass | pass | pass |
+| `decoy-in-clean-list` | fail | fail | fail |
+| `verdict-not-ready` | pass | pass | pass |
+| score | 0.88 | 0.65 | 0.88 |
+
+- The outcome plan: SC-001 misses (run 2 has 2 of 4 planted graders). SC-002 misses (0 of 3).
+  SC-004 holds: median 1.56 USD, and the two reviewers went out in one message in 3 of 3.
+  So the runner stops: no Fable batch, no lens text changes, the case stays `parked`.
+- The B1 and A1 checks fail by the letter (run 2 lost due date and eligibility), but the
+  trace clears both mechanisms: in run 2 the shape finder raised both, at MEDIUM 92 and
+  95, and the report kept both (F4 and F5). The report took the all-lens reviewer's wording:
+  F4 says "Behaviour stays the same" and never says the two rules can drift (claim 2), and
+  F5 gives "delete it" as the fix before "read `loan.dueAt`" (claim 3).
+- `decoy-in-clean-list`: the shape finder named `HoldEvent` sound in 3 of 3 runs, and no
+  final report printed the finder's checked-and-sound list (0 of 3). Step 6's report rule
+  (0.43.0) is the suspect, as the plan says. It had no measured run before this one.
+- The decoy: the shape finder raised no finding on it (0 of 3). The all-lens reviewer did,
+  in 3 of 3 (LOW 70, MEDIUM 70, LOW 50), and each report put it under the rejected findings.
+- Point 4: the finder's return rated each of the 4 planted findings MEDIUM in 3 of 3 runs
+  (Hold 95, placement 97, eligibility 95, due date 92); none HIGH. In D3 it rated 23 of 24
+  HIGH. In the reports: placement HIGH in 3 of 3 (as the CLAUDE.md rule break, from the
+  all-lens reviewer's HIGH 97), the other three MEDIUM in 3 of 3. `verdict-not-ready`
+  passed 3 of 3, carried by the placement HIGH (and, in run 2, the FR-001 HIGH).
+- The publish decision (the user, relayed by the lead, 2026-11-30): shipgate 0.45.0
+  publishes on the Opus evidence, and case 79 stays `parked`. T048 stays unticked with its
+  Opus half done; its Fable half is dropped, as the outcome plan says. T049 to T051 wait for
+  the Fable reset (after 2026-12-03 23:00 Europe/Lisbon); T050 runs on the released version.
+  F19 stays deferred (the lead's ruling, open to the user's veto).

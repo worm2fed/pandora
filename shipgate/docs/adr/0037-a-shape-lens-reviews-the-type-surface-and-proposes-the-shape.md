@@ -2,7 +2,7 @@
 type: adr
 title: "0037. A shape lens reviews the type surface and proposes the shape"
 created: 2026-11-27
-updated: 2026-11-28
+updated: 2026-11-29
 tags:
   - adr
   - shipgate
@@ -73,14 +73,18 @@ and to the review skill.
   uses or passes on, tagged `pre_existing`; the type on the other side of a boundary the
   change crosses, when that type is in the repository. A declaration the change edits is in
   the first set, with full severity. A pre-existing declaration the change only uses or
-  passes on is capped at MEDIUM and may be declined.
+  passes on is capped at MEDIUM and may be declined. *Amended 2026-11-29: "full severity"
+  means no cap; a finding on an edited declaration rises above MEDIUM only in Step 2 (see
+  the second Amendment).*
 - **Format.** The finding schema gains an optional `shape` object: `current`,
   `illegal_state`, `proposed`, `self_check`, `pre_existing`. Each finder may also return a
   short `clean` list. A survivor keeps `shape.proposed` unclipped; the return carries `clean`
   per lens.
 - **Scoring.** Confidence scores whether the current type admits the named state. A shape
   finding with no consequence is MEDIUM; with a verified consequence in the diff it takes the
-  consequence's severity.
+  consequence's severity. *Amended 2026-11-29: the finder rates every shape finding MEDIUM,
+  or LOW for a nit; the verified consequence is a correctness finding, and only Step 2 raises
+  the shape finding to its severity (PRD FR-007; see the second Amendment).*
 - **Refutation.** A refuter of a shape-lens finding, and the orchestrator in Step 2, kill it
   only by citing the type or constructor that already forbids the named state, or by showing
   that the proposal still admits it. "No caller builds it today" and "the two values cannot
@@ -90,7 +94,9 @@ and to the review skill.
   quotes the other.
 - **The confidence floor.** A shape-lens finding whose `shape` quotes the current type and
   names the state goes to the candidates whatever its confidence. Reading the type checks it,
-  so the floor of 60 must not hide it (one counterpart was lost at 55).
+  so the floor of 60 must not hide it (one counterpart was lost at 55). *Amended
+  2026-11-29: removed; a shape-lens finding meets the floor like any lens (see the second
+  Amendment).*
 - **Declines.** A decline is a `deferred` disposition with its reason. Before the next round
   on the same stream, the orchestrator puts every rejected or deferred finding of the earlier
   rounds into `doNotFlag`, with the reason.
@@ -158,3 +164,110 @@ member of a type nested in a namespace or module, a new field in a schema builde
 - The lead's decisions of 2026-11-28: the dedupe never merges a shape-lens finding
   with any finding, another shape finding or a canon finding included, so each record keeps
   its own lens, severity, text, proof and refuter rule.
+
+## Amendment, 2026-11-29: lens precision
+
+**Status: accepted, 2026-11-29.** The user chose each point below in the lead's question
+dialog on 2026-11-29, after the paid run D3 and review rounds 10 to 12 (journal seq 4790 to
+4793). The evidence is counted from the 6 D3 traces of eval case 79 (agents path, shipgate
+0.40.0, 142 raw findings, both reviewers on Opus 5.5 in all 6 runs) and from the worklog's
+rounds 10 to 12 (workflow path). The worklog's "Next deliverable: lens precision" section
+holds the counts. The fourth point, the finder's severity, came later the same day, after
+#32's guard runs of eval cases 45 and 46 (journal seq 4817 to 4823).
+
+- **The confidence floor: the lift is removed.** A shape-lens finding meets the same floor
+  as every other lens: 60 on the `workflow` path, and Step 2's keep rule on the `agents`
+  path. The Scoring rule above stays: confidence scores whether the type admits the state.
+  - In D3 the shape finder scored each of the 4 planted defects at 92 to 98, in 6 of 6
+    runs. Neither the floor of 60 nor the keep rule of 80 drops one, on either session
+    model.
+  - In D3 the lift carried 5 shape-lens items under 60 into final reports: 2 false, 1
+    decoy claim, 1 debatable, and 1 true claim that the other reviewer also raised at 72.
+    In round 12 it made a candidate of a finding at confidence 20 whose fix proposed no
+    change.
+  - A confidence minimum of 30, 40 or 50 would have changed no D3 report. So a minimum
+    would add a number that the record cannot choose.
+  - The lift's reason, 1 counterpart lost at 55, predates the Scoring rule.
+- **Question 5 keeps its recompute half.** The neutral question reads "Owner: does code read
+  each stored value from its owner instead of recomputing it?". The clause "does each
+  value, constant and derived value have one owner" is gone.
+  - That clause drew 2 findings that called a fact recorded at a moment (an event's time) a
+    second owner: round 10 F1 and round 11 F10, both from the Opus finder. 2 of 2 refuters
+    held F10.
+  - The planted recomputed value (a due date that the loan stores) was found in 6 of 6 D3
+    runs, at 92.
+  - A second copy of a constant stays with question 6 ("defined once"). With a style
+    skill, astrolabe's own owner rule applies (ADR 0038).
+- **The refutation rule stays.** The refuter block in the script and Step 2's kill rule do
+  not change. Known limit: a finding that names a second owner, a second definition or a
+  wrong place names no state that a type can forbid, so by the letter nothing kills it. The
+  narrowed question and the floor remove the 2 recorded false ones at their source. In D3
+  one orchestrator (an Opus session) rejected such a finding, at MEDIUM 70, on a modelling
+  argument.
+- **SC-001 counts a decoy finding at MEDIUM or higher.** Case 79's decoy grader fails a run
+  on a finding about the decoy at MEDIUM or higher, from any lens. A LOW item passes.
+  - In D3 the all-lens reviewer reported the decoy at LOW 85 in 6 of 6 runs (dead code,
+    which was true of that fixture). No confidence rule removes it.
+  - A grader by lens cannot be judged on the final message: 0 of 6 final reports name a
+    finding's lens.
+  - A shape finding with no consequence is MEDIUM (Scoring above), so the bar still catches
+    a shape claim at its default severity.
+- **The finder no longer raises a shape finding's severity.** The finder's scoring sentence
+  reads "Rate every shape finding MEDIUM, or LOW for a nit. Only the orchestrator's filter
+  raises one, when `proposed` makes a correctness finding's bug impossible to write." The
+  clause "If a line of this diff is already wrong because of the type, cite that line in
+  `why` and take its severity." is gone, and so is "at full severity" in the scope sentence.
+  A shape finding rises above MEDIUM only by Step 2's existing rule (PRD FR-007). Step 2,
+  the refuter block and the pre-existing cap do not change.
+  - The evidence: #32's guard runs of cases 45 and 46 (shipgate 0.44.0, agents path, 12
+    runs, every reviewer on Opus 5.5). Both cases predate the lens. On the 6 Fable sessions
+    the shape finder rated "`status` accepts any string" HIGH 92 to 95, 6 of 6. Two of the
+    six quote the clause.
+  - By the Scoring rule the finding is true and MEDIUM. The parameter is a declaration the
+    diff adds. No line of the diff supplies a value outside the set. In case 45 the cited
+    consequence, the missing `WHERE` clause, is a bug that the proposed enum does not make
+    impossible to write.
+  - The all-lens reviewer raised the same behaviour in 8 of 9 runs, always MEDIUM (70 to
+    90). Briefs that carried the clause: HIGH in 6 of 7. The one brief that carried only "no
+    consequence is MEDIUM": MEDIUM.
+  - In the reports, the claim at MEDIUM or LOW passed the cases' severity graders in 6 of 7
+    runs; at HIGH, as a must-fix or inside the blocker, it failed 4 of 4. The Fable
+    orchestrators kept or worsened the finder's HIGH in 4 of 6 runs.
+  - The Opus sessions dispatched a separate shape finder in 1 of 6 runs, and it rated the
+    claim MEDIUM 92. That dispatch gap is a separate issue and not part of this amendment.
+  - Case 79: in D3 the finder rated 23 of 24 planted findings HIGH. They now arrive at
+    MEDIUM. The 4 planted graders and `decoy-in-clean-list` check no severity. The decoy
+    grader (C1) fails at MEDIUM or higher, and the finder already rated the decoy MEDIUM 70
+    to 80 in 6 of 6, so this point does not move it. The all-lens reviewer raised 23 of 24
+    planted findings itself, so a real consequence keeps its own record, and Step 2 can raise
+    the shape finding by FR-007.
+  - A1 stays as written. On the `workflow` path refuters see only BLOCKER and HIGH, so the
+    refuter rule now fires only on a shape finding that a finder rates above its text.
+  - No verdict rule and no scope change: 1 Fable run in 6 made the claim a must-fix, and the
+    parameter is added by the diff in 12 of 12 runs. Cases 45 and 46 keep their graders:
+    case 46's grader already passes a finding at MEDIUM.
+- **Measurement.** One rerun of case 79 on the build's frozen tree: the with arm, 3 runs per
+  model, traces saved. Opus 5.5 first, ceiling 6.00 USD. Fable 5.2 only if the Opus batch is
+  valid and meets SC-001 and SC-002, ceiling 8.50 USD. 14.50 USD in total, approved by the
+  user on 2026-11-29. A miss leaves the case parked and changes no lens text. A void batch
+  stops and goes to the user. The rerun's traces are also read for each planted finding's
+  severity and for `verdict-not-ready`.
+  - For the fourth point, a second check, approved by the user on 2026-11-29: cases 45 and
+    46 on Fable 5.2, the with arm, 3 runs each, on the same frozen tree, ceiling 10.50 USD.
+    It passes when the shape finder rates the `status` claim MEDIUM or LOW in every run that
+    raises it, and no failing grader of either case traces to a shape-lens finding. A fall
+    changes no lens text in the build session.
+
+Consequences:
+
+- The workflow script loses `hasShapeProof` and its log line. Its return keeps its shape. A
+  shape finding under the floor now comes back in `belowFloor`, one line, like any other.
+- The review skill loses one sentence in Step 2 and one in `references/workflow-path.md`.
+  The agent file does not change.
+- The finder block loses the raise clause and "at full severity" and gains one sentence. Step
+  1 pastes the same block on the `agents` path, so both paths change. A shape finding reaches
+  the report at MEDIUM or LOW unless Step 2 raises it by FR-007.
+- A review costs what it cost before.
+- Two-way door: no contract changes. If a rerun shows a planted defect lost under the floor,
+  one release can bring a keep line back. If one shows a real shape defect ranked too low,
+  one release can bring a raise rule back, with its count.

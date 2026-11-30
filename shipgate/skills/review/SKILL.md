@@ -245,8 +245,7 @@ separate pass. Consolidate by file, dedupe across lenses, then filter:
 
 - **Keep** findings at confidence ≥ 80. Also keep lower-confidence ones whose severity is high
   enough to be worth a check. Verify those yourself (read the cited code), then promote or
-  kill each one on evidence. Keep every shape-lens finding that quotes the current type,
-  whatever its confidence: reading the type checks it.
+  kill each one on evidence.
 - **Drop** what doesn't survive scrutiny. Don't pass speculative noise to the author.
 
 On the `workflow` path this pass starts from the return's `survivors`. They are already

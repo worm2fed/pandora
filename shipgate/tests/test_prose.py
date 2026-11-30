@@ -1099,8 +1099,6 @@ class TestShapeLens(unittest.TestCase):
     style skill's reach into design and the orchestrator's own edits."""
 
     NO_COMMENT_FIX = "A comment is no fix for a shape finding."
-    KEEP = ("Keep every shape-lens finding that quotes the current type, whatever its "
-            "confidence: reading the type checks it.")
     KILL_LEAD = ("A shape-lens finding names a state that its type allows. Kill one only on "
                  "evidence that the type or a constructor already forbids that state, or that "
                  "the proposed shape still admits it.")
@@ -1150,10 +1148,21 @@ class TestShapeLens(unittest.TestCase):
     def test_step_2_keeps_and_kills_shape_findings_by_their_own_rule(self):
         body = flat(section(self.read("skills/review/SKILL.md"),
                             "## Step 2 — Filter and rank (the orchestrator's pass)"))
-        self.assertIn(self.KEEP, body)
         self.assertIn(self.KILL_LEAD, body)
         self.assertIn(self.ARGUMENTS, body)
         self.assertIn(self.NO_COMMENT_FIX, body)
+
+    def test_no_shape_finding_skips_the_floor_or_takes_a_severity_from_its_type(self):
+        """ADR 0037, lens precision: the floor lift is gone on both paths (B1), and the finder
+        no longer raises a shape finding's severity (point 4)."""
+        homes = sorted(p for p in (SHIPGATE / "skills/review").rglob("*") if p.is_file())
+        homes.append(SHIPGATE / "agents/code-reviewer.md")
+        for home in homes:
+            text = flat(home.read_text())
+            for phrase in ("whatever its confidence", "skips the confidence floor",
+                           "already wrong because of the type"):
+                with self.subTest(home=home.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
 
     def test_step_2_lists_a_consequence_under_its_shape_and_records_a_decline(self):
         body = flat(section(self.read("skills/review/SKILL.md"),
@@ -1316,8 +1325,8 @@ SKILL_MAX_LINES = 500
 SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
 # `feature` after part B1; `review` after part B2 moved its sections, with #87's report rule
-# (0.43.0); `model-tiers` until #29.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (417, 25811), "model-tiers": (258, 18446)}
+# (0.43.0) and less #87's floor lift (0.45.0); `model-tiers` until #29.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (416, 25696), "model-tiers": (258, 18446)}
 ANCHOR_WINDOW = 16000
 # `feature`'s standing rules: the executive contract and the always-on disciplines.
 FEATURE_STANDING_RULES = (
