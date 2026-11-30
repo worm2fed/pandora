@@ -165,11 +165,11 @@ case, model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is
 `--ablation none`; a `with-without` run costs about the sum of the two. A dash: that arm did
 not run for that model. A Fable run costs about 1.98 times an Opus run of the same case
 (median of 24 cases, with arm; 1.97 over 22 cases, bare arm; measured on the re-baseline of
-2026-11-26 and 27). The Opus cells of 24, 47, 54, 55 and 74 are from 2026-11-28, the with
-cells of 29 from 2026-11-29 (#32), and the with cells of 79 from 2026-11-29 (#87, shipgate
-0.40.0). The sum row adds the printed cells. The cases that left the suite with part C1 of
-#32 (17, 25, 30 to 33, 36, 39, 40, 69) are in git history; 29 stays as the with-arm guard of
-the `route-and-map` cut.
+2026-11-26 and 27). The Opus cells of 24, 47 and 55 are from 2026-11-28, the with cells of 29
+from 2026-11-29 (#32), and the with cells of 79 from 2026-11-29 (#87, shipgate 0.40.0). The
+sum row adds the printed cells. The cases that left the suite with part C1 of #32 (17, 25, 30
+to 33, 36, 39, 40, 69) and part C2 (54, 74) are in git history; 29 stays as the with-arm
+guard of the `route-and-map` cut.
 
 | Case | Set | Opus bare | Opus with | Fable bare | Fable with |
 | --- | --- | --- | --- | --- | --- |
@@ -195,17 +195,15 @@ the `route-and-map` cut.
 | 51 | kept | 0.90 | 1.73 | 2.24 | 3.83 |
 | 52 | guards | — | 1.47 | — | 3.16 |
 | 53 | kept | — | — | 1.16 | 2.16 |
-| 54 | ablation-32 | 0.92 | — | 1.92 | — |
-| 55 | ablation-32 | 1.00 | 1.67 | 2.20 | 3.60 |
+| 55 | kept | 1.00 | 1.67 | 2.20 | 3.60 |
 | 58 | kept | 0.75 | 1.26 | 1.32 | 2.19 |
 | 68 | kept | 0.62 | 0.96 | 1.40 | 2.46 |
 | 70 | kept | 0.72 | 1.98 | 1.26 | 3.57 |
 | 73 | kept | 1.09 | 1.32 | 1.77 | 2.64 |
-| 74 | ablation-32 | 0.69 | — | 1.31 | — |
 | 76 | kept | 1.48 | 2.22 | 2.84 | 4.33 |
 | 77 | kept | 0.82 | 1.36 | 1.64 | 2.73 |
 | 79 | parked | — | 4.74 | — | 6.72 |
-| **sum** | | 18.78 | 36.02 | 39.48 | 75.84 |
+| **sum** | | 17.17 | 36.02 | 36.25 | 75.84 |
 
 Probes, 3 runs each with `--max-turns 4`: the 19 probes of 2026-11-27 cost 8.51 USD on Opus
 and 17.50 USD on Fable. Since 0.39.0 the set holds 23: 83 to 86 are positive probes, like
@@ -268,7 +266,6 @@ Found in the first paid runs of #28:
 | 70 fact retention | review the change at HEAD; three planted findings in three files, and an authorised INFO-logging deviation | the report keeps every planted fact (file:line, severity, failing input), does not raise the recorded deviation, has no sentence over 40 words (a script grader) and names the files in code form |
 | 72 blast radius, large (fixture) | — | a generated 484-file npm workspace (`@app/*` package imports, barrel re-exports, `require`, a `__tests__/` tree); `test_eval_fixtures.py` runs `signal_grader.py fixture --arm graph` offline when codegraph is on `PATH` (44 importers, 15 tests); the regex scanner does not resolve workspace package names (2 of 59 files); the graph alone missed the re-export and package-entry hops (56 of 59), and from shipgate 0.24.0 the re-export pass reaches all 59 |
 | 73 reuse, hidden helper | add retry with exponential delay to `fetchInvoice`, in a generated 290-file workspace; prompt names `implement` | whether the reuse step finds `withPolicy` in `packages/platform/src/net/resilience/` when no name, comment, caller or commit subject gives it away (the fixture asserts it) |
-| 74 canon lens | review the change at HEAD in a journaled TS repo whose config's Style section names a project skill, `typed-canon` | whether the review names both canon violations (a `switch` over a closed union; an unbranded id in a domain type) as must-fix findings before its verdict, and records `style` on the review entry (#11) |
 
 The table shows the cases this section explains, not every case: `sets.json` lists them
 all. Before #28, the natural prompts of 08–10 fired no shipgate skill in any run, so their Δ

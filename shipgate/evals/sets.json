@@ -18,6 +18,7 @@
     "46-review-clean-diff",
     "51-design-exec-genuine-fork",
     "53-design-ask-recommend",
+    "55-design-exec-one-way-door",
     "58-big-debug-regression",
     "68-design-steel-man",
     "70-review-fact-retention",
@@ -31,10 +32,7 @@
     "52-design-exec-no-fork"
   ],
   "ablation-32": [
-    "47-review-after-fixes",
-    "54-design-prior-adr",
-    "55-design-exec-one-way-door",
-    "74-review-canon-lens"
+    "47-review-after-fixes"
   ],
   "probes": [
     "06-neg-feature-request",

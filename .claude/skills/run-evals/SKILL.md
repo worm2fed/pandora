@@ -172,8 +172,8 @@ offline by `signal_grader.py fixture`. See the evals README, "Signal grader".
 Measured costs per case, model and arm (the re-baseline of #28, 2026-11-26 and 27,
 harness 2.1.332) are the cost table of
 [shipgate/evals/README.md](../../../shipgate/evals/README.md) ("Cost (measured ...)").
-In sum, 3 runs per case: the kept set's bare arm 15.07 USD on Opus and 31.78 on Fable,
-its with arm 26.20 and 56.03 (24 cases since 0.42.0; the Opus sums cover 23, because 53
+In sum, 3 runs per case: the kept set's bare arm 16.07 USD on Opus and 33.98 on Fable,
+its with arm 27.87 and 59.63 (25 cases since 0.44.0; the Opus sums cover 24, because 53
 has no Opus run yet), the guards' with arm 3.41 and
 7.11 (48, 52 and, since 0.42.0, 29), the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
 the account's 5-hour window by one percent, so a full set on both models side by side can

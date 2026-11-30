@@ -25,7 +25,7 @@ One class per claim:
 - ``TestProbeCases`` (FR-016 to FR-018, T026): the 23 probe cases (19 from #28, 4 positive ones from
   #32) and their probe.json.
 - ``TestFixtureCases`` (FR-019, T027): 13 and 72 are fixture-only; 12, 14 and 75 are gone.
-- ``TestSets`` (FR-028, SC-007, T035): sets.json covers the harness's 33 cases once each.
+- ``TestSets`` (FR-028, SC-007, T035): sets.json covers the harness's 31 cases once each.
 - ``TestCase79ShapeFixture`` (#87, T019): case 79's diff has type surface, its config names
   no style skill, and its tree never names what it plants.
 
@@ -273,6 +273,33 @@ class TestCase73NoGiveaway(ScaffoldCase):
         self.assertEqual(users.stdout.split(), ["packages/platform/src/net/resilience/policy.ts"])
 
 
+class TestCase46StatusFilter(ScaffoldCase):
+    """R1 of #32 (ADR 0042 §1): case 46's SC-002 test checks the rows the filter returns, not
+    only their count, so the change under review is truly tested and a ready verdict is right."""
+
+    WRONG_FILTER = 'db.query("SELECT number, customer, total, status FROM invoices WHERE number <> ?", "INV-003")'
+
+    def run_tests(self, repo: Path, env: dict, *names: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-m", "unittest", *names], cwd=repo, env=env,
+                              capture_output=True, text=True, check=False)
+
+    def test_the_fixture_suite_passes(self):
+        work, env = scaffold(case_dir("46-"), self.tmp)
+        proc = self.run_tests(work / "app", env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_a_filter_with_the_right_count_and_the_wrong_rows_fails_sc_002(self):
+        work, env = scaffold(case_dir("46-"), self.tmp)
+        repo = work / "app"
+        export = repo / "export.py"
+        text = export.read_text(encoding="utf-8")
+        right = 'db.query("SELECT number, customer, total, status FROM invoices WHERE status = ?", status)'
+        self.assertIn(right, text)
+        export.write_text(text.replace(right, self.WRONG_FILTER), encoding="utf-8")
+        proc = self.run_tests(repo, env, "test_export.ExportTest.test_status_filter")
+        self.assertNotEqual(proc.returncode, 0, "two rows, one of them paid, must fail SC-002")
+
+
 SIGNALS = EVALS.parent / "scripts" / "signals.py"
 SIGNAL_GRADER = EVALS / "signal_grader.py"
 
@@ -515,8 +542,9 @@ EVAL_SETS = ("kept", "guards", "ablation-32", "parked")
 
 
 class TestSets(unittest.TestCase):
-    """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 33 cases, no case is
-    in two sets, the probe set is exactly the probe cases, and cases 78 and 79 are parked."""
+    """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 31 cases (since part C2
+    of #32), no case is in two sets, the probe set is exactly the probe cases, and cases 78 and
+    79 are parked."""
 
     @classmethod
     def setUpClass(cls):
@@ -524,12 +552,12 @@ class TestSets(unittest.TestCase):
 
     def test_the_set_sizes(self):
         sizes = {k: len(v) for k, v in self.sets.items()}
-        self.assertEqual(sizes, {"kept": 24, "guards": 3, "ablation-32": 4, "probes": 23,
+        self.assertEqual(sizes, {"kept": 25, "guards": 3, "ablation-32": 1, "probes": 23,
                                  "parked": 2})
 
     def test_the_eval_sets_are_exactly_the_harness_case_list(self):
         harness = sorted(d.name for d in EVALS.iterdir() if d.is_dir() and is_harness_case(d))
-        self.assertEqual(len(harness), 33, harness)
+        self.assertEqual(len(harness), 31, harness)
         named = sorted(c for s in EVAL_SETS for c in self.sets[s])
         self.assertEqual(named, harness)
 

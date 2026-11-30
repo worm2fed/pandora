@@ -54,16 +54,14 @@ it is `plain`, the default, write them as before.
    `- [x] **T001**: title`). A line in any other form drops out of the HUD's Plan tab and
    of the Stop gate's ticked-box check.
 
-2. **Reuse before writing.** Grep the codebase for an existing utility, helper, or pattern
-   that already does this. When you integrate a dependency, **read its API surface first**.
-   Libraries usually ship the combinator for their own domain (timers, retries, interceptor
-   lifecycles). A sibling function in the same module that uses that dependency is the
-   template to match. Consult a library-docs tool rather than trusting memory of the API.
-   When a context7-style MCP (resolve a library id, then query its docs) is present in the
-   session, use it by default. The **Library docs** line of the config's **Code tooling**
-   section is an override: it names the tool to use instead. For symbol navigation in typed
-   code (who calls this, where is it defined), prefer the LSP tool the config names over
-   grep-and-read.
+2. **Reuse before writing.** Grep the codebase for an existing utility, helper, or pattern that
+   already does this. When you integrate a dependency, **read its API surface first**. A
+   sibling function in the same module that uses that dependency is the template to match.
+   Consult a library-docs tool rather than trusting memory of the API. When a context7-style
+   MCP (resolve a library id, then query its docs) is present in the session, use it by
+   default. The **Library docs** line of the config's **Code tooling** section is an override:
+   it names the tool to use instead. For symbol navigation in typed code (who calls this, where
+   is it defined), prefer the LSP tool the config names over grep-and-read.
 
    Search the code graph before you grep. Query the name you would give the new code, then
    two domain synonyms of it, one call each:
@@ -84,9 +82,7 @@ it is `plain`, the default, write them as before.
    with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/signals.py" hotspots <candidate-files> --json`.
    Prefer the proven one: lower `fix_rate`, higher `age_days`, higher `fan_in`. Say so in
    the choice. If the signals are unavailable (see the JSON's `reason`, `trajectory.reason`,
-   `structure.reason`), choose on reading alone and say so. The cheapest correct code is the
-   code you don't add. Only write new code when nothing fits cleanly. Do not force-fit a
-   near-match, but do not reinvent either.
+   `structure.reason`), choose on reading alone and say so. Do not force-fit a near-match.
 
 3. **Match the conventions** that exploration surfaced: error handling, validation, DI, the
    stack idioms, naming. New code should look like it was always there. For internal

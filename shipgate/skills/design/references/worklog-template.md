@@ -97,3 +97,10 @@ Filled during review: findings the orchestrator killed on evidence, and why — 
 later round doesn't re-litigate them.
 
 - <finding, with `file:line`> — killed because <...>
+
+The HUD parses this worklog grammar. Each round sits under a `Review round N` heading (any
+level, round 1 included), and its killed findings under a `Rejected findings` heading inside it.
+Each finding is one list item: its backticked `<path>:<line|?>`, then one sentence that says
+what it is: ``- F1 MEDIUM `src/a.ts:12` — <one sentence>.``, or for a rejected one
+``- `src/a.ts:30` (LOW 40): <one sentence>.`` The HUD's verdict-only round shows that sentence
+under the finding's key.
