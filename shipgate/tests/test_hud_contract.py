@@ -19,6 +19,7 @@ distance from ``GOLDEN_NOW``.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import difflib
 import json

@@ -6,6 +6,7 @@ Lifecycle, phases, decisions, ownership and the bound streams. Split out of
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
 import os

@@ -37,16 +37,17 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   files; a reword of an anchor phrase updates its test. Their private-name test checks
   generic forms only, unless `PANDORA_PRIVATE_NAMES` (comma-separated, set in your shell,
   never committed) names the private projects to look for.
-- A test that runs `journal.py` or a hook in a subprocess gives it a temporary
-  `CLAUDE_CONFIG_DIR` and a temporary `HOME` (as `run_journal` in
-  `shipgate/tests/test_journal.py` and `run_hook` in `shipgate/tests/test_hooks.py` do). A
-  `flow-started` append, a terminal append, a screenshot capture and `journal.py screens
-  --prune` prune the evidence root under the Claude config directory (ADR 0031), and every
-  hook reads the user's settings there. The Bash hooks write the run log under
-  `$HOME/.claude/shipgate/runs`, whatever `CLAUDE_CONFIG_DIR` says, and the first two
-  appends prune it (ADR 0032, amended by #81). So an inherited environment reaches the
-  developer's real files. A test that loads a hook module into its own process sets both
-  variables for that call too.
+- Every shipgate test module starts with `import _sandbox` (ADR 0044; `test_sandbox.py`
+  checks it). It points `HOME` and `CLAUDE_CONFIG_DIR` at a temporary directory for the
+  whole test process. It stops a process the test process starts when either variable
+  starts with `~` or is an absolute path outside the system temporary directory. Both
+  variables matter: a `flow-started` append, a terminal append, a screenshot capture and
+  `journal.py screens --prune` prune the evidence root under the Claude config directory
+  (ADR 0031), and every hook reads the user's settings there. The Bash hooks write the run
+  log under `$HOME/.claude/shipgate/runs`, whatever `CLAUDE_CONFIG_DIR` says, and the first
+  two appends prune it (ADR 0032, amended by #81). A test still gives a process its own
+  temporary directories when it needs isolation from other tests, as `run_journal` in
+  `shipgate/tests/test_journal.py` and `run_hook` in `shipgate/tests/test_hooks.py` do.
 - Plugins are independent: read the plugin's own `README.md` / `CHANGELOG.md` before
   editing it; do not assume one plugin's conventions apply to another.
 - shipgate's settings for this repo are in `.claude/shipgate.json`, and its config (behaviour

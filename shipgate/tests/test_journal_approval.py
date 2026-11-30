@@ -6,6 +6,7 @@ Commit and publish authorization, the recorder's reply plan and ``authorize``. S
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
 import os

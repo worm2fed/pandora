@@ -10,6 +10,7 @@ response read back off stdout.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import atexit
 import json
@@ -30,6 +31,7 @@ JOURNAL = SHIPGATE / "scripts" / "journal.py"
 
 sys.path.insert(0, str(HOOKS))
 
+import _common  # noqa: E402
 from _common import find_project, load_project  # noqa: E402
 from test_journal import (  # noqa: E402
     _EMPTY_CONFIG_DIR, _EMPTY_HOME, isolated_env, load_journal_module,
@@ -72,13 +74,15 @@ def hook_env(extra: dict | None = None) -> dict:
     return env
 
 
-_REAL_RUNS = os.path.join(os.environ.get("HOME", ""), ".claude", "shipgate", "runs")
+_REAL_RUNS = _sandbox.inherited(_common.runs_root)
 _REAL_RUNS_BEFORE: set = set()
 
 
 def _test_run_logs():
     """The files of the developer's real runs root whose session part is no UUID: a
     Claude Code session id is one, and every session id these tests use is not."""
+    if _REAL_RUNS is None:
+        return set()
     try:
         names = os.listdir(_REAL_RUNS)
     except OSError:

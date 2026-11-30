@@ -7,6 +7,7 @@ The parser rules of the "What changed" section run in process through
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import hashlib
 import json

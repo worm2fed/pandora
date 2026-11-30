@@ -6,6 +6,7 @@ subprocess gets a temp HOME and a temp config dir.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import importlib.util
 import json

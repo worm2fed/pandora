@@ -5,6 +5,7 @@ Split out of ``test_journal.py`` (#61), which holds the helpers and fixtures.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import contextlib
 import hashlib

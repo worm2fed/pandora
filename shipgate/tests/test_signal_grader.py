@@ -4,6 +4,7 @@ run's trace.jsonl, a results dir, or the scaffolded fixture (regex arm only, so 
 do not need codegraph)."""
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import importlib.util
 import json

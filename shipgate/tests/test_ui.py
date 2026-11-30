@@ -11,6 +11,7 @@ Every PNG is built in code; no fixture holds a real screen.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import importlib.util
 import struct
