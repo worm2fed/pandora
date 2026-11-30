@@ -12,6 +12,7 @@ test (ADR 0018's isolation rule).
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import importlib.util
 import json

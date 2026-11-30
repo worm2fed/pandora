@@ -4,6 +4,7 @@ judges each run against a probe.json, and saves one result file per case with th
 turns, cost and time of every run. No test starts a real claude."""
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import importlib.util
 import json

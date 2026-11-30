@@ -9,6 +9,7 @@ built in code; no fixture holds a real screen.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import hashlib
 import json
@@ -21,6 +22,7 @@ import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 from test_journal import (
@@ -33,17 +35,15 @@ def png(width: int) -> bytes:
     return png_bytes(width)
 
 
-def _ambient_root() -> str:
-    """The real evidence root of the environment the suite runs in."""
-    config = os.environ.get("CLAUDE_CONFIG_DIR")
-    base = (os.path.expanduser(config) if config
-            else os.path.join(os.environ.get("HOME", ""), ".claude"))
-    return os.path.join(base, "shipgate", "evidence")
+def _ambient_root() -> Optional[str]:
+    """The real evidence root of the environment the suite started in, by
+    `evidence_root()` itself; None when there is none."""
+    return _sandbox.inherited(load_journal_module().evidence_root)
 
 
-def _tree(root: str):
+def _tree(root: Optional[str]):
     """Every entry under ROOT with its mode and mtime, or None when ROOT is absent."""
-    if not os.path.lexists(root):
+    if root is None or not os.path.lexists(root):
         return None
     out = []
     for directory, dirs, files in os.walk(root):

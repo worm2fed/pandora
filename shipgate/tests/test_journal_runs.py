@@ -11,6 +11,7 @@ environment went away.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import hashlib
 import io
@@ -24,6 +25,7 @@ import time
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 from test_journal import load_journal_module, OK, run_journal, SESSION_ENV
@@ -33,14 +35,17 @@ _REAL = {}
 KEEP_DAYS = 7
 
 
-def _ambient_runs_root() -> str:
-    """The real runs root of the environment the suite runs in."""
-    return os.path.join(os.environ.get("HOME", ""), ".claude", "shipgate", "runs")
+def _ambient_runs_root() -> Optional[str]:
+    """The real runs root of the environment the suite started in, by `runs_root()`
+    itself; None when there is none."""
+    return _sandbox.inherited(load_journal_module()._hooks_common.runs_root)
 
 
-def _old_files(root: str):
+def _old_files(root: Optional[str]):
     """The names of the files in ROOT older than the keep limit. The session's own hooks
     may append to the real root while the suite runs, so only a deletion is checked."""
+    if root is None:
+        return set()
     cutoff = time.time() - KEEP_DAYS * 86400
     try:
         names = os.listdir(root)
@@ -64,8 +69,8 @@ def setUpModule():
 
 
 def tearDownModule():
-    gone = _REAL["old"] - set(os.listdir(_REAL["root"]) if os.path.isdir(_REAL["root"])
-                              else ())
+    root = _REAL["root"]
+    gone = _REAL["old"] - set(os.listdir(root) if root and os.path.isdir(root) else ())
     if gone:
         raise AssertionError(f"the tests deleted {sorted(gone)} from the real runs root "
                              f"{_REAL['root']}")

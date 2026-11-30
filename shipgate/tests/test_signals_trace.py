@@ -7,6 +7,7 @@
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
 import tempfile

@@ -10,6 +10,7 @@ the user file patches ``CLAUDE_CONFIG_DIR`` or ``HOME``.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import importlib.util
 import os

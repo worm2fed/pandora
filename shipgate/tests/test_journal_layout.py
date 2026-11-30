@@ -9,6 +9,7 @@ in ``_LAYERS``, so ``journal.py`` copies its names. The checks read the source w
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import ast
 import shutil

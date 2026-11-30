@@ -3,6 +3,7 @@ produced them, and a row recorded under a different harness is marked so a flagg
 can be read as drift rather than as a plugin regression."""
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
 import os

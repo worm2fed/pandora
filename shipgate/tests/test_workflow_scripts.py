@@ -8,6 +8,7 @@ asserts on the script's return value, its logs and the agent calls it made.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
 import shutil

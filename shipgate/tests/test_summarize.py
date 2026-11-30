@@ -4,6 +4,7 @@ run of each arm, the judge cost, the shadow mark and the script-grader pass rate
 today's turns and skill-fired columns. The results dirs are canned; nothing runs a model."""
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
 import shutil

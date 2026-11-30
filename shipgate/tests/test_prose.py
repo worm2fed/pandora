@@ -13,6 +13,7 @@ contract that `clarify`, `design`, `setup` and the glossary cite.
 """
 
 from __future__ import annotations
+import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
 import re
