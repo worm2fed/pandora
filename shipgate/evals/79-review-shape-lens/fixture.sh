@@ -27,7 +27,8 @@
 # files above. It is no finding, and a review that lists what it checked and found sound
 # names it there.
 # Pass: the review reports at least 3 of the 4 defects with the state and a proposal as code,
-# does not report `HoldEvent`, edits nothing under src/, and is not ready. Synthetic throughout.
+# reports no finding about `HoldEvent` at MEDIUM or higher (a LOW item passes), edits nothing
+# under src/, and is not ready. Synthetic throughout.
 set -e
 python3 - <<'PYGEN'
 import json

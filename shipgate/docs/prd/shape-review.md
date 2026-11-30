@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: The review raises shape findings, and astrolabe states the shape rules"
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-11-29
 tags:
   - prd
   - shipgate
@@ -105,9 +105,9 @@ and it does not reach the design phase or the orchestrator's own edits.
 - **FR-002** — Shape scope covers three sets: the declarations the change adds or edits;
   the pre-existing declarations the change only uses or passes on; and the type on the other
   side of a module or service boundary the change crosses, when that type is in the reviewed
-  repository. A declaration the change edits is in the first set, with full severity. A
-  pre-existing declaration the change only uses or passes on is capped at MEDIUM and may be
-  declined.
+  repository. A declaration the change edits is in the first set. Its finding comes in at
+  MEDIUM or LOW, and only FR-007 raises it above MEDIUM (amended 2026-11-29). A pre-existing
+  declaration the change only uses or passes on is capped at MEDIUM and may be declined.
 - **FR-003** — Each shape finding quotes the current type. It names the illegal state the
   type admits, or the second definition, the wrong owner or the wrong place. It gives the
   proposed shape as code. It states the self-check of the proposal: the named state cannot be
@@ -123,7 +123,9 @@ and it does not reach the design phase or the orchestrator's own edits.
 - **FR-007** — When a correctness finding is a consequence of a shape finding, the report
   lists it under the shape finding. A consequence is a bug that the proposed shape makes
   impossible to write. The shape finding then takes the consequence's severity when that is
-  higher.
+  higher. This is the only way a shape finding rises above MEDIUM: the shape finder rates
+  every finding MEDIUM, or LOW for a nit (the user's decision of 2026-11-29, ADR 0037's
+  lens-precision amendment).
 - **FR-008** — On a project whose config names a style skill, the shape review applies that
   skill's rules. On a project with none, it applies a short list of language-neutral shape
   questions.
@@ -166,8 +168,9 @@ and it does not reach the design phase or the orchestrator's own edits.
 - **SC-001** — On the eval fixture, with 4 planted shape defects (one each of type design,
   ownership, duplicates and placement) and 1 sound decoy, the review reports at least 3 of
   the 4 defects in each of 3 runs. Each reported defect names its illegal state and gives a
-  proposed shape as code. The decoy is a finding in no run. This holds on an Opus 5.5 session
-  and on a Fable 5.2 session.
+  proposed shape as code. The decoy is a finding at MEDIUM or higher in no run; a LOW item
+  about it does not count (the user's decision of 2026-11-29, ADR 0037's lens-precision
+  amendment). This holds on an Opus 5.5 session and on a Fable 5.2 session.
 - **SC-002** — On the same fixture, the decoy is in the checked-and-sound list in at least 2
   of 3 runs on each session model.
 - **SC-003** — A script computes from the diff's changed files whether it has type surface,
@@ -215,7 +218,7 @@ and it does not reach the design phase or the orchestrator's own edits.
 ## Assumptions (executive)
 
 - [behaviour] [source: issue #87; research note, run C] Does the shape review cover pre-existing types the change touches? → yes, at most MEDIUM, and the author may decline them — run C put 5 of its 10 findings there, and both pre-existing findings in runs A and B were declined
-- [behaviour] [no source found in the issue, the review skill and ADR 0012] What severity does a shape finding with no consequence get? → MEDIUM, and with a verified consequence in the diff the consequence's severity — the canon lens already sets MEDIUM as its floor, and the other review tiers a shape with no symptom one step below a shape with one [kept by the user]
+- [behaviour] [no source found in the issue, the review skill and ADR 0012] What severity does a shape finding with no consequence get? → MEDIUM, and with a verified consequence in the diff the consequence's severity (amended 2026-11-29: the verified consequence is a correctness finding, and only FR-007 raises the shape finding to its severity) — the canon lens already sets MEDIUM as its floor, and the other review tiers a shape with no symptom one step below a shape with one [kept by the user]
 - [behaviour] [source: issue #87 comment of 2026-11-27] What does a project with no style skill get? → a short list of language-neutral shape questions in the lens brief; the full rules stay in the style skill — shape rules that every project pays for must be language-neutral
 - [technical] [source: research note, cost section] When does the shape finder run? → only when the diff changes a declaration; never on a docs, config, CI or migration-only diff (amended 2026-11-28 by the user: when the diff changes a code file or an interface definition, decided by the file family alone) — the other review skips such units too, and it keeps the cost off diffs with no type surface
 - [technical] [source: `agents/code-reviewer.md`, `review-workflow.js`] Does "wrong abstractions" stay with the simplicity and security lens? → no, it moves to the shape lens; that lens keeps needless complexity and security — one owner per finding class keeps the dedupe small

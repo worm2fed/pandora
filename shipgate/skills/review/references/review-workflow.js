@@ -25,7 +25,7 @@ const SHAPE_QUESTIONS = [
   'States: can the type hold a field combination the domain forbids (all fields optional, a flag with one-branch fields, two ways to say "none")?',
   'Meaning: does each type and each field carry one meaning for every reader?',
   'Signatures: does each function take the narrowest input its body needs, and does its return type match every branch?',
-  'Owner: does each value, constant and derived value have one owner that the others read instead of recompute?',
+  'Owner: does code read each stored value from its owner instead of recomputing it?',
   'One definition: is each concept (a type, a predicate, a constant, a derived value) defined once?',
   'Place: does each declaration sit in the layer and module that own it?',
   'Boundary: is outside input parsed into a type where it enters, not cast or annotated?',
@@ -238,13 +238,14 @@ function shapeFinderBlock() {
         ]
       : []),
     'A declaration is a type, an interface, a schema, an exported signature, or a constant that more than one module reads.',
-    'Scope, three sets: the declarations the change adds or edits, at full severity; the pre-existing declarations the change only uses or passes on, at most MEDIUM and with `pre_existing` true, because the author may decline them; the type on the other side of a module or service boundary the change crosses, when that type is in this repository.',
+    'Scope, three sets: the declarations the change adds or edits; the pre-existing declarations the change only uses or passes on, at most MEDIUM and with `pre_existing` true, because the author may decline them; the type on the other side of a module or service boundary the change crosses, when that type is in this repository.',
     'Read each declaration in scope in full, not only the diff lines.',
     'Ask of each declaration in scope; a no is a finding:',
     ...SHAPE_QUESTIONS.map((question, index) => `${index + 1}. ${question}`),
     'Every finding fills `shape`: `current` quotes the declaration as it is now; `illegal_state` names one concrete state it allows that the domain forbids (or the second definition, the wrong owner, the wrong place); `proposed` is the new shape as code; `self_check` says in one sentence that the named state cannot be built in `proposed`, that `proposed` admits no new illegal state, and whether you type-checked it; `pre_existing` is true for a declaration the change only uses or passes on.',
     'Score confidence on whether the current type admits the named state, which reading the type settles, never on whether a caller builds that state today.',
-    'A shape finding with no consequence is MEDIUM. If a line of this diff is already wrong because of the type, cite that line in `why` and take its severity.',
+    'Rate every shape finding MEDIUM, or LOW for a nit.',
+    'Only the orchestrator\'s filter raises one, when `proposed` makes a correctness finding\'s bug impossible to write.',
     NO_COMMENT_FIX,
     `List in \`clean\` (at most ${CLEAN_MAX}) the declarations you checked and found sound, one line each.`,
     'A declaration with a finding is not in the clean list.',
@@ -258,17 +259,6 @@ function shapeRefuterBlock() {
     '"No caller builds it today" and "the two values cannot differ" are no evidence.',
     NO_COMMENT_FIX,
   ].join('\n')
-}
-
-// Reading the type checks a shape-lens finding that quotes it and names the state, so the
-// confidence floor must not hide one (#87: one such finding was lost at 55).
-function hasShapeProof(finding) {
-  const proof = finding.shape
-  return Boolean(
-    proof &&
-      String(proof.current || '').trim() &&
-      String(proof.illegal_state || '').trim(),
-  )
 }
 
 function finderPrompt(lens) {
@@ -389,8 +379,8 @@ function isHigh(finding) {
   return finding.severity === 'BLOCKER' || finding.severity === 'HIGH'
 }
 
-// Only the shape lens's `shape` counts: it is what lifts a finding over the floor. A shape
-// finding never merges, so each record's proof is its own finding's.
+// Only the shape lens's `shape` counts. A shape finding never merges, so each record's
+// proof is its own finding's.
 function shapeOf(finding) {
   return finding.lens === 'shape' && finding.shape && typeof finding.shape === 'object' ? finding.shape : null
 }
@@ -615,13 +605,9 @@ const raw = live.flatMap((report) =>
 const deduped = dedupe(raw)
 log(`${raw.length} raw finding(s) → ${deduped.length} after dedupe`)
 
-const overFloor = (f) => f.confidence >= floor || hasShapeProof(f)
+const overFloor = (f) => f.confidence >= floor
 const belowFloor = rank(deduped.filter((f) => !overFloor(f)))
 const candidates = rank(deduped.filter(overFloor))
-const lifted = candidates.filter((f) => f.confidence < floor)
-if (lifted.length) {
-  log(`${lifted.length} shape finding(s) under the floor kept as candidates: each quotes its type and names the state`)
-}
 if (belowFloor.length) {
   log(
     `${belowFloor.length} finding(s) below the confidence floor of ${floor}, returned unverified as belowFloor: ` +

@@ -2,6 +2,40 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.45.0 — the shape lens gets more precise: no shape finding skips the confidence floor, the
+Owner question asks only about a recomputed value, and the shape finder rates a finding MEDIUM
+or LOW (#87, [ADR 0037's lens-precision amendment](docs/adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md#amendment-2026-11-29-lens-precision)).
+
+**The confidence floor (#87).** A shape-lens finding now meets the same floor as every other
+lens: 60 on the `workflow` path, and Step 2's keep rule on the `agents` path. The script
+loses `hasShapeProof` and its log line; a shape finding under the floor comes back in
+`belowFloor`. Step 2 and `references/workflow-path.md` each lose the sentence that kept such a
+finding. In eval case 79's first runs the shape finder scored each planted defect at 92 to 98,
+so no floor drops one. The lift carried 5 items under 60 into the reports: 2 false, 1 about
+the sound declaration, 1 debatable and 1 that another reviewer also raised. The review skill
+goes from 417 lines and 25,811 characters to 416 and 25,696.
+
+**Question 5 (#87).** The language-neutral Owner question now reads "does code read each
+stored value from its owner instead of recomputing it?". The clause "does each value,
+constant and derived value have one owner" is gone: it drew 2 findings that called an
+event's recorded time a second owner. Question 6 still asks that each concept is defined
+once. The refuter rule and Step 2's kill rule do not change.
+
+**The shape finder's severity (#87).** The finder block now says "Rate every shape finding
+MEDIUM, or LOW for a nit. Only the orchestrator's filter raises one, when `proposed` makes a
+correctness finding's bug impossible to write." The clause that let the finder take the
+severity of a diff line "already wrong because of the type" is gone, and so is "at full
+severity" in the scope sentence. A shape finding rises above MEDIUM only by Step 2's existing
+consequence rule (FR-007). In the guard runs of eval cases 45 and 46 on Fable sessions, the
+finder rated a true MEDIUM claim HIGH in 6 of 6 runs, and the reports that kept it at HIGH
+failed the cases' severity graders in 4 of 4. Step 2, the refuter block and the cap on a
+pre-existing declaration do not change.
+
+**Eval case 79 (#87).** `decoy-not-a-finding` now fails a run only on a finding about
+`HoldEvent` at MEDIUM or higher; a LOW item passes. The fixture header says the same, and PRD
+SC-001 counts a decoy finding the same way. In the first runs the all-lens reviewer reported
+the earlier decoy at LOW in 6 of 6 runs, and no confidence rule removes such an item.
+
 v0.44.0 — `review` puts its standing rules first and moves four sections into `references/`;
 `design` escalates before it commits in executive mode; `design` and `implement` lose text that
 no case shows to help (#32, ADR 0041, ADR 0042).

@@ -618,6 +618,7 @@ class ReviewShapeLens(ScriptCase):
             "the other side of a module or service boundary",
             "Ask of each declaration in scope",
             "1. Closed sets: is each finite set of values a closed type",
+            "5. Owner: does code read each stored value from its owner instead of recomputing it?",
             "9. Purpose: does each new abstraction's name say what it does",
             "`current`", "`illegal_state`", "`proposed`", "`self_check`", "`pre_existing`",
             "Score confidence on whether the current type admits the named state",
@@ -625,9 +626,18 @@ class ReviewShapeLens(ScriptCase):
             "`clean`",
             "A declaration with a finding is not in the clean list.",
             "src/a.ts:3 — deferred: the legacy id stays a string",
+            "Rate every shape finding MEDIUM, or LOW for a nit.",
+            "Only the orchestrator's filter raises one, when `proposed` makes a correctness "
+            "finding's bug impossible to write.",
         ):
             with self.subTest(anchor=anchor):
                 self.assertIn(anchor, prompt)
+        # ADR 0037, lens precision: question 5 keeps its recompute half (A1), and the finder
+        # no longer raises a shape finding's severity (point 4).
+        for gone in ("does each value, constant and derived value have one owner",
+                     "already wrong because of the type", "at full severity"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, prompt)
         self.assertNotIn("Skill tool", prompt)
         self.assertNotIn("Ask of each declaration", self.prompt(out, "review:correctness"))
 
@@ -670,20 +680,16 @@ class ReviewShapeLens(ScriptCase):
         for prompt in other:
             self.assertNotIn("A comment is no fix", prompt)
 
-    def test_a_shape_finding_with_its_proof_skips_the_floor(self):
+    def test_a_shape_finding_meets_the_floor_like_any_lens(self):
+        """ADR 0037, lens precision (B1): the proof lifts no finding over the floor."""
         reports = {"shape": [
-            finding(file="src/loan.ts", line=4, confidence=55, summary="proof", shape=shape()),
-            finding(file="src/loan.ts", line=8, confidence=55, summary="no proof"),
+            finding(file="src/loan.ts", line=4, confidence=55, summary="under", shape=shape()),
+            finding(file="src/loan.ts", line=8, confidence=60, summary="at", shape=shape()),
         ]}
-        result = self.run_review(reports, verify="none")["result"]
-        self.assertEqual([s["summary"] for s in result["survivors"]], ["proof"])
-        self.assertEqual([b["summary"] for b in result["belowFloor"]], ["no proof"])
-
-    def test_another_lens_cannot_lift_a_finding_over_the_floor(self):
-        reports = {"correctness": [finding(confidence=55, summary="low", shape=shape())]}
-        result = self.run_review(reports, verify="none")["result"]
-        self.assertEqual(result["survivors"], [])
-        self.assertEqual(len(result["belowFloor"]), 1)
+        out = self.run_review(reports, verify="none")
+        self.assertEqual([s["summary"] for s in out["result"]["survivors"]], ["at"])
+        self.assertEqual([b["summary"] for b in out["result"]["belowFloor"]], ["under"])
+        self.assertFalse(any("kept as candidates" in line for line in out["logs"]))
 
     def test_a_survivor_keeps_the_proposal_unclipped(self):
         long_code = "type Loan =\n" + "  | { type: 'state' }\n" * 80
@@ -749,21 +755,12 @@ class ReviewShapeLens(ScriptCase):
         self.assertEqual(got, {"A: status is text": ("MEDIUM", "type Loan = { status: string }"),
                                "B: id is a bare string": ("HIGH", "type LoanId = string")})
 
-    def test_a_proofless_shape_finding_first_does_not_sink_the_proof_under_the_floor(self):
-        reports = {"shape": [
-            finding(file="src/loan.ts", line=4, confidence=55, summary="no proof"),
-            finding(file="src/loan.ts", line=4, confidence=55, summary="proof", shape=shape()),
-        ]}
-        result = self.run_review(reports, verify="none")["result"]
-        self.assertEqual([s["summary"] for s in result["survivors"]], ["proof"])
-        self.assertEqual([b["summary"] for b in result["belowFloor"]], ["no proof"])
-
     def test_a_shape_and_a_correctness_finding_at_one_line_stay_two_records(self):
         """FR-007: Step 2 lists the bug under the shape finding, so both claims survive."""
         reports = {
             "correctness": [finding(file="src/loan.ts", line=4, severity="HIGH",
                                     summary="off by one in the due date")],
-            "shape": [finding(file="src/loan.ts", line=4, confidence=55,
+            "shape": [finding(file="src/loan.ts", line=4, confidence=90,
                               summary="status admits any text", shape=shape())],
         }
         out = self.run_review(reports, {"refute:": verdict(refuted=False, evidence="")})

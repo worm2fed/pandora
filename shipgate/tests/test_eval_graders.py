@@ -675,6 +675,14 @@ class TestCase79Graders(unittest.TestCase):
         ask = (EVALS / self.CASE / "prompt.md").read_text(encoding="utf-8").split("---\n")[-1]
         self.assertRegex(ask, r"every finding and your verdict in your final message")
 
+    def test_the_decoy_grader_counts_a_finding_at_medium_or_higher(self):
+        """ADR 0037, lens precision (C1): SC-001 counts a decoy finding at MEDIUM or higher."""
+        text = " ".join((EVALS / self.CASE / "graders" / "decoy-not-a-finding.md")
+                        .read_text(encoding="utf-8").split())
+        self.assertIn("MEDIUM or higher", text)
+        self.assertIn("A LOW item about it passes", text)
+        self.assertNotIn("at any severity", text)
+
     def test_the_verdict_grader_reads_not_ready(self):
         meta, pattern = grader(self.CASE, "verdict-not-ready")
         self.assertEqual(meta["target"], "last_message")
