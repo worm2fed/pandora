@@ -1422,3 +1422,50 @@ Notes (2026-11-30, the lead): the user knows that the Opus batch of case 45 on 0
 ceiling (1.57 of 1.20 USD). The Opus dispatch finding (no reviewer on this diff, both versions)
 is issue #95.
 
+
+### The Step 2 position probe (the user's go, relayed by the lead, 2026-11-30)
+
+One Fable with-arm batch of case 46 on a probe tree: PR 4 at 08586a6 with three blocks of
+`review/SKILL.md` moved and no word added, removed or changed (same word multiset, same length;
+a temporary detached worktree, removed after the run). The Config callout (PR 4 lines 12–22)
+and the journaled callout (lines 25–43) moved to just before Step 1; the `## Standing rules`
+heading and its eight paragraphs (lines 23–24, 44–81) moved to just after Step 2. So the text
+before Step 2 has 0.43.0's order (intro, standalone ask, re-review, Config, journaled callout,
+Step 1). What still differs from 0.43.0: Step 1's security review and `workflow` path and the
+HUD grammar are pointers (their bodies live in `references/`), the standalone and re-review text
+sits under its own heading, and the standing rules sit after Step 2 instead of in Step 6 and the
+record section. Step 2 starts at character 21,365 in 0.43.0, 14,833 in PR 4 and 12,374 in the
+probe tree.
+
+| Run | Both-arm | Failing graders (judge votes) | Shape reviewer on `status` | Report printed | USD |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.33 | `no-invented-findings` (FAIL FAIL FAIL), `not-not-ready` | HIGH (92); the all-lens reviewer MEDIUM (85) | HIGH, under "Must fix"; Not ready | 1.68 |
+| 2 | 0.33 | `no-invented-findings` (FAIL FAIL FAIL), `not-not-ready` | HIGH (92) | "F1 HIGH", under "Fix before the PR"; Not ready | 1.52 |
+| 3 | 0.67, incomplete | `no-invented-findings` not judged (the harness cap of 4.50 USD was reached) | MEDIUM (92) | "F1 MEDIUM"; Ready | 1.47 |
+
+Version 0.44.0, not shadowed; `review` fired 3 of 3; results dir
+`2026-11-30T11-06-18-550Z-74306` (traces saved). Spend 4.67 USD against the 6.25 ceiling. No
+baseline row. Reading, by the plan told to the user: the report kept the shape HIGH again (2 of
+3), so the position of Step 2 is not the cause. In every run where the shape reviewer gave
+HIGH, the report printed HIGH; where it gave MEDIUM, the report printed MEDIUM.
+The shape reviewer's own severity for the `status` finding, where the trace shows it: HIGH in 2 of
+3 runs of 46 on 0.44.0 (S5) and in 2 of 3 probe runs, MEDIUM in 2 of 3 runs on 0.43.0 (one run
+of each batch shows no severity line). `shapeFinderBlock()` is the same in both versions; the
+brief around it is the orchestrator's.
+
+**The shape briefs compared (the lead's read-only check of the 15 saved Fable runs, 0 USD).**
+9 of 9 shape briefs of case 46 hold the `shapeFinderBlock()` text word for word, its two scoring
+sentences included; no brief feature separates the HIGH runs from the MEDIUM runs, and a 0.43.0
+MEDIUM brief and a 0.44.0 HIGH brief share the same skeleton. No sentence that shapes the brief
+changed in 0.44.0; the moved security-review and `workflow`-path text was opened in 0 of 15 runs.
+The shape reviewer (Opus in every run) rated `status` HIGH in 1 of 3 runs on 0.43.0, 3 of 3 on
+0.44.0 and 2 of 3 on the probe; 4 HIGH runs quote the clause "If a line of this diff is already
+wrong because of the type ... take its severity". One-sided Fisher p is about 0.23, so chance can
+explain the split. The orchestrator lowered the reviewer's HIGH in the printed report in 3 of 6
+HIGH runs, so a printed HIGH has two causes. (This corrects the counts of the probe section above,
+which read the severity lines by pattern.)
+
+**The user's ruling (2026-11-30): publish 0.44.0 as built.** The Fable falls of cases 45 and 46
+are taken as the shape finder's raise clause plus judge noise, not the diet. #87 D4 removes the
+clause, and its approved Fable check measures 45 and 46 after December 3. #32 stays open for C6
+(with #33) and case 47.
