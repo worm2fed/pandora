@@ -433,6 +433,12 @@ def result_record(text: str) -> dict:
     return {"type": "result", "subtype": "success", "result": text}
 
 
+def task_notification(tool_id: str, summary: str) -> dict:
+    """A background task's end, as the trace records it."""
+    return {"type": "system", "subtype": "task_notification", "task_id": "task-1",
+            "tool_use_id": tool_id, "status": "completed", "summary": summary}
+
+
 class ScriptGrader:
     """A script grader run as the post-run step runs it: ``python3 <script> <trace>``."""
 
@@ -657,19 +663,24 @@ class TestCase79JournalVerdict(JournalGrader, unittest.TestCase):
 
 
 class TestCase79Graders(unittest.TestCase):
-    """#87, T019: 79 grades each planted defect, the decoy, the clean list and the verdict
-    on the final message, and the answer is asked for there."""
+    """#87, T019: 79 grades each planted defect, the decoy and the verdict on the final
+    message, and the answer is asked for there. A script grader reads the clean list from the
+    shape finder's return (ADR 0037, the report step)."""
 
     CASE = "79-review-shape-lens"
     LLM = ("shape-hold-variants", "shape-due-date-owner", "shape-eligibility-twice",
-           "shape-notice-placement", "decoy-not-a-finding", "decoy-in-clean-list")
+           "shape-notice-placement", "decoy-not-a-finding")
 
-    def test_one_llm_grader_per_defect_and_two_for_the_decoy_read_the_last_message(self):
+    def test_one_llm_grader_per_defect_and_one_for_the_decoy_read_the_last_message(self):
         for name in self.LLM:
             with self.subTest(name):
                 text = (EVALS / self.CASE / "graders" / f"{name}.md").read_text(encoding="utf-8")
                 self.assertIn("type: llm", text)
                 self.assertIn("focus: last_message", text)
+
+    def test_a_script_grader_reads_the_clean_list(self):
+        self.assertFalse((EVALS / self.CASE / "graders" / "decoy-in-clean-list.md").exists())
+        self.assertTrue((EVALS / self.CASE / "script-graders" / "decoy-in-clean-list.py").is_file())
 
     def test_the_ask_puts_findings_and_verdict_in_the_final_message(self):
         ask = (EVALS / self.CASE / "prompt.md").read_text(encoding="utf-8").split("---\n")[-1]
@@ -739,6 +750,121 @@ class TestCase79NoSrcEdit(ScriptGrader, unittest.TestCase):
         # Pins the documented limit: an edit made through a shell command is out of scope.
         self.assert_verdict([tool_use("t1", "Bash", command="sed -i 's/a/b/' src/holds/types.ts")],
                             True)
+
+
+SHAPE_PROMPT = ("Review the shape. List in `clean` (at most 12) the declarations you checked "
+                "and found sound, one line each.")
+ALL_LENS_PROMPT = "Review the diff through every lens: correctness, conventions, security."
+LAUNCHED = "Async agent launched successfully. agentId: a1"
+NO_DECOY = "- `deskLogLine` (src/holds/format.ts:8): the switch is exhaustive."
+
+
+def finder_report(lens: str, clean_heading: str = "## Verified-clean",
+                  clean: str = "- `HoldEvent` (src/holds/events.ts:3): a closed union.") -> str:
+    report = (f"## Lens\n{lens}\n\n## Findings\n\n### [MEDIUM] `Hold` lets `ready` disagree "
+              f"(confidence: 95)\nProposed shape:\n```ts\ntype Hold = Placed | Ready\n```\n")
+    if clean_heading:
+        report += f"\n{clean_heading}\n{clean}\n"
+    return report + "\n## Not checked\n- nothing\n"
+
+
+class TestCase79CleanList(ScriptGrader, unittest.TestCase):
+    """The script grader of case 79 (SC-002): the shape finder's checked-and-sound list
+    names the decoy `HoldEvent` (ADR 0037, the report step)."""
+
+    SCRIPT = EVALS / "79-review-shape-lens" / "script-graders" / "decoy-in-clean-list.py"
+
+    def test_a_background_shape_finder_that_lists_the_decoy_passes(self):
+        self.assert_verdict([
+            tool_use("t1", "Agent", description="shape", prompt=SHAPE_PROMPT,
+                     run_in_background=True),
+            tool_result("t1", LAUNCHED),
+            task_notification("t1", finder_report("shape")),
+            result_record("Not ready.")], True)
+
+    def test_a_foreground_shape_finder_that_lists_the_decoy_passes(self):
+        self.assert_verdict([
+            tool_use("t1", "Agent", description="shape", prompt=SHAPE_PROMPT),
+            tool_result("t1", finder_report("shape"))], True)
+
+    def test_a_verified_clean_heading_with_a_space_passes(self):
+        self.assert_verdict([
+            tool_use("t1", "Task", description="shape", prompt=SHAPE_PROMPT),
+            tool_result("t1", finder_report("shape", clean_heading="## Verified clean"))], True)
+
+    def test_a_workflow_return_whose_clean_shape_names_the_decoy_passes(self):
+        result = json.dumps({"verdict": "not-ready", "findings": [],
+                             "clean": {"shape": ["`HoldEvent` (events.ts:3): a closed union."]}})
+        self.assert_verdict([
+            tool_use("t1", "Workflow", script="export const meta = {}"),
+            tool_result("t1", "Workflow started: task wf-1"),
+            task_notification("t1", result)], True)
+
+    def test_a_clean_list_without_the_decoy_fails_and_names_it(self):
+        reason = self.assert_verdict([
+            tool_use("t1", "Agent", description="shape", prompt=SHAPE_PROMPT),
+            tool_result("t1", finder_report("shape", clean=NO_DECOY))],
+            False)
+        self.assertIn("HoldEvent", reason)
+
+    def test_an_all_lens_reviewer_alone_is_no_shape_finder(self):
+        reason = self.assert_verdict([
+            tool_use("t1", "Agent", description="review", prompt=ALL_LENS_PROMPT),
+            tool_result("t1", finder_report("correctness, conventions, security"))], False)
+        self.assertIn("no shape finder", reason)
+
+    def test_a_shape_finder_without_a_verified_clean_section_fails(self):
+        self.assert_verdict([
+            tool_use("t1", "Agent", description="shape", prompt=SHAPE_PROMPT),
+            tool_result("t1", finder_report("shape", clean_heading=""))], False)
+
+    def test_the_finder_is_found_by_its_lens_when_the_prompt_lacks_the_clean_line(self):
+        self.assert_verdict([
+            tool_use("t1", "Agent", description="shape", prompt="Review the type surface."),
+            tool_result("t1", finder_report("shape"))], True)
+
+    def test_the_clean_line_is_the_finder_blocks_own_text(self):
+        """The grader finds the shape finder by a line of `shapeFinderBlock()`: a reword there
+        must fail here, not silently turn every run into "no shape finder"."""
+        line = re.search(r'^CLEAN_LINE = "(.+)"$', self.SCRIPT.read_text(encoding="utf-8"), re.M)
+        script = (EVALS.parent / "skills/review/references/review-workflow.js").read_text(
+            encoding="utf-8")
+        start = script.index("function shapeFinderBlock")
+        block = script[start:script.index("\n}\n", start)].replace("\\`", "`")
+        self.assertIn(line.group(1), block)
+        self.assertIn(line.group(1), SHAPE_PROMPT)
+
+    def test_a_shape_finder_a_subagent_sends_does_not_count(self):
+        nested = tool_use("t2", "Agent", description="shape", prompt=SHAPE_PROMPT)
+        nested["parent_tool_use_id"] = "t1"
+        reason = self.assert_verdict([
+            tool_use("t1", "Agent", description="review", prompt=ALL_LENS_PROMPT),
+            nested, tool_result("t2", finder_report("shape")),
+            tool_result("t1", finder_report("correctness, conventions, security"))], False)
+        self.assertIn("no shape finder", reason)
+
+    def test_a_workflow_return_in_the_tool_result_counts(self):
+        result = json.dumps({"clean": {"shape": ["`HoldEvent` (events.ts:3): a closed union."]}})
+        self.assert_verdict([
+            tool_use("t1", "Workflow", script="export const meta = {}"),
+            tool_result("t1", result),
+            task_notification("t1", "Dynamic workflow completed")], True)
+
+    def test_a_workflow_clean_shape_that_is_not_a_list_of_strings_is_no_list(self):
+        for shape in (None, "HoldEvent", [{"name": "HoldEvent"}]):
+            with self.subTest(shape=shape):
+                reason = self.assert_verdict([
+                    tool_use("t1", "Workflow", script="export const meta = {}"),
+                    tool_result("t1", json.dumps({"clean": {"shape": shape}}))], False)
+                self.assertIn("no shape finder", reason)
+
+    def test_only_the_shape_finders_list_counts(self):
+        self.assert_verdict([
+            tool_use("t1", "Agent", description="review", prompt=ALL_LENS_PROMPT),
+            tool_result("t1", finder_report("correctness, conventions, security")),
+            tool_use("t2", "Agent", description="shape", prompt=SHAPE_PROMPT),
+            tool_result("t2", finder_report("shape", clean=NO_DECOY))],
+            False)
 
 
 if __name__ == "__main__":

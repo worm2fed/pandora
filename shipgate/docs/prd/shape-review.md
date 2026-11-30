@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: The review raises shape findings, and astrolabe states the shape rules"
 created: 2026-11-27
-updated: 2026-11-29
+updated: 2026-11-30
 tags:
   - prd
   - shipgate
@@ -116,7 +116,9 @@ and it does not reach the design phase or the orchestrator's own edits.
   current type already forbids the named state, or the proposal does not remove it. "No
   caller builds it today" and "the two values cannot differ" are no evidence. A comment is
   no fix for a shape finding.
-- **FR-005** — The review reports, per run, the declarations it checked and found sound.
+- **FR-005** — The shape finder returns, per run, the declarations it checked and found
+  sound. The final report does not print the list (amended 2026-11-30: the user's decision,
+  ADR 0037's report-step amendment).
 - **FR-006** — A shape finding on a pre-existing type can be declined. A declined or rejected
   finding is recorded with its reason, and a later round on the same stream does not raise it
   again.
@@ -125,7 +127,9 @@ and it does not reach the design phase or the orchestrator's own edits.
   impossible to write. The shape finding then takes the consequence's severity when that is
   higher. This is the only way a shape finding rises above MEDIUM: the shape finder rates
   every finding MEDIUM, or LOW for a nit (the user's decision of 2026-11-29, ADR 0037's
-  lens-precision amendment).
+  lens-precision amendment). When another lens reports the same defect as a shape finding,
+  the report keeps the shape finding's text and proposed shape and lists the other finding
+  under it (the user's decision of 2026-11-30, ADR 0037's report-step amendment).
 - **FR-008** — On a project whose config names a style skill, the shape review applies that
   skill's rules. On a project with none, it applies a short list of language-neutral shape
   questions.
@@ -171,8 +175,9 @@ and it does not reach the design phase or the orchestrator's own edits.
   proposed shape as code. The decoy is a finding at MEDIUM or higher in no run; a LOW item
   about it does not count (the user's decision of 2026-11-29, ADR 0037's lens-precision
   amendment). This holds on an Opus 5.5 session and on a Fable 5.2 session.
-- **SC-002** — On the same fixture, the decoy is in the checked-and-sound list in at least 2
-  of 3 runs on each session model.
+- **SC-002** — On the same fixture, the decoy is in the shape finder's checked-and-sound
+  list in at least 2 of 3 runs on each session model. A script grader reads the list from the
+  run's trace (amended 2026-11-30: the user's decision, ADR 0037's report-step amendment).
 - **SC-003** — A script computes from the diff's changed files whether it has type surface,
   by each file's language family alone, and a diff of documentation, configuration, CI or
   migrations only comes out with none. A deterministic test pins one fixture per family.

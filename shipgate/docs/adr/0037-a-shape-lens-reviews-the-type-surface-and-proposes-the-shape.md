@@ -2,7 +2,7 @@
 type: adr
 title: "0037. A shape lens reviews the type surface and proposes the shape"
 created: 2026-11-27
-updated: 2026-11-29
+updated: 2026-11-30
 tags:
   - adr
   - shipgate
@@ -271,3 +271,75 @@ Consequences:
 - Two-way door: no contract changes. If a rerun shows a planted defect lost under the floor,
   one release can bring a keep line back. If one shows a real shape defect ranked too low,
   one release can bring a raise rule back, with its count.
+
+## Amendment, 2026-11-30: the report step
+
+**Status: accepted, 2026-11-30.** The user chose each point below on 2026-11-30, relayed by
+the lead (journal seq 5038 to 5040). The evidence is counted from every saved trace of the
+review with a shape finder: case 79 on shipgate 0.40.0 (3 Opus 5.5 and 3 Fable 5.2 runs) and
+on 0.45.0 (3 Opus runs), and cases 45 and 46 on 0.44.0 (6 Opus and 6 Fable runs). All ran
+the `agents` path. The worklog's "Next deliverable: the report step" section holds the
+counts.
+
+- **The clean list leaves the report.** Step 6 loses the sentence "With a shape finder, print
+  its checked-and-sound declarations under the verdict". The shape finder still returns the
+  list. PRD FR-005 now asks the shape finder for the list, and SC-002 is graded on the
+  finder's return by a script grader over the trace.
+  - Since 0.43.0 the shape finder returned the list in 10 of 10 runs (Opus 4, Fable 6). On
+    0.45.0 it named the decoy in 3 of 3 runs.
+  - Since 0.43.0 a final report printed the list in 0 of 4 Opus runs and 1 of 6 Fable
+    runs. Before the sentence (0.40.0): 0 of 3 on each model.
+  - The sentence sits at character 21,558 of 25,696, names no heading, and has no slot in
+    any template. The orchestrator reads only `record.md` and the worklog's round grammar
+    at report time (3 of 3 Opus runs on 0.45.0), and neither has a slot.
+  - The other sentence of the same paragraph stays: "A shape finding keeps its proposed
+    shape as a code block in the report, on both paths." The proposed `Hold` union reached
+    the report as code in 3 of 3 runs on 0.45.0, against 2 of 6 before the sentence.
+- **The shape text stands.** Step 2 gains one sentence after the FR-007 rule: "When another
+  lens reports the same defect, keep the shape finding's text and proposed shape in the
+  report, and list the other finding under it." It is the report's form of the lead's
+  decision of 2026-11-28 above: the dedupe never merges a shape-lens finding, so each record
+  keeps its own text. The `workflow` script already keeps both records. On the `agents`
+  path the orchestrator merges, and no sentence said whose text stands.
+  - In 1 of 3 Opus runs on 0.45.0, two planted graders fell on the report's text alone.
+    The shape finder raised both defects at MEDIUM 92 and 95, and Step 2 kept both.
+  - The eligibility finding lost "the two rules can drift", a sentence that both reviewers
+    gave. The due-date finding took the other reviewer's fix ("add an FR and a test") over
+    the shape finder's (`expectedReturn` returns `loan.dueAt`, as code). The shape finder's
+    text carried both claims.
+  - The two graders passed in the other 2 Opus runs on 0.45.0 and in 6 of 6 runs on 0.40.0
+    (3 per model). So the effect of the sentence on Fable is unknown.
+- **Measurement.** Prose pins and a unit test of the script grader on canned traces. Then one
+  rerun of case 79 on the build's frozen tree: the with arm, 3 runs per model, traces saved.
+  Opus 5.5 first, ceiling 5.10 USD. Fable 5.2 only if the Opus batch is valid and meets
+  SC-001 and SC-002, ceiling 7.05 USD. 12.15 USD in total, approved by the user on
+  2026-11-30. The ceilings take the costliest saved run per model (1.69 and 2.34 USD with the
+  judge) times 3. A miss leaves the case parked. A void batch stops and goes to the user.
+
+Alternatives considered:
+
+- A slot for the list in the worklog's round grammar. No count, a paid run to prove it, and
+  the HUD parses that grammar.
+- The same sentence reworded with a heading and a place. No count; the present wording got
+  Opus 0 of 4 and Fable 1 of 6.
+- Removal with no grader. Then only `decoy-not-a-finding` checks the decoy, and a finder that
+  stops reading the decoy as sound goes unseen.
+- A source tag on each kept finding. No count, and a tag does not keep a dropped sentence.
+- No rule for the shape text. It reads run 2 as judge noise: the judge passed a fix that
+  starts with "delete it" in the other 2 runs.
+
+Consequences:
+
+- The review skill loses one sentence in Step 6 and gains one in Step 2. Step 1's pointer
+  says that Step 6 carries the shape. The size goes from 416 lines and 25,696 characters to
+  416 and 25,664. The agent file, the finder block and `references/workflow-path.md` do not
+  change, and the `workflow` return keeps `clean`.
+- The user no longer sees, in the report, which declarations the shape lens judged sound.
+  The finder's list stays in its return. "State plainly what you verified and what you did
+  not" stays in the review skill.
+- Case 79 loses its LLM grader `decoy-in-clean-list` and gains a script grader of the same
+  name. Script graders sit beside the harness score, so case 79's score has 8 graders
+  instead of 9, and its 0.40.0 and 0.45.0 scores do not compare 1 to 1 with later ones.
+- A review costs what it cost before.
+- Two-way door: no contract changes. If the rerun shows the shape-text sentence does not
+  bind, one release removes it.

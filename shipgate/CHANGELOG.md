@@ -2,6 +2,27 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.47.0 — the review report keeps the shape finder's own text and leaves out its clean list (#87,
+[ADR 0037's report-step amendment](docs/adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md#amendment-2026-11-30-the-report-step)).
+
+**The clean list (#87).** Step 6 of the review loses the sentence that asked the report to
+print the shape finder's checked-and-sound declarations. The shape finder still returns the
+list. In saved traces since 0.43.0 the report printed the list in 0 of 4 Opus runs and 1 of 6
+Fable runs, while the finder returned it in 10 of 10. The rule that a shape finding keeps its
+proposed shape as a code block in the report stays.
+
+**The shape text (#87).** Step 2 gains one sentence: when another lens reports the same
+defect, the report keeps the shape finding's text and proposed shape and lists the other
+finding under it. In run 2 of the 0.45.0 batch of case 79, the report took the other
+reviewer's text for two planted defects, and two graders fell on that text alone.
+
+**Case 79 (#87).** Its LLM grader `decoy-in-clean-list` becomes a script grader of the same
+name. It reads the shape finder's clean list from the run's trace and passes when the list
+names the decoy. Script graders sit beside the harness score, so the case's harness score now
+has 8 graders instead of 9, and its 0.40.0 and 0.45.0 scores do not compare one to one with
+later ones. The review skill goes from 25,696 to 25,664 characters, and its size budget
+follows.
+
 v0.46.0 — the review and explore fans pass their Workflow script as a copy in the session's
 scratchpad, so the script text never enters the context (#98, [ADR 0045](docs/adr/0045-the-workflow-scripts-are-passed-as-a-scratchpad-copy.md)).
 
