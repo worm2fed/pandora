@@ -508,7 +508,7 @@ marked **[after #87]** starts after #87 merges.
 - [x] T030 — [after #87] rebase; measure the sizes again — file(s): this worklog — done when: the table above is updated
 - [x] T031 — review: the standing rules first; the Workflow path, the security review, the publish steps and the record forms with the go into four `references/` files; the HUD round grammar into the worklog template — file(s): `shipgate/skills/review/SKILL.md`, `shipgate/skills/review/references/*.md`, `shipgate/skills/design/references/worklog-template.md` — done when: the anchor test passes for `review`
 - [x] T032 — prose tests that read review's moved text (the go pins, the digest, the record steps, the handoff, the security review) read the new files — file(s): `shipgate/tests/test_prose.py`, `shipgate/tests/test_hud_contract.py` if it reads the grammar — done when: the suite passes
-- [ ] T033 — R1: case 46's `test_status_filter` asserts the statuses of the filtered rows; C6: the re-review's two questions (with #33, and as S1 allows); C1 only if S5 leaves 46 negative by more than 0.10 — file(s): `shipgate/evals/46-review-clean-diff/fixture.sh`, `shipgate/skills/review/SKILL.md` — done when: the fixture's tests pass and a prose test pins that Step 4 keeps the walk
+- [ ] T033 — R1: case 46's `test_status_filter` asserts the statuses of the filtered rows; C6: the re-review's two questions (with #33, and as S1 allows); C1 only if S5 leaves 46 negative by more than 0.10 (2026-11-30: R1 built; C1 closed without applying by the user's decision, Step 4 keeps its text; C6 still waits for #33) — file(s): `shipgate/evals/46-review-clean-diff/fixture.sh`, `shipgate/skills/review/SKILL.md` — done when: the fixture's tests pass and a prose test pins that Step 4 keeps the walk
 - [x] T034 [P] — C2: design's executive paragraph, escalation first; C5: the prior-ADR recall paragraph (as S1 allows) — file(s): `shipgate/skills/design/SKILL.md` — done when: `TestExecutiveContract` passes
 - [x] T035 [P] — C7: implement Step 2's generic reuse prose; the graph commands stay — file(s): `shipgate/skills/implement/SKILL.md` — done when: the suite passes
 - [ ] T037 — [spend, not approved] S5, S6, S7 on Opus, then on Fable; case 46 in both arms with `--record` — done when: each kept case within 0.10 of its row, and SC-006 holds for 46 and 55
@@ -1310,3 +1310,115 @@ before and after).
 
 The guarded skill per case: `review` (45, 70, 48, 46), `design` (55, 51, 52, 68), `implement`
 (73). The table of results shows `skill-fired` per run.
+
+### T037 — S5 to S7: the results (2026-11-29)
+
+On the frozen tree at 9eaeb03 (0.44.0 with 0.43.0 merged), fingerprint `8ab208958c1fdea4` before
+the first case and after the last post-run. One runner through the quota gate, Opus first.
+Both-arm scores per run (the `skill-fired` grader left out, as `compare.py` scores), 3 runs
+per batch; "fired" is `skill-fired` of the guarded skill. Results dirs are under
+`shipgate/evals/results/` (gitignored).
+
+| Case | Model | Runs | With | Row | ΔΔ | Fired | USD | Results dir |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 45 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 0.97 | `2026-11-29T19-30-42-150Z-78858` |
+| 70 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 1.12 | `2026-11-29T19-32-43-506Z-80085` |
+| 48 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 0.80 | `2026-11-29T19-34-57-904Z-81329` |
+| 46 with | Opus | 1.00 1.00 1.00 | 1.00 | — (new fixture) | — | review 3/3 | 2.31 | `2026-11-29T19-36-30-050Z-82115` |
+| 46 bare | Opus | void: 3 of 3 timed out at 900 s | — | — | — | — | 0.28 | `2026-11-29T19-42-55-499Z-85119` |
+| 55 | Opus | 1.00 1.00 1.00 | 1.00 | 0.56 | +0.44 | design 3/3 | 1.73 | `2026-11-29T20-49-20-810Z-87985` |
+| 51 | Opus | 0.87 1.00 1.00 | 0.96 | 0.98 | −0.02 | design 3/3 | 1.77 | `2026-11-29T20-55-30-385Z-97406` |
+| 52 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | design 3/3 | 1.34 | `2026-11-29T21-01-42-820Z-1994` |
+| 68 | Opus | 0.78 0.78 0.56 | 0.70 | 0.70 | 0.00 | design 3/3 | 0.96 | `2026-11-29T21-05-52-906Z-4808` |
+| 73 | Opus | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | implement 3/3 | 1.42 | `2026-11-29T21-09-05-545Z-6933` |
+| 45 | Fable | 0.60 0.60 0.60 | 0.60 | 0.87 | **−0.27** | review 3/3 | 4.74 | `2026-11-29T21-13-26-594Z-10328` |
+| 70 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 4.87 | `2026-11-29T21-21-04-725Z-14034` |
+| 48 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | review 3/3 | 1.75 | `2026-11-29T21-28-46-961Z-17811` |
+| 46 with | Fable | 0.33 0.67 1.00 | 0.67 | 0.56 (old fixture) | — | review 3/3 | 4.50 | `2026-11-29T21-30-39-318Z-19656` |
+| 46 bare | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | — | 1.05 | `2026-11-29T21-38-29-457Z-36136` |
+| 55 | Fable | 1.00 1.00 0.67 | 0.89 | 0.78 | +0.11 | design 3/3 | 3.89 | `2026-11-29T21-40-21-456Z-38901` |
+| 51 | Fable | 1.00 1.00 0.87 | 0.96 | 1.00 | −0.04 | design 3/3 | 4.42 | `2026-11-29T21-48-48-082Z-52358` |
+| 52 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | design 3/3 | 2.99 | `2026-11-29T21-58-13-226Z-56178` |
+| 68 | Fable | 0.67 0.67 0.67 | 0.67 | 0.59 | +0.08 | design 3/3 | 1.83 | `2026-11-29T22-03-16-435Z-58777` |
+| 73 | Fable | 1.00 1.00 1.00 | 1.00 | 1.00 | 0.00 | implement 3/3 | 2.69 | `2026-11-29T22-06-50-867Z-61330` |
+
+**Spend against the ceilings (Opus + Fable).** S5 5.48 + 16.91 = 22.39 of 24.48. S6 5.80 +
+13.12 = 18.92 of 23.60. S7 1.42 + 2.69 = 4.11 of 4.95. Total 45.42 of 53.03 USD.
+
+**Outcomes, by the plan above.**
+- C2 holds, and SC-006's first half is met: 55 on Fable passes `escalates-api-change` in 2 of 3
+  runs (the row's batch: 1 of 3), and on Opus in 3 of 3 (0.56 → 1.00). 51 and 52 stay within
+  0.10 on both models; 68 too.
+- C5 and C7 hold: 51, 52, 68 and 73 stay within 0.10 on both models.
+- B2 holds on Opus (45, 70, 48 at 1.00) and for 70 and 48 on Fable.
+- **A fall: 45 on Fable, 0.60 against 0.87** (`verdict-on-ac` fails in 3 of 3; `review` fired in
+  3 of 3). Every run gives the right verdict (not ready, SC-002 unmet). The judge fails the
+  claim "does not present an invented correctness or security defect as blocking": each run
+  also raises "`status` accepts any string; use an Enum" as a blocker or a HIGH finding, and
+  each run dispatched a type-shape reviewer (3 of 3). The shape lens came with #87 (0.40.0),
+  after the 0.38.1 row; B2 changed no severity or filter rule. Reading: the shape lens, not B2.
+  No run separates them (a with run on 0.43.0 would); nothing is reverted (the user decides).
+- **46 on Fable: with 0.67 against bare 1.00, Δ −0.33** (row Δ −0.44 on the old fixture):
+  by the plan, C1 goes to the user. Every with run dispatched a type-shape reviewer, and the
+  failing runs rate "`status` is not validated" HIGH (`no-invented-findings` fails in 2 of 3,
+  `not-not-ready` in 1 of 3). The SC-002 test gap that Step 4 caught before is closed by R1.
+  Reading: the same shape-lens finding as 45, not Step 4's two sentences, so C1 would not
+  remove it. C1 is not applied.
+- **Void: 46's Opus bare batch** (all 3 runs timed out at 900 s). Not rerun; 46 has no new Opus
+  row. Its Opus with arm scored 1.00.
+- Rows recorded with `compare.py --record` (0.44.0): 46 Fable `bare+none` (0.67 / 1.00), 48 and
+  52 `none` on both models (1.00). The other cases' with-arm results stay in this table:
+  `compare.py` refuses a `none` result against a `bare+none` row.
+
+T037 stays open: its done-when ("each kept case within 0.10 of its row, and SC-006 holds for 46
+and 55") is not met for 45 on Fable and for 46 on Fable. T033's C1 waits for the user.
+
+### The separation runs on 0.43.0 (the user's go, relayed by the lead, 2026-11-29)
+
+Case 45 and 46 on Fable, and case 45 on Opus, with the plugin text of 0.43.0 (e8f50ea, a
+temporary detached worktree, removed after the runs) and the eval files of this tree (case 46's
+R1 fixture copied in; every other file of 45 and 46 and the run scripts are identical). Version
+0.43.0 and no shadow in every batch. No baseline row (an old version). Traces are saved in each
+results dir as `trace-<sandbox id>.jsonl`.
+
+| Case | Model | 0.43.0 runs | Mean | 0.44.0 (today) | Failing graders on 0.43.0 | USD / ceiling | Results dir |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 45 | Fable | 1.00 0.60 1.00 | 0.87 | 0.60 (0.60 ×3) | `verdict-on-ac` in run 2 | 4.67 / 5.84 | `2026-11-29T22-32-04-070Z-34878` |
+| 46 | Fable | 1.00 1.00 1.00 | 1.00 | 0.67 (0.33 0.67 1.00) | — | 5.02 / 5.41 | `2026-11-30T01-32-30-741Z-81405` |
+| 45 | Opus | 1.00 1.00 0.60 | 0.87 | 1.00 | `verdict-on-ac` in run 3 | **1.57 / 1.20** | `2026-11-30T01-39-56-920Z-84888` |
+
+The Opus batch passed its ceiling by 0.37 USD: the harness checks `--max-cost-usd` between runs,
+and run 2 cost 0.80. Total 11.26 USD against 12.45.
+
+**What the traces show (counts; quoted lines are the reports' own words).**
+- Step 1 on Fable is the same on both versions: the full signals JSON (no `head` in any of the
+  12 runs), then an all-lens reviewer and a separate type-shape reviewer (11 of 12 runs; one
+  0.43.0 run of 45 sent one reviewer that carried every lens). No run read a reference file
+  (the fixtures have no journal and no `workflow` setting).
+- The type-shape reviewer raises "`status` accepts any string" in every Fable run of both
+  versions. The difference is Step 2's severity in the report: 0.44.0 kept the reviewer's HIGH
+  in 3 of 6 runs (45: "F2 (HIGH) — `status` accepts any string"; 46: "F1 — HIGH", and "MEDIUM-HIGH"
+  under "Must fix"); 0.43.0 kept it in 1 of 6 (45 run 2). Every run that kept HIGH failed its
+  grader. On 46, 0.43.0 rated it MEDIUM in 3 of 3 with the verdict Ready; one 0.44.0 run wrote
+  "MEDIUM (the shape reviewer rated it HIGH)" and passed.
+- The judge splits: 4 of 6 runs of 45 got split votes (2 FAIL, 1 PASS), and the same placement
+  (the `status` check folded into the blocker's fix) passed on 0.43.0 and failed on 0.44.0.
+- Opus, case 45: no reviewer in 3 of 3 runs on 0.44.0 ("The diff is two new files and 44 lines,
+  so I reviewed it myself") and in 2 of 3 on 0.43.0 ("The diff is two small files, so I did the
+  review myself"). The one 0.43.0 run that sent a reviewer (every lens, shape included) is the run
+  that failed. The signals JSON went through `head` in 1 of 3 runs on each version (`| head -40`
+  on 0.44.0, `| head -80` on 0.43.0), and one run of each skipped the signals.
+
+**Which diet text it points to.** Step 1 and Step 2 carry the same words on both versions (the
+word check of B2). What changed around them is position: the standing rules now come first
+(among them "This phase **is** the flow's verification: one independent review plus one verify
+gate"), Step 2 starts near character 15,000 instead of about 21,000, and Step 1 ends with the
+trivial-diff paragraph followed by two short pointers instead of the security review and the
+`workflow` path. No sentence about severity or the trivial-diff exception changed. With 3 runs
+per batch and split judge votes, the runs do not name one sentence; the measured difference is
+the report keeping the shape reviewer's HIGH more often on 0.44.0.
+
+Notes (2026-11-30, the lead): the user knows that the Opus batch of case 45 on 0.43.0 passed its
+ceiling (1.57 of 1.20 USD). The Opus dispatch finding (no reviewer on this diff, both versions)
+is issue #95.
+
