@@ -625,7 +625,7 @@ class TestObserveScript(unittest.TestCase):
 
     def script(self, kind="closeout", forge="gh", **over):
         facts = {"stream": "feat/7-x", "branch": "feat/7-x", "base": "main",
-                 "url": "https://forge.invalid/o/r/pull/7", "project_dir": "/repo"}
+                 "url": "https://forge.invalid/o/r/pull/7", "repo_dir": "/repo"}
         facts.update(over)
         return self.j.observe_script(kind, facts, forge)
 
@@ -698,7 +698,7 @@ class TestObserveScript(unittest.TestCase):
         """F15: a newline in a value would split a line of the printed script."""
         for over in ({"branch": "feat/x\nrm -rf ~", "url": None},
                      {"url": "https://forge.invalid/o\r/pull/7"},
-                     {"project_dir": "/repo\n/x"}):
+                     {"repo_dir": "/repo\n/x"}):
             with self.subTest(over=over):
                 self.assertEqual(self.script(**over), self.j.NO_COMMAND)
 
@@ -708,6 +708,66 @@ class TestObserveScript(unittest.TestCase):
             "glab mr view")
         self.assertEqual(shlex.split(line)[:4], ["glab", "mr", "view", "7"])
         self.assertIn("-F json", line)
+
+    def test_glab_names_the_project_of_the_mr_url(self):
+        """#102: glab resolves a bare MR number against the current directory's
+        project, so the view names the project the recorded URL holds."""
+        for url, project in (
+                ("https://gitlab.forge.invalid/group/project/-/merge_requests/2",
+                 "https://gitlab.forge.invalid/group/project"),
+                ("https://gitlab.forge.invalid/group/sub/project/-/merge_requests/2/diffs",
+                 "https://gitlab.forge.invalid/group/sub/project"),
+                ("https://gitlab.forge.invalid/group/project/merge_requests/2?tab=x#n",
+                 "https://gitlab.forge.invalid/group/project"),
+                ("https://gitlab.forge.invalid:8443/group/it's me/-/merge_requests/2",
+                 "https://gitlab.forge.invalid:8443/group/it's me")):
+            with self.subTest(url=url):
+                line = self.line(self.script(forge="glab", url=url), "glab mr view")
+                self.assertEqual(shlex.split(line),
+                                 ["glab", "mr", "view", "2", "-R", project, "-F", "json",
+                                  ">", "$d/forge.json"])
+
+    def test_glab_without_an_mr_path_lists_the_branch(self):
+        for url in ("https://gitlab.forge.invalid/group/project",
+                    "https://gitlab.forge.invalid/-/merge_requests/2"):
+            with self.subTest(url=url):
+                text = self.script(forge="glab", url=url)
+                self.assertNotIn("glab mr view", text)
+                self.assertNotIn(" -R ", text)
+                self.assertIn("--source-branch=feat/7-x",
+                              shlex.split(self.line(text, "glab mr list")))
+
+    def test_a_user_or_a_token_in_the_mr_url_never_reaches_glab(self):
+        """A recorded URL may carry userinfo; the view never prints it."""
+        for url in ("https://user:secret@gitlab.forge.invalid/g/p/-/merge_requests/2",
+                    "https://secret@gitlab.forge.invalid/g/p/-/merge_requests/2"):
+            with self.subTest(url=url):
+                text = self.script(forge="glab", url=url)
+                self.assertNotIn("secret", text)
+                self.assertNotIn("glab mr view", text)
+                self.assertIn("--source-branch=feat/7-x",
+                              shlex.split(self.line(text, "glab mr list")))
+
+    def test_an_mr_number_is_ascii_digits_only(self):
+        text = self.script(forge="glab",
+                           url="https://gitlab.forge.invalid/g/p/-/merge_requests/\u0662")
+        self.assertNotIn("glab mr view", text)
+
+    def test_a_url_that_is_not_https_never_reaches_glab(self):
+        for url in ("--repo=x/y/-/merge_requests/2",
+                    "http://gitlab.forge.invalid/g/p/-/merge_requests/2",
+                    "-Rhttps://gitlab.forge.invalid/g/p/-/merge_requests/2"):
+            with self.subTest(url=url):
+                text = self.script(forge="glab", url=url)
+                self.assertNotIn("glab mr view", text)
+                self.assertNotIn("-R", text)
+                self.assertNotIn("forge.invalid", text)
+
+    def test_the_gh_line_is_unchanged(self):
+        line = self.line(self.script(), "gh pr view")
+        self.assertEqual(shlex.split(line),
+                         ["gh", "pr", "view", "https://forge.invalid/o/r/pull/7", "--json",
+                          self.j.GH_PR_FIELDS, ">", "$d/forge.json"])
 
     def test_glab_without_a_url_lists_the_branch(self):
         line = self.line(self.script(forge="glab", url=None), "glab mr list")
@@ -791,9 +851,12 @@ class CloseoutCase(unittest.TestCase):
         env["CLAUDE_CONFIG_DIR"] = str(self.user)
         return isolated_env(env)  # HOME too (#81: the run log)
 
+    # The session's working directory; None is the project root.
+    cwd = None
+
     def run_j(self, *args, rc=None):
         proc = subprocess.run([sys.executable, str(JOURNAL), *map(str, args)],
-                              cwd=str(self.root), env=self.env(),
+                              cwd=str(self.cwd or self.root), env=self.env(),
                               capture_output=True, text=True)
         if rc is not None:
             self.assertEqual(proc.returncode, rc, proc.stdout + proc.stderr)
@@ -1191,6 +1254,85 @@ class TestCloseout(CloseoutCase):
 
     def test_an_unknown_stream_exits_1(self):
         self.run_j("closeout", "--stream", "feat/nope", rc=1)
+
+
+class TestTheStreamRepository(CloseoutCase):
+    """#102: the git steps run in the repository of the session's working directory,
+    not in the directory of the settings file. The umbrella (the project root) and the
+    nested repository are directories with a `.git` entry; no git runs."""
+
+    GITLAB = "https://gitlab.forge.invalid/group/project/-/merge_requests/2"
+
+    def setUp(self):
+        super().setUp()
+        (self.root / ".git").mkdir()
+        self.nested = self.root / "nested"
+        (self.nested / ".git").mkdir(parents=True)
+        (self.nested / "src").mkdir()
+
+    def cd_line(self, text):
+        found = [line.strip() for line in text.splitlines()
+                 if line.strip().startswith("cd ")]
+        self.assertEqual(len(found), 1, text)
+        return shlex.split(found[0])
+
+    def test_a_nested_repository_is_the_one_observed(self):
+        for cwd in (self.nested, self.nested / "src"):
+            with self.subTest(cwd=cwd):
+                self.cwd = cwd
+                self.assertEqual(self.cd_line(self.closeout()),
+                                 ["cd", str(self.nested), "||", "exit", "1"])
+
+    def test_a_linked_worktree_is_the_one_observed(self):
+        """A linked worktree's `.git` is a file."""
+        tree = self.root / "wt"
+        tree.mkdir()
+        (tree / ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+        self.cwd = tree
+        self.assertEqual(self.cd_line(self.closeout())[1], str(tree))
+
+    def test_the_umbrella_itself_is_observed_from_its_own_directories(self):
+        plain = self.root / "docs"
+        plain.mkdir()
+        for cwd in (self.root, plain):
+            with self.subTest(cwd=cwd):
+                self.cwd = cwd
+                self.assertEqual(self.cd_line(self.closeout())[1], str(self.root))
+
+    def test_outside_any_repository_the_settings_directory_is_used(self):
+        shutil.rmtree(str(self.root / ".git"))
+        plain = self.root / "plain"
+        plain.mkdir()
+        self.cwd = plain
+        self.assertEqual(self.cd_line(self.closeout())[1], str(self.root))
+
+    def test_the_sweep_observes_the_same_repository(self):
+        self.cwd = self.nested / "src"
+        text = self.run_j("sweep", rc=0).stdout
+        self.assertEqual(self.cd_line(text)[1], str(self.nested))
+
+    def test_the_glab_view_names_the_project_from_the_nested_repository(self):
+        self.URL = self.GITLAB
+        self.opened()
+        self.cwd = self.nested
+        text = self.closeout()
+        self.assertEqual(self.cd_line(text)[1], str(self.nested))
+        line = [line.strip() for line in text.splitlines() if "glab mr view" in line]
+        self.assertEqual([shlex.split(x) for x in line],
+                         [["glab", "mr", "view", "2", "-R",
+                           "https://gitlab.forge.invalid/group/project", "-F", "json",
+                           ">", "$d/forge.json"]])
+
+    def test_with_no_worktree_observed_the_commands_run_in_the_nested_repository(self):
+        """The rerun's main worktree comes from `worktrees.txt`; with none observed it
+        is the nested repository, not the settings directory."""
+        self.opened()
+        self.cwd = self.nested
+        d = self.observed(worktree=False)
+        (d / "worktrees.txt").write_text("", encoding="utf-8")
+        text = self.closeout("--observed", d)
+        self.assertIn(f"git -C {shlex.quote(str(self.nested))} branch -d feat/7-x", text)
+        self.assertNotIn(f"git -C {shlex.quote(str(self.root))} ", text)
 
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")

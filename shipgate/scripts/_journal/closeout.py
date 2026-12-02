@@ -9,7 +9,8 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import (
-    Any, Callable, Dict, List, Literal, Optional, Sequence, Set, Tuple, TypedDict,
+    Any, Callable, Dict, List, Literal, NamedTuple, Optional, Sequence, Set, Tuple,
+    TypedDict,
 )
 from urllib.parse import urlsplit
 
@@ -19,7 +20,9 @@ from .vocab import (
 )
 from .plugin import _config, _journal_prefix, NO_COMMAND
 from .text import _clip, _one_line, _printable, _short_ts, _string_or_none
-from .project import _config_files, _config_label, project_settings, require_setting
+from .project import (
+    _config_files, _config_label, nearest_repo, project_settings, require_setting,
+)
 from .store import _parse_ts, list_streams, read_events
 from .fold import _newest_string, fold_stream, is_work_stream
 from .append import append_event
@@ -340,9 +343,32 @@ SWEEP_GH_LIMIT = 1000
 SWEEP_GLAB_PER_PAGE = 100
 
 
-def _glab_iid(url: Optional[str]) -> Optional[str]:
-    match = re.search(r"/merge_requests/(\d+)(?:[/?#]|$)", url or "")
-    return match.group(1) if match else None
+class GlabMr(NamedTuple):
+    iid: int
+    project_url: str  # https://<host>[:port]/<namespace>/<project>, no userinfo
+
+
+def _glab_mr(url: Optional[str]) -> Optional[GlabMr]:
+    """The MR number and the project URL of a GitLab MR URL that ``_forge_url`` passed
+    (#102): glab resolves a bare number against the current directory's project, so
+    the view names the project. None when the path holds no project before
+    ``/merge_requests/<n>``, or the host part carries a user or a token."""
+    try:
+        parts = urlsplit(url or "")
+    except ValueError:
+        return None
+    match = re.match(r"^(/.+?)(?:/-)?/merge_requests/([0-9]+)(?:/.*)?$", parts.path)
+    if (not parts.netloc or "@" in parts.netloc or not match
+            or "-" in match.group(1).split("/")):
+        return None
+    return GlabMr(int(match.group(2)), f"https://{parts.netloc}{match.group(1)}")
+
+
+def repo_dir(project_dir: Path, start: Optional[Path] = None) -> Path:
+    """The repository the close-out's git steps read (#102): ``nearest_repo`` from the
+    session's working directory, the rule the config layers use, else the project
+    root. No subprocess: journal.py runs no git (ADR 0025)."""
+    return nearest_repo(project_dir, start) or project_dir.resolve()
 
 
 def _forge_url(url: Any) -> Optional[str]:
@@ -355,7 +381,7 @@ def observe_script(kind: str, facts: Dict[str, Any], forge: Optional[str]) -> st
     """The shell text that writes the evidence files into a fresh directory (ADR 0025).
 
     ``kind`` is ``closeout`` (one stream: ``branch``, ``url``) or ``sweep`` (one list
-    query for every stream). ``facts`` carries ``project_dir`` too. ``forge`` is ``gh``,
+    query for every stream). ``facts`` carries ``repo_dir`` too. ``forge`` is ``gh``,
     ``glab`` or None (git evidence only). The integration branch is git's: the script
     reads ``origin/HEAD``, else uses ``main``, and writes it to ``base.txt`` beside the
     base's first-parent line. Every value is shell-quoted. The last line prints the
@@ -365,7 +391,7 @@ def observe_script(kind: str, facts: Dict[str, Any], forge: Optional[str]) -> st
     url = _forge_url(facts.get("url"))
     lines = [
         'd=$(mktemp -d "${TMPDIR:-/tmp}/shipgate-observe.XXXXXX") || exit 1',
-        f"cd {q(str(facts['project_dir']))} || exit 1",
+        f"cd {q(str(facts['repo_dir']))} || exit 1",
     ]
     out = '> "$d/forge.json"'
     if forge == "gh":
@@ -378,11 +404,11 @@ def observe_script(kind: str, facts: Dict[str, Any], forge: Optional[str]) -> st
             lines.append(f"gh pr list {q('--head=' + facts['branch'])} --state all "
                          f"--json {GH_PR_FIELDS} {out}")
     elif forge == "glab":
-        iid = _glab_iid(url)
+        mr = _glab_mr(url)
         if kind == "sweep":
             lines.append(f"glab mr list --all --per-page {SWEEP_GLAB_PER_PAGE} -F json {out}")
-        elif iid:
-            lines.append(f"glab mr view {iid} -F json {out}")
+        elif mr:
+            lines.append(f"glab mr view {mr.iid} -R {q(mr.project_url)} -F json {out}")
         else:
             lines.append(f"glab mr list {q('--source-branch=' + facts['branch'])} --all "
                          f"-F json {out}")
@@ -557,8 +583,8 @@ def build_closeout(
     # Read before the URL: a bad setting stops every close-out, not only some.
     configured = configured_forge(project_dir, start)
     forge = forge_from_url(pr.get("url")) or configured
-    facts = {"stream": stream, "branch": stream, "url": pr.get("url"),
-             "project_dir": str(project_dir)}
+    repo = str(repo_dir(project_dir, start))
+    facts = {"stream": stream, "branch": stream, "url": pr.get("url"), "repo_dir": repo}
     report_to = _newest_string(events, "report_to")
     plan: Dict[str, Any] = {
         "stream": stream, "version": folded["version"], "state": "needs-evidence",
@@ -582,7 +608,7 @@ def build_closeout(
     plan["state"] = "ready"
     refs = evidence["refs"] or {}
     trees = evidence["worktrees"] or []
-    main = trees[0]["path"] if trees else str(project_dir)
+    main = trees[0]["path"] if trees else repo
     base = merge["base"]
     steps: List[CloseoutStep] = []
 
@@ -803,7 +829,8 @@ def build_sweep(conn: sqlite3.Connection, project_dir: Path, db_path: Path,
                             "observed": str(observed) if observed else None,
                             "prefix": " ".join(_journal_prefix(db_path))}
     if observed is None:
-        plan["observe"] = observe_script("sweep", {"project_dir": str(project_dir)}, forge)
+        plan["observe"] = observe_script(
+            "sweep", {"repo_dir": str(repo_dir(project_dir, start))}, forge)
         return plan
     plan["state"] = "ready"
     at = observed_at(observed)

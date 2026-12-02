@@ -2,6 +2,23 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.47.1 — the close-out and the sweep observe the repository of the session's working
+directory, and the GitLab view names the MR's project (#102).
+
+**The repository (#102).** The observe script of `journal.py closeout` and `journal.py sweep`
+ran its git steps in the directory of the settings file. A nested repository that takes its
+umbrella's settings then read the umbrella: its refs, its merges and its worktree list. The
+script now runs them in the nearest directory with a `.git` entry from the session's working
+directory up to the project root, the same rule the config layers use. Outside any
+repository below the project root, it uses the project root as before. With no worktree
+observed, the plan's worktree and branch commands use the same repository.
+
+**The GitLab view (#102).** The script ran `glab mr view <n>`, and glab took the project from
+the current directory. It now runs `glab mr view <n> -R <project URL>`, with the project URL
+taken from the recorded MR URL and shell-quoted. The URL still reaches glab only when it
+starts with `https://`. A URL with a user or a token before the host never reaches
+the script: the view then falls back to `glab mr list` by branch. The gh view is unchanged.
+
 v0.47.0 — the review report keeps the shape finder's own text and leaves out its clean list (#87,
 [ADR 0037's report-step amendment](docs/adr/0037-a-shape-lens-reviews-the-type-surface-and-proposes-the-shape.md#amendment-2026-11-30-the-report-step)).
 

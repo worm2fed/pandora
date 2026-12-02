@@ -213,6 +213,26 @@ def _config_label(config: Any, project_dir: Path) -> str:
         return config.path.name
 
 
+def nearest_repo(project_dir: Path, start: Optional[Path] = None) -> Optional[Path]:
+    """The nearest directory from ``start`` up to the project root that holds a ``.git``
+    entry (a linked worktree's ``.git`` is a file, and counts). None when there is no
+    such directory, or ``start`` lies outside the project root. None for ``start`` reads
+    the root only. No subprocess."""
+    root = project_dir.resolve()
+    try:
+        here = (start or root).resolve()
+    except (OSError, RuntimeError):
+        here = root
+    if here != root and root not in here.parents:
+        return None
+    for directory in [here, *here.parents]:
+        if os.path.lexists(str(directory / ".git")):
+            return directory
+        if directory == root:
+            break
+    return None
+
+
 def config_candidates(project_dir: Path,
                       start: Optional[Path] = None) -> List[Tuple[Path, str]]:
     """ADR 0018's layer list as journal.py sees it, nearest first, for
@@ -233,7 +253,7 @@ def config_candidates(project_dir: Path,
         return [(root / _config.CONFIG_RELPATH, _config.ROLE_PROJECT)]
     chain = [here] + [parent for parent in here.parents if root in parent.parents]
     chain = chain + [root] if chain[-1] != root else chain
-    repo = next((d for d in chain if os.path.lexists(str(d / ".git"))), None)
+    repo = nearest_repo(root, here)
     if repo is None or repo == root:
         return [(directory / _config.CONFIG_RELPATH, _config.ROLE_PROJECT)
                 for directory in chain]
