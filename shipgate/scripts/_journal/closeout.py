@@ -431,11 +431,13 @@ def observe_script(kind: str, facts: Dict[str, Any], forge: Optional[str]) -> st
         # from the linked worktree whose branch is the stream. The file is kept only
         # when git succeeds, so a failure reads as not observed. `--untracked-files`
         # overrides `status.showUntrackedFiles=no`, which hides ignored files too (F61).
+        # `--no-optional-locks`: a read never rewrites the index, so a kill mid-call
+        # leaves no stale `index.lock` (#107).
         where = q("branch refs/heads/" + facts["branch"])
         lines += [
             f"w=$(awk -v b={where} '$1 == \"worktree\" {{ n++; p = substr($0, 10) }} "
             "n > 1 && $0 == b { print p }' \"$d/worktrees.txt\")",
-            'if [ -n "$w" ]; then git -C "$w" status --porcelain --ignored '
+            'if [ -n "$w" ]; then git --no-optional-locks -C "$w" status --porcelain --ignored '
             '--untracked-files=normal > "$d/ws.tmp" && mv "$d/ws.tmp" '
             '"$d/worktree-status.txt"; fi',
         ]
@@ -511,12 +513,18 @@ class CloseoutStep(TypedDict):
     approves: Optional[str]
 
 
-def _git(tree: str, *args: str) -> str:
-    return " ".join(["git", "-C", shlex.quote(tree), *(shlex.quote(a) for a in args)])
+# A write takes git's locks; a read skips the optional index lock, so a kill mid-call
+# leaves no stale `index.lock` (#107).
+GitLocks = Literal["take", "skip"]
+
+
+def _git(tree: str, *args: str, locks: GitLocks) -> str:
+    head = ["git", "--no-optional-locks"] if locks == "skip" else ["git"]
+    return " ".join([*head, "-C", shlex.quote(tree), *(shlex.quote(a) for a in args)])
 
 
 def _clean(tree: str) -> str:
-    return f'test -z "$({_git(tree, "status", "--porcelain")})"'
+    return f'test -z "$({_git(tree, "status", "--porcelain", locks="skip")})"'
 
 
 def _held_files(files: Optional[List[str]]) -> str:
@@ -652,11 +660,11 @@ def build_closeout(
     elif base_tree is not None:
         add("run", f"update {base} where it is checked out, on a clean tree only",
             _printable(f"{_clean(base_tree)} && "
-                       + _git(base_tree, "merge", "--ff-only", f"origin/{base}")),
+                       + _git(base_tree, "merge", "--ff-only", f"origin/{base}", locks="take")),
             bare=True)
     else:
         add("run", f"update {base}, which no worktree has checked out",
-            _printable(_git(main, "fetch", "origin", f"{base}:{base}")), bare=True)
+            _printable(_git(main, "fetch", "origin", f"{base}:{base}", locks="take")), bare=True)
     # 4. The project's own steps.
     for rule in closeout_rules(project_dir, start):
         add("ask", f"{rule['label']}: {rule['action']}  (Close-out, {rule['source']})",
@@ -672,14 +680,14 @@ def build_closeout(
     in_main = bool(trees) and trees[0]["branch"] == branch
     squash = bool(merge["squash"] and local is not None and merge["head_oid"])
     squash_command = (_printable(_git(main, "update-ref", "-d", branch_ref,
-                                      merge["head_oid"])) if squash else None)
+                                      merge["head_oid"], locks="take")) if squash else None)
     parts: List[str] = []
     if tree is not None:
-        parts.append(_git(main, "worktree", "remove", tree))
+        parts.append(_git(main, "worktree", "remove", tree, locks="take"))
     elif in_main:
-        parts += [_clean(main), _git(main, "switch", base)]
+        parts += [_clean(main), _git(main, "switch", base, locks="take")]
     if local is not None and squash_command is None:
-        parts.append(_git(main, "branch", "-d", branch))
+        parts.append(_git(main, "branch", "-d", branch, locks="take"))
     last_command = _printable(" && ".join(parts)) or NO_COMMAND
     files = evidence["worktree_files"]
     remove_step: Optional[int] = None

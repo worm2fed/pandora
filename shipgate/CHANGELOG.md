@@ -2,6 +2,25 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.47.2 — the close-out's read-only git commands no longer rewrite the index (#107).
+
+**The index lock (#107).** `git status` refreshes stale stat data and writes the index back
+through `.git/index.lock`. A process killed between the lock's creation and its rename leaves
+a stale lock, and every later index write in that repository fails. The close-out printed
+two such reads: the observe script's `git status --porcelain --ignored` and the clean-tree
+check `test -z "$(git -C <tree> status --porcelain)"`. Both now run as
+`git --no-optional-locks -C <tree> status ...`, so they leave the index as it is. The
+writes keep their lock: `merge --ff-only`, `fetch`, `worktree remove`, `switch`,
+`branch -d` and `update-ref`.
+
+**Not changed: the skill lines.** Five skill lines still tell the session to run a plain
+`git status` or `git diff` against the working tree. Porcelain `git diff` ignores
+`--no-optional-locks`; the forms that do keep the index (`git --no-optional-locks status`,
+`git -c diff.autoRefreshIndex=false diff`, `git diff-index -p`) are not auto-allowed by
+Claude Code 2.1.335 in the default permission mode, while the plain forms are. A permission
+prompt in every review costs more than a rare stale lock, so the lines stay. The worklog
+lists them.
+
 v0.47.1 — the close-out and the sweep observe the repository of the session's working
 directory, and the GitLab view names the MR's project (#102).
 

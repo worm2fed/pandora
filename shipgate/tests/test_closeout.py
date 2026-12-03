@@ -657,8 +657,8 @@ class TestObserveScript(unittest.TestCase):
         succeeds; the sweep's script does not."""
         text = self.script()
         line = self.line(text, "status --porcelain --ignored")
-        self.assertIn('git -C "$w" status --porcelain --ignored --untracked-files=normal',
-                      line)
+        self.assertIn('git --no-optional-locks -C "$w" status --porcelain --ignored '
+                      '--untracked-files=normal', line)
         self.assertIn('"$d/worktree-status.txt"', line)
         self.assertIn("'branch refs/heads/feat/7-x'", self.line(text, "awk"))
         self.assertLess(text.index("worktrees.txt"), text.index("worktree-status.txt"))
@@ -976,8 +976,8 @@ class TestCloseout(CloseoutCase):
         self.assertEqual(kinds, ["skip", "run", "run", "ask", "ask", "run", "run"], text)
         self.assertIn("capture-done is recorded and the ledger is empty", steps[0])
         self.assertIn("--type=flow-completed", steps[1])
-        self.assertIn(f'test -z "$(git -C {MAIN_TREE} status --porcelain)" && git -C '
-                      f"{MAIN_TREE} merge --ff-only origin/main", steps[2])
+        self.assertIn(f'test -z "$(git --no-optional-locks -C {MAIN_TREE} status --porcelain)"'
+                      f" && git -C {MAIN_TREE} merge --ff-only origin/main", steps[2])
         self.assertIn("Tag the release", steps[3])
         self.assertIn("Prune", steps[4])
         self.assertIn("report to lead t2 (send t2)", steps[5])
@@ -1224,8 +1224,9 @@ class TestCloseout(CloseoutCase):
             f"worktree {MAIN_TREE}\nHEAD {HEAD}\nbranch refs/heads/feat/7-x\n",
             encoding="utf-8")
         last = self.steps(self.closeout("--observed", d))[-1]
-        self.assertIn(f'test -z "$(git -C {MAIN_TREE} status --porcelain)" && git -C '
-                      f"{MAIN_TREE} switch main && git -C {MAIN_TREE} branch -d feat/7-x",
+        self.assertIn(f'test -z "$(git --no-optional-locks -C {MAIN_TREE} status --porcelain)"'
+                      f" && git -C {MAIN_TREE} switch main"
+                      f" && git -C {MAIN_TREE} branch -d feat/7-x",
                       last)
 
     def test_no_force_flag_anywhere(self):
@@ -1597,6 +1598,93 @@ class TestCloseoutInScratchRepos(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(self.git(self.main, "branch", "--show-current").stdout.strip(),
                          "feat/7-inplace")
+
+
+class TestReadOnlyGitKeepsTheIndex(unittest.TestCase):
+    """#107: the close-out's printed read-only git commands never rewrite `.git/index`.
+    A plain `git status` refreshes stale stat data and writes the index back through
+    `.git/index.lock`; a kill in between leaves a stale lock. Each command runs against a
+    fresh repository whose committed file has a future mtime; the control runs the same
+    command without the guard and must change the index, so the setup can catch a write."""
+
+    GUARD = "git --no-optional-locks "
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j = load_journal_module()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        (self.tmp / ".gitconfig").write_text("", encoding="utf-8")
+        self.env = {k: v for k, v in os.environ.items()
+                    if k != SESSION_ENV and not k.startswith("GIT_")}
+        self.env.update({
+            "HOME": str(self.tmp), "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": str(self.tmp / ".gitconfig"),
+            "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.invalid",
+            "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.invalid",
+        })
+
+    def stale_repo(self, name):
+        """A repository with one committed file whose index stat data is stale."""
+        repo = self.tmp / name
+        repo.mkdir()
+        (repo / "a").write_text("a\n", encoding="utf-8")
+        for args in (("init", "-q"), ("add", "a"), ("commit", "-q", "-m", "a")):
+            proc = subprocess.run(["git", *args], cwd=str(repo), env=self.env,
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        later = datetime(2030, 1, 1, tzinfo=timezone.utc).timestamp()
+        os.utime(repo / "a", (later, later))
+        return repo
+
+    def index_after(self, command, repo, **env):
+        """Run `command` through bash; return (index before, index after, the process)."""
+        before = (repo / ".git" / "index").read_bytes()
+        proc = subprocess.run(["bash", "-c", command], cwd=str(self.tmp),
+                              env=dict(self.env, **env), capture_output=True, text=True)
+        return before, (repo / ".git" / "index").read_bytes(), proc
+
+    def unguarded(self, command):
+        self.assertIn(self.GUARD, command)
+        return command.replace(self.GUARD, "git ")
+
+    def observe_line(self):
+        facts = {"stream": "feat/7-x", "branch": "feat/7-x", "base": "main",
+                 "url": "https://forge.invalid/o/r/pull/7", "repo_dir": "/repo"}
+        found = [line for line in self.j.observe_script("closeout", facts, "gh").splitlines()
+                 if "status --porcelain --ignored" in line]
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def test_the_observe_scripts_status_keeps_the_index(self):
+        line = self.observe_line()
+        out = self.tmp / "observed"
+        out.mkdir()
+        repo = self.stale_repo("guarded")
+        before, after, proc = self.index_after(line, repo, w=str(repo), d=str(out))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((out / "worktree-status.txt").exists(), proc.stderr)
+        self.assertTrue(before == after, "the command rewrote .git/index")
+        control = self.stale_repo("control")
+        before, after, proc = self.index_after(self.unguarded(line), control,
+                                               w=str(control), d=str(out))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(before == after, "the control left .git/index as it was")
+
+    def test_the_clean_tree_check_keeps_the_index(self):
+        repo = self.stale_repo("guarded")
+        command = self.j._clean(str(repo))
+        before, after, proc = self.index_after(command, repo)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(before == after, "the command rewrote .git/index")
+        control = self.stale_repo("control")
+        before, after, proc = self.index_after(self.unguarded(self.j._clean(str(control))),
+                                               control)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(before == after, "the control left .git/index as it was")
 
 
 class TestSweep(CloseoutCase):
