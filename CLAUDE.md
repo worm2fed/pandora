@@ -48,6 +48,12 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   two appends prune it (ADR 0032, amended by #81). A test still gives a process its own
   temporary directories when it needs isolation from other tests, as `run_journal` in
   `shipgate/tests/test_journal.py` and `run_hook` in `shipgate/tests/test_hooks.py` do.
+- A shipgate test of code that finds a directory from the working directory (the project
+  root, the repository, the config layers) uses a nested layout: an umbrella with
+  `.claude/shipgate.json` and a nested repository below it, the working directory in the
+  nested one. With one directory as both the settings directory and the repository root,
+  a test cannot tell them apart (#102; `TestTheStreamRepository` in
+  `shipgate/tests/test_closeout.py`).
 - A move of skill text into `references/` keeps every word: compare word counts against
   `main` after each move. Only cross-references may change; the worklog names each one.
 - Plugins are independent: read the plugin's own `README.md` / `CHANGELOG.md` before
