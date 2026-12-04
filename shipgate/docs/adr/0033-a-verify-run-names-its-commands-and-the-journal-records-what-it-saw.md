@@ -2,7 +2,7 @@
 type: adr
 title: "0033. A verify-run names its commands, and the journal records what it saw"
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-12-04
 tags:
   - adr
   - shipgate
@@ -10,11 +10,12 @@ tags:
   - verify
 status: accepted
 date: 2026-11-25
-issue: "#27 (shipgate), child of #37; amended by #81"
+issue: "#27 (shipgate), child of #37; amended by #81 and #104"
 related:
   - "../prd/observed-verify-run.md"
   - "../prd/observed-verify-run.worklog.md"
   - "../prd/observed-run-match.worklog.md"
+  - "../prd/unobserved-cause.worklog.md"
   - "./0032-the-bash-hooks-log-each-observed-run-by-session.md"
   - "./0031-a-ui-task-is-done-with-screenshots-on-disk.md"
   - "./0020-the-stop-gate-binds-a-worklog-the-way-position-does.md"
@@ -218,3 +219,97 @@ not observed: `pytest -q` — its newest run in this session exited 1, not 0 (st
 
 What is stored does not change: `observed`, `contradicted`, the gates and `stats` read the
 same keys as before. Rows stored before this change are not rewritten.
+
+## Amendment (2026-12-04, #104): the row stores why it was not observed
+
+**Context.** Issue #104 reported 16 `verify-run` rows in a production project that were
+stored `observed: false` after a `/clear`, although the runs were real. The first reading
+was a stale session id: the Bash shell would keep the old `CLAUDE_CODE_SESSION_ID` after a
+`/clear`, while the hooks log under the new one.
+
+- A probe on 2026-12-04 (Claude Code 2.1.336, Haiku, a nested interactive session under a
+  pty, 13 cases) did not show it. The cases were `/clear`, `/compact`, `/resume`, `/branch`,
+  `--resume --fork-session`, a start with an id already in the environment, a subagent's
+  Bash call, the user's real `HOME` and shell profile, and a SessionStart hook that writes
+  the id into `CLAUDE_ENV_FILE` at startup only. In each case the shell's id, the hook
+  payload's `session_id` and the run log's file name were the same.
+- The reporting project's own journal and transcripts then gave the cause. Both sessions
+  logged their runs under their own ids. The 16 rows cited other text than the Bash calls
+  that ran: a pipe and a chained `echo` cut away, a command shortened with an ellipsis, a
+  placeholder in place of a path. The append printed the `unmatched` notice each time.
+- The journal kept no trace of that notice. Only the transcripts could tell a mis-cited
+  command from a session that has no log. In this repository's journal, 34 of 177 rows that
+  carry `observed` are false. 15 of the 16 sessions behind them also have observed rows, so
+  those sessions had a log, and their misses are per command.
+
+The user decided on 2026-12-04, relayed by the lead: store the cause, then close the issue.
+
+**Decision.** The journal owns a third key on a `verify-run`, `unobserved`. Its value names
+why the row is not observed:
+
+- `no-session`: the shell has no `CLAUDE_CODE_SESSION_ID` that is a plain token.
+- `no-log`: the session has no log file under the runs root, or there is no runs root.
+- `unmatched`: the log was read, and it holds no foreground run of the command's key (or
+  the command could not be hashed).
+
+The value is the cause that `observe` already computes for the notice (the amendment of
+#81). The rules:
+
+- The key is set when at least one command is unmatched. With no session id or no log,
+  every command is unmatched, and the value is that cause. With a log, the value is
+  `unmatched`.
+- The key is left out when every command is matched, when every command that is not
+  matched is contradicted (`contradicted: true` already says why), and when `commands` is
+  empty (the row names no command, and `scope` says what was checked).
+- A row with one unmatched and one contradicted command stores both `unobserved:
+  "unmatched"` and `contradicted: true`.
+- Like `observed` and `contradicted`, the key is set after the cap check, and a value the
+  caller sent is dropped on every `verify-run`, forced or not.
+- `journal.py stats --json` counts the rows by value, per stream and in the totals, in
+  `verify_unobserved_by`: a map with the three values as keys, each with 0 when no row
+  stores it. A stored value outside the three is not counted. A row that is only
+  contradicted, a row with an empty list and a row from before this change store no value,
+  so the map's sum can be lower than `verify_unobserved`. The table and its footer line do
+  not change.
+- The three values are declared once, as the `Literal` `UnobservedCause` in
+  `scripts/_journal/vocab.py`, with `NoMatchCause` for the first two.
+- The notice for `unmatched` says in plainer words what the "exact command" is:
+
+```text
+not observed: `pytest -q` — no foreground Bash call in this session's log has exactly this text; run the command alone in one call, with no pipe and no chained command, and cite that call as typed; a call past the Bash time limit moves to the background and is never seen
+```
+
+**What does not change.** The session whose log the append reads (the shell's
+`CLAUDE_CODE_SESSION_ID`), the labels and `recorded_by` (ADR 0005, ADR 0010), the match, the
+run log (ADR 0032), the other three notice lines, and the gates: no gate reads `observed`,
+`contradicted` or `unobserved`. Rows stored before this change are not rewritten, and
+`stats` does not count them by cause.
+
+**Alternatives considered.**
+
+- **Find the session's log from the hook side**: the log that holds the start row of this
+  append's own command, a file that maps `CLAUDE_PID` to the payload's session id, or the
+  logs of both ids. Rejected: the split it would fix did not show in 13 cases, and the
+  reported case had none. The shell carries no tool-use id, so each form needs a second
+  writer in the hooks or a heuristic, which the amendment of #81 to ADR 0032 already
+  rejected as guessing code.
+- **A freshness fact**: whether the shell's own log got a row in the last seconds, to tell a
+  split from a mis-cited command. Rejected by the user: the split is not shown, and the
+  reported case is evidence against it.
+- **A notice that names `/clear`.** Rejected for the same reason.
+- **A cause per command** (`commands[].unobserved`). Rejected, as the base decision rejected
+  `commands[].observed`: the notice names each command when it matters, and `stats` needs
+  one key per row.
+- **A value for a contradicted row or an empty list** (`contradicted`, `no-commands`).
+  Rejected: `contradicted: true` and `commands: []` already state those facts, and one fact
+  takes one key.
+
+**Consequences.**
+
+- The next report of "not observed" can be read from the journal alone: `stats --json`
+  splits the false rows by cause, and each row names its own.
+- The verify skill, the README and the glossary name the new key.
+- Issue #104 closes with this change. The split question opens again only with evidence: a
+  row that stores `no-log` for a session that ran its commands in the foreground, or
+  `unmatched` for a Bash call cited exactly as typed. A split after a `/clear` would show as
+  `unmatched`, because the old id's log exists.

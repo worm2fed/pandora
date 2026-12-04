@@ -745,6 +745,44 @@ class TestStatsObserved(JournalTestCase):
         self.assertEqual(lines[-1], "observed verify runs: 3 of 6 recorded · "
                                     "2 contradicted · 4 not recorded")
 
+    def test_the_rows_not_observed_by_the_cause_they_store(self):
+        """#104: `verify_unobserved_by` counts the rows stored `observed: false` by their
+        `unobserved` value, per stream and in the totals. A row with no value (before
+        #104, a contradicted or an empty row), an empty value, a value outside the three
+        causes and a value on an observed row are not counted there. Each of the three
+        causes is always a key, with 0 when no row stores it (review round 1, F3). The text
+        output does not change."""
+        before = self.journal("--db", self.db, "stats", rc=OK).stdout
+        none = {"no-session": 0, "no-log": 0, "unmatched": 0}
+        self.assertEqual(self.stats()["totals"]["verify_unobserved_by"], none)
+        for row in self.stats()["streams"]:
+            self.assertEqual(row["verify_unobserved_by"], none)
+        for stream, marks in (
+                ("feature/x", {"observed": False, "unobserved": "unmatched"}),
+                ("feature/x", {"observed": False, "unobserved": "unmatched",
+                               "contradicted": True}),
+                ("feature/x", {"observed": False, "unobserved": "no-log"}),
+                ("feature/y", {"observed": False, "unobserved": "no-session"}),
+                ("feature/y", {"observed": True, "unobserved": "no-log"}),
+                ("feature/y", {"observed": False, "unobserved": ""}),
+                ("feature/y", {"observed": False, "unobserved": "bogus"}),
+                ("feature/y", {"observed": False, "unobserved": ["no-log"]})):
+            insert_legacy_row(self.db, stream, "verify-run",
+                              {"outcome": "pass", "task_ids": ["T001"], **marks},
+                              "orchestrator")
+        report = self.stats()
+        rows = {row["stream"]: row for row in report["streams"]}
+        self.assertEqual(rows["feature/x"]["verify_unobserved_by"],
+                         {"no-session": 0, "no-log": 1, "unmatched": 2})
+        self.assertEqual(rows["feature/y"]["verify_unobserved_by"],
+                         {"no-session": 1, "no-log": 0, "unmatched": 0})
+        self.assertEqual(report["totals"]["verify_unobserved_by"],
+                         {"no-session": 1, "no-log": 1, "unmatched": 2})
+        after = self.journal("--db", self.db, "stats", rc=OK).stdout
+        self.assertEqual(after.splitlines()[-1], "observed verify runs: 4 of 14 recorded · "
+                                                 "3 contradicted · 4 not recorded")
+        self.assertEqual(len(after.splitlines()), len(before.splitlines()))
+
 
 # The labels of the doctor report of 0.35.0, in order, for a project with a sidecar and
 # no Stop gate record (#26 T002). A later block comes after them.

@@ -297,7 +297,7 @@ branch), then the checked-out branch's. Every other stream goes into one count l
 | `reply --session ID --json` | the recorder hook's plan for a user's reply on stdin (ADR 0023): the go rows and witnesses to write, and the context line, which after a witness asks for a new go request and one confirming question. It writes nothing; the hook writes the rows with `append --batch` |
 | `authorize --gate commit\|publish --branch B [--subagent] --json` | the command gate's answer for a branch: `pass` or `hold`, the reason (`authorized`, `no-go`, `witness-waits` when the user's reply was no exact go and a confirming question is due, `no-stream`, `not-live`) and the refusal text. A ready verdict is no go |
 | `check --session ID [--json] [--record]` | what the flow still owes (the Stop hook's source): `findings`, the worklogs it `skipped` and why, and the `waivers` that would clear the findings. `--record` stamps the run as the last check: one `meta` value, no event |
-| `stats [--since ISO] [--stream S] [--json]` | events by actor, gate decisions by mode × who raised them, deviations (and by `kind`), verifies per task, review rounds. A trace section says per stream whether the style skills were named at implement and at review (`named`, `none`, `missing`), and which signal source fed route-and-map, design and review (`graph`, `regex`, `none`, `missing`); its totals answer "how often did the graph feed design and review". `go` counts the go records by marker (`dialog`, `shell`, `question`, `prompt`). The `obs` column shows the `verify-run` rows stored `observed: true` of those that carry the key, `ctr` the contradicted ones, and a footer line the share in total; `--json` gives `verify_observed`, `verify_unobserved`, `verify_contradicted`, `verify_unrecorded` and `verify_observed_share` per stream and in the totals (ADR 0033) |
+| `stats [--since ISO] [--stream S] [--json]` | events by actor, gate decisions by mode × who raised them, deviations (and by `kind`), verifies per task, review rounds. A trace section says per stream whether the style skills were named at implement and at review (`named`, `none`, `missing`), and which signal source fed route-and-map, design and review (`graph`, `regex`, `none`, `missing`); its totals answer "how often did the graph feed design and review". `go` counts the go records by marker (`dialog`, `shell`, `question`, `prompt`). The `obs` column shows the `verify-run` rows stored `observed: true` of those that carry the key, `ctr` the contradicted ones, and a footer line the share in total; `--json` gives `verify_observed`, `verify_unobserved`, `verify_contradicted`, `verify_unrecorded` and `verify_observed_share` per stream and in the totals, and `verify_unobserved_by`, the rows not observed counted by the cause they store, each of `no-session`, `no-log` and `unmatched` with 0 when none (ADR 0033) |
 | `streams --open \| --dormant [--json]` | one line per open (or dormant) stream: lifecycle, phase, last event, idle days, the PR/MR URL, and the ownership mark when `CLAUDE_CODE_SESSION_ID` names another session than the last writer |
 | `log`, `streams`, `init`, `doctor`, `export`, `import` | plumbing: the raw event log, the streams and their versions, schema, health, portability. `session` is retired: it reads and writes nothing, and a later release removes it. `doctor` also reports the settings file's `version` and its `stray_keys`, the keys that `settings.schema.json` does not name (the JSON key is still `sidecar`), and `settings`: each problem the settings resolver finds, each legacy line (in the project's, the nested repos' and the user's configs), each settings file inside a nested repo, and the grace date. None of them changes the exit code. It also reports `stop_gate`: the last recorded check (time, session, findings, skipped) and the last block, and `evidence`: the evidence root, the size, file count and oldest file of this project and of the whole root, what the next prune would delete, and the entries it refuses, and `runs`: the run log root (ADR 0032), its file count, size and oldest file, what the next prune deletes after 7 days, and the entries it refuses. It deletes nothing |
 
@@ -542,14 +542,20 @@ commands, and the journal checks them against the runs the hooks saw.
   sends `"commands":[]` with `outcome` and the check in `scope`. At append, the journal
   stores `observed: true` when each command's newest run in the appending session ended with
   the named exit code, and `observed: false` otherwise; it adds `contradicted: true` when a
-  newest run ended with another code. It owns both keys and replaces a caller's value.
+  newest run ended with another code. When a command has no run to match, it adds
+  `unobserved` with the cause: `no-session`, `no-log` or `unmatched` (ADR 0033). It owns
+  the three keys: a value the caller sends never survives.
 - **No gate reads it yet.** A row that does not match is stored and still counts for
   `task-done` and the ready verdict. `append` prints one `not observed: …` line per such
   command after its `appended` line, with the same exit code. The line names the cause:
   the shell has no session id, the session has no log under the runs root, the log has no
-  foreground run of the command (a run past the Bash time limit moves to the background
-  and is never seen), or the newest run ended with another exit code. `stats` counts the
-  rows, so the December review can decide on a gate from one month of data.
+  foreground Bash call of exactly that text (a command cut out of a longer call, a pipe or a
+  chained command left out, a shortened command; a run past the Bash time limit moves to
+  the background and is never seen), or the newest run ended with another exit code.
+  `stats` counts the rows, so the December review can decide on a gate from one month of
+  data. `stats --json` also counts them by cause, in `verify_unobserved_by`: a row that is
+  only contradicted, a row with an empty list and a row from before this key store no
+  cause, so that count can be lower than the rows not observed.
 
 A row with `observed: true` proves that this session ran that exact command with that exit
 code. It does not prove where the command ran, what its exit code means (`pytest | tail`

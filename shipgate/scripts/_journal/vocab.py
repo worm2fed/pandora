@@ -142,6 +142,11 @@ GoGate = Literal["commit", "publish"]
 # How a reply reached the recorder: a typed prompt, or a question answer.
 ReplyVia = Literal["prompt", "question"]
 VerifyOutcome = Literal["pass", "fail"]
+# Why a `verify-run` is not observed (ADR 0033, amended by #104). `NoMatchCause`: no command
+# could match at all, because the shell has no session id or the session has no log.
+# `UnobservedCause` adds `unmatched`: the log was read and holds no run of a command.
+NoMatchCause = Literal["no-session", "no-log"]
+UnobservedCause = Literal["no-session", "no-log", "unmatched"]
 ReviewVerdict = Literal["ready", "not-ready"]
 # A `review-verdict`'s optional maps (ADR 0009): a PRD success criterion's status, and
 # what the orchestrator did with a review finding. The shape below closes them with
@@ -291,7 +296,7 @@ EVENT_SHAPES: Dict[str, EventShape] = {
     },
     "task-done": {"required": ["task_id"]},
     # ADR 0033: `commands` names each run; `outcome` is derived from the exits when
-    # left out, and the journal owns OBSERVED_KEY and CONTRADICTED_KEY.
+    # left out, and the journal owns OBSERVED_KEY, CONTRADICTED_KEY and UNOBSERVED_KEY.
     "verify-run": {
         "required": ["task_ids", "commands"],
         "enums": {"outcome": list(get_args(VerifyOutcome))},
@@ -608,6 +613,9 @@ RUNS_READ_BYTES = 1024 * 1024
 # after the cap check, like RECORDED_BY_KEY; a caller's own value never survives.
 OBSERVED_KEY = "observed"
 CONTRADICTED_KEY = "contradicted"
+# #104: why a row is not observed, when a command is unmatched: an `UnobservedCause`
+# (`Observation.unobserved` of `_journal/runs.py`).
+UNOBSERVED_KEY = "unobserved"
 
 
 CLOSEOUT_QUESTION_PLACEHOLDER = "<the close-out question>"
