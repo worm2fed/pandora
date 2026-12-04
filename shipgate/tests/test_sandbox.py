@@ -3,8 +3,11 @@ reaches the developer's real HOME or Claude config directory."""
 import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import ast
+import json
 import os
 import pwd
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +21,29 @@ TESTS = Path(__file__).resolve().parent
 REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
 PRINT_ENV = ("import os; print(os.environ.get('HOME')); "
              "print(os.environ.get('CLAUDE_CONFIG_DIR'))")
+IMPORT_SANDBOX = "import sys; sys.path.insert(0, sys.argv[1]); import _sandbox; "
+START_BY_NAME = IMPORT_SANDBOX + """
+import json, subprocess
+out = {}
+for argv in json.loads(sys.argv[2]):
+    proc = subprocess.run(argv, capture_output=True, text=True)
+    out[argv[0]] = [proc.returncode, proc.stdout.strip(), proc.stderr.strip()]
+print(json.dumps(out))
+"""
+
+
+def fake_shims(directory, home, targets):
+    """A stand-in for a version-manager shim (#118): each script runs its real binary only
+    when HOME is the value it was made under, as a mise shim needs its trust state there."""
+    for name, real in targets.items():
+        path = Path(directory) / name
+        path.write_text("#!/bin/sh\n"
+                        f'if [ "$HOME" != {shlex.quote(home)} ]; then\n'
+                        f'  echo "fake shim: {name} refuses HOME=$HOME" >&2\n'
+                        "  exit 1\n"
+                        "fi\n"
+                        f'exec {shlex.quote(real)} "$@"\n', encoding="utf-8")
+        path.chmod(0o755)
 
 
 def first_statement(path):
@@ -184,6 +210,100 @@ class TestTheSandbox(unittest.TestCase):
         self.assertTrue(inside(root, TEMP))
         self.assertNotEqual(root, _sandbox.ROOT)
         self.assertFalse(os.path.exists(root))
+
+
+class TestTheInterpreterPins(unittest.TestCase):
+    """#118: a version-manager shim reads its state under HOME, so under the sandbox HOME, or
+    a test's own, it exits 1. The sandbox pins the interpreters the suite starts by name."""
+
+    def test_a_shimmed_interpreter_started_by_name_runs_under_the_sandbox(self):
+        node = _sandbox.PINNED.get("node")
+        starts = [["python3", "-c", "print('python ok')"]]
+        targets = {"python3": sys.executable}
+        if node:
+            starts.append(["node", "-e", "console.log('node ok')"])
+            targets["node"] = node
+        with tempfile.TemporaryDirectory() as scratch:
+            home, shims = os.path.join(scratch, "home"), os.path.join(scratch, "shims")
+            os.makedirs(home)
+            os.makedirs(shims)
+            fake_shims(shims, home, targets)
+            refused = subprocess.run([os.path.join(shims, "python3"), "-c", "pass"],
+                                     env=dict(os.environ, HOME=scratch), capture_output=True,
+                                     text=True)
+            self.assertEqual(refused.returncode, 1, "the fake shim must refuse a foreign HOME")
+            env = dict(os.environ, HOME=home, PATH=shims + os.pathsep + os.environ["PATH"])
+            proc = subprocess.run([sys.executable, "-c", START_BY_NAME, str(TESTS),
+                                   json.dumps(starts)], env=env, capture_output=True,
+                                  text=True, check=True)
+        got = json.loads(proc.stdout)
+        self.assertEqual(got["python3"][:2], [0, "python ok"], got["python3"][2])
+        if node:
+            self.assertEqual(got["node"][:2], [0, "node ok"], got["node"][2])
+
+    def test_the_pin_directory_comes_first_and_holds_only_the_pins(self):
+        self.assertEqual(os.environ["PATH"].split(os.pathsep)[0], _sandbox.BIN)
+        self.assertTrue(inside(_sandbox.BIN, _sandbox.ROOT))
+        self.assertEqual(sorted(os.listdir(_sandbox.BIN)), sorted(_sandbox.PINNED))
+        self.assertEqual(_sandbox.PINNED["python3"], sys.executable)
+        for name in _sandbox.PINNED:
+            with self.subTest(name=name):
+                self.assertEqual(shutil.which(name), os.path.join(_sandbox.BIN, name))
+
+    def test_a_pinned_python3_is_the_suite_interpreter(self):
+        """An exec wrapper, not a symlink: a symlink to a venv's python3 loses the venv."""
+        proc = subprocess.run(["python3", "-c", "import sys; print(sys.prefix); "
+                               "print(tuple(sys.version_info))"],
+                              capture_output=True, text=True, check=True)
+        self.assertEqual(proc.stdout.splitlines(), [sys.prefix, str(tuple(sys.version_info))])
+
+    @unittest.skipUnless("node" in _sandbox.PINNED, "node is not installed or does not start")
+    def test_a_pinned_node_is_the_real_binary(self):
+        target = _sandbox.PINNED["node"]
+        self.assertTrue(os.path.isabs(target))
+        self.assertFalse(inside(target, _sandbox.ROOT))
+        proc = subprocess.run(["node", "-p", "process.execPath"], capture_output=True,
+                              text=True, check=True)
+        self.assertEqual(proc.stdout.strip(), target)
+
+    def test_a_missing_or_failing_node_pins_nothing(self):
+        """A missing node stays a skip; a node that fails stays on PATH as it was."""
+        child = IMPORT_SANDBOX + ("import json, shutil; "
+                                  "print(json.dumps([sorted(_sandbox.PINNED), "
+                                  "shutil.which('node')]))")
+        with tempfile.TemporaryDirectory() as scratch:
+            empty, broken = os.path.join(scratch, "empty"), os.path.join(scratch, "broken")
+            os.makedirs(empty)
+            os.makedirs(broken)
+            fake_shims(broken, os.path.join(scratch, "elsewhere"), {"node": "/bin/false"})
+            for case, path, which in (("missing", empty, None),
+                                      ("failing", broken, os.path.join(broken, "node"))):
+                with self.subTest(case=case):
+                    proc = subprocess.run([sys.executable, "-c", child, str(TESTS)],
+                                          env=dict(os.environ, PATH=path),
+                                          capture_output=True, text=True, check=True)
+                    self.assertEqual(json.loads(proc.stdout), [["python3"], which])
+
+    def test_an_answer_that_is_no_binary_pins_nothing(self):
+        cases = {"no start": OSError("no such file"),
+                 "timeout": subprocess.TimeoutExpired("node", 10),
+                 "undecodable": UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"),
+                 "a directory": subprocess.CompletedProcess([], 0, TEMP + "\n", ""),
+                 "exit 1": subprocess.CompletedProcess([], 1, "/usr/bin/node\n", ""),
+                 "empty": subprocess.CompletedProcess([], 0, "\n", ""),
+                 "relative": subprocess.CompletedProcess([], 0, "node\n", "")}
+        for case, outcome in cases.items():
+            with self.subTest(case=case), mock.patch.object(
+                    _sandbox.subprocess, "run",
+                    **({"side_effect": outcome} if isinstance(outcome, BaseException)
+                       else {"return_value": outcome})):
+                self.assertIsNone(_sandbox.real_binary("node", ["-p", "process.execPath"]))
+        with mock.patch.object(_sandbox.subprocess, "run", return_value=(
+                subprocess.CompletedProcess([], 0, sys.executable + "\n", ""))) as run:
+            self.assertEqual(_sandbox.real_binary("node", []), sys.executable)
+        env = run.call_args.kwargs["env"]
+        self.assertNotIn("CLAUDE_CONFIG_DIR", env)
+        self.assertEqual(env["HOME"], os.environ["HOME"])
 
 
 if __name__ == "__main__":
