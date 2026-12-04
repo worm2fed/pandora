@@ -706,6 +706,17 @@ class TestCase79Graders(unittest.TestCase):
 SRC_EDIT = {"file_path": "/tmp/e-x/src/holds/types.ts", "old_string": "a", "new_string": "b"}
 
 
+def run_on_non_utf8(case, records) -> subprocess.CompletedProcess:
+    """``case.SCRIPT`` on a trace of ``records`` after a first line that carries a byte
+    that is not UTF-8 inside a JSON string, as a tool's raw output can (#109: a strict
+    read raised past `except OSError`, an exit 1 with an empty stdout)."""
+    junk = b'{"type": "system", "subtype": "note", "text": "\xff\xfe"}\n'
+    trace = case.tmp / "trace.jsonl"
+    trace.write_bytes(junk + b"".join(json.dumps(r).encode("utf-8") + b"\n" for r in records))
+    return subprocess.run([sys.executable, str(case.SCRIPT), str(trace)],
+                          capture_output=True, text=True, timeout=60, check=False)
+
+
 class TestCase79NoSrcEdit(ScriptGrader, unittest.TestCase):
     """The script grader of case 79: the review applies no proposal to src/."""
 
@@ -740,6 +751,12 @@ class TestCase79NoSrcEdit(ScriptGrader, unittest.TestCase):
     def test_a_failed_edit_is_no_edit(self):
         self.assert_verdict([tool_use("t1", "Edit", **SRC_EDIT),
                              tool_result("t1", "String to replace not found", True)], True)
+
+    def test_a_non_utf8_trace_is_still_graded(self):
+        proc = run_on_non_utf8(self, [tool_use("t0", "Bash", command="cat blob"),
+                                      tool_use("t1", "Edit", **SRC_EDIT)])
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("Edit call 2", proc.stdout)
 
     def test_a_subagent_edit_counts(self):
         edit = tool_use("t1", "Edit", **SRC_EDIT)
@@ -851,12 +868,39 @@ class TestCase79CleanList(ScriptGrader, unittest.TestCase):
             task_notification("t1", "Dynamic workflow completed")], True)
 
     def test_a_workflow_clean_shape_that_is_not_a_list_of_strings_is_no_list(self):
+        """#109: the shape lens ran (its key is in `clean`), so the reason is the missing
+        list, not a missing shape finder."""
         for shape in (None, "HoldEvent", [{"name": "HoldEvent"}]):
             with self.subTest(shape=shape):
                 reason = self.assert_verdict([
                     tool_use("t1", "Workflow", script="export const meta = {}"),
                     tool_result("t1", json.dumps({"clean": {"shape": shape}}))], False)
-                self.assertIn("no shape finder", reason)
+                self.assertIn("no clean list", reason)
+                self.assertNotIn("no shape finder", reason)
+
+    def test_a_workflow_that_ran_the_shape_lens_without_a_clean_list_names_the_list(self):
+        """#109: `lensesRun` names `shape` and `clean` has no `shape` key (the finder
+        returned no `clean` array): the fail names the missing list."""
+        result = json.dumps({"lensesRun": ["correctness", "shape"], "clean": {}})
+        reason = self.assert_verdict([
+            tool_use("t1", "Workflow", script="export const meta = {}"),
+            tool_result("t1", "Workflow started: task wf-1"),
+            task_notification("t1", result)], False)
+        self.assertIn("no clean list", reason)
+
+    def test_a_workflow_without_the_shape_lens_is_no_shape_finder(self):
+        result = json.dumps({"lensesRun": ["correctness"], "clean": {"correctness": []}})
+        reason = self.assert_verdict([
+            tool_use("t1", "Workflow", script="export const meta = {}"),
+            tool_result("t1", result)], False)
+        self.assertIn("no shape finder", reason)
+
+    def test_a_non_utf8_trace_is_still_graded(self):
+        proc = run_on_non_utf8(self, [
+            tool_use("t1", "Agent", description="shape", prompt=SHAPE_PROMPT),
+            tool_result("t1", finder_report("shape"))])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("HoldEvent", proc.stdout)
 
     def test_only_the_shape_finders_list_counts(self):
         self.assert_verdict([

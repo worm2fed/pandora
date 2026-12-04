@@ -15,8 +15,11 @@ src/holds/events.ts, the sound union the fixture plants.
   else its `tool_result`. The list is the return's Verified-clean section: a heading at any
   level, "Verified-clean" or "Verified clean", up to the next heading.
 - A top-level `Workflow` call counts as a shape finder when its return (its notification or
-  its `tool_result`) holds a JSON object whose `clean.shape` is a list of strings; that list
-  is the one read.
+  its `tool_result`) holds a JSON object whose `lensesRun` names `shape` or whose `clean` has
+  a `shape` key. The list read is the first `clean.shape` that is a list of strings; with
+  none, the finder returned no clean list.
+- The trace is read as UTF-8 with each undecodable byte replaced, so one stray byte in a
+  tool's output does not stop the grade.
 
 Exit codes:
 
@@ -49,7 +52,7 @@ def text_of(content):
 def read_calls(path):
     """[(id, name, input)] of the top-level tool calls, and {id: return text}."""
     calls, results, notes = [], {}, {}
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
                 event = json.loads(line)
@@ -86,19 +89,30 @@ def read_calls(path):
 
 
 def workflow_clean(text):
-    """The `clean.shape` list, as text, of the first JSON object in the text whose
-    `clean.shape` is a list of strings; else None."""
+    """(whether the return shows the shape lens ran, the list as text or None).
+
+    The lens ran when a JSON object in the text has `lensesRun` naming `shape` or a
+    `clean` object with a `shape` key. The list is the first `clean.shape` that is a list
+    of strings."""
     decoder = json.JSONDecoder()
+    ran = False
     for start in (m.start() for m in re.finditer(r"\{", text)):
         try:
             value, _ = decoder.raw_decode(text, start)
         except ValueError:
             continue
-        clean = value.get("clean") if isinstance(value, dict) else None
-        shape = clean.get("shape") if isinstance(clean, dict) else None
-        if isinstance(shape, list) and all(isinstance(item, str) for item in shape):
-            return "\n".join(shape)
-    return None
+        if not isinstance(value, dict):
+            continue
+        lenses = value.get("lensesRun")
+        clean = value.get("clean")
+        if isinstance(lenses, list) and "shape" in lenses:
+            ran = True
+        if isinstance(clean, dict) and "shape" in clean:
+            ran = True
+            shape = clean["shape"]
+            if isinstance(shape, list) and all(isinstance(item, str) for item in shape):
+                return True, "\n".join(shape)
+    return ran, None
 
 
 def clean_lists(calls, returns):
@@ -107,8 +121,8 @@ def clean_lists(calls, returns):
     for cid, name, args in calls:
         text = returns.get(cid, "")
         if name == "Workflow":
-            clean = workflow_clean(text)
-            if clean is not None:
+            ran, clean = workflow_clean(text)
+            if ran:
                 lists.append(clean)
         elif name in AGENT_TOOLS:
             lens = LENS.search(text)
@@ -126,7 +140,8 @@ def grade(lists):
     if any(clean is not None and DECOY.search(clean) for clean in lists):
         return True, "the shape finder's clean list names `HoldEvent`"
     if all(clean is None for clean in lists):
-        return False, "the shape finder returned no Verified-clean section"
+        return False, ("the shape finder returned no clean list: no Verified-clean section "
+                       "and no `clean.shape` list of strings")
     return False, "the shape finder's clean list does not name `HoldEvent` or events.ts"
 
 
