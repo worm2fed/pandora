@@ -347,6 +347,17 @@ class TestExecutiveContract(unittest.TestCase):
         self.assertNotIn("Executive contract", body)
         self.assertIn("`feature`", body)
 
+    def test_a_phase_start_asks_by_mode_and_never_in_prose(self):
+        """#105: in `executive` mode a phase start asks only a case of the contract; in `ask`
+        mode the question before a heavier phase goes through `AskUserQuestion`."""
+        text = (SHIPGATE / "skills/feature/SKILL.md").read_text()
+        body = flat(paragraph(text, "Propose the next phase in one line, then proceed."))
+        for phrase in ("In `executive` mode, a phase start asks nothing unless the executive contract escalates it.",
+                       "In `ask` mode, ask before a heavier phase with `AskUserQuestion`, never in prose."):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+        self.assertFalse("proceed once the user confirms" in flat(text), "the old prose confirmation is gone")
+
 
 class TestHandoffText(unittest.TestCase):
     """#23 / ADR 0021: the skills print the handoff brief and recommend a fresh session

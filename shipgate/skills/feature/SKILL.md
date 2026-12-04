@@ -308,8 +308,9 @@ way:
 
   The watcher only suggests. The user triggers the resume.
 
-Propose the next phase in one line, then proceed. For the heavier phases, proceed once the user
-confirms.
+Propose the next phase in one line, then proceed. In `executive` mode, a phase start asks
+nothing unless the executive contract escalates it. In `ask` mode, ask before a heavier phase
+with `AskUserQuestion`, never in prose.
 
 Sometimes you read more than one config file: a repo's file and its umbrella's, or a project
 file and the user file. Then, before the first phase, say which file each section in play came
@@ -325,9 +326,7 @@ dormant streams follows the same file.
 
 ## Scale ceremony to the change
 
-The flow is a default, not a toll booth. Match it to the work. Workspace always runs first:
-even the smallest fix needs to land on the right branch, though often a one-line confirmation
-is enough.
+The flow is a default, not a toll booth. Match it to the work.
 
 - **One-line bug / typo / config**: Workspace → Route & Map (quick) → fix → `verify`. Skip
   PRD/design/worklog; they'd cost more than the change.
