@@ -14,7 +14,7 @@ from .vocab import (
     ARTIFACT_CLAIM_DEDUPE_SECONDS, ARTIFACT_DEDUPE_SECONDS, CONTRADICTED_KEY,
     EVENT_VOCABULARY, InfraError, OBSERVED_KEY, PHASE_OF_EVENT, PHASE_ORDER,
     RECORDED_BY_KEY, SIGNALS_MISSING_KIND, SIGNALS_MISSING_NOTE, TERMINAL_TYPES,
-    VersionConflict,
+    UNOBSERVED_KEY, VersionConflict,
 )
 from .plugin import _hooks_common
 from .store import _row_to_event, _seconds_since, current_version, Event, utc_now
@@ -278,18 +278,22 @@ def _record_observation(conn: sqlite3.Connection, event_type: str,
 
     Like ``recorded_by``, after the cap check, and a caller's own value never survives:
     ``observed`` is true only when every command's newest run in the appending session
-    ended with the cited exit, and ``contradicted`` is set only when one ended with
-    another. A forced row is checked the same way. The run log is read before the write
-    transaction opens, so the read holds no lock.
+    ended with the cited exit, ``contradicted`` is set only when one ended with
+    another, and ``unobserved`` names why when a command is unmatched (#104). A forced
+    row is checked the same way. The run log is read before the write transaction
+    opens, so the read holds no lock.
     """
     if event_type != "verify-run":
         return ()
-    payload.pop(OBSERVED_KEY, None)
-    payload.pop(CONTRADICTED_KEY, None)
+    for key in (OBSERVED_KEY, CONTRADICTED_KEY, UNOBSERVED_KEY):
+        payload.pop(key, None)
     observation = observe(payload["commands"], appending_session(conn))
     payload[OBSERVED_KEY] = observation.observed
     if observation.contradicted:
         payload[CONTRADICTED_KEY] = True
+    cause = observation.unobserved
+    if cause is not None:
+        payload[UNOBSERVED_KEY] = cause
     return not_observed_lines(observation)
 
 

@@ -142,12 +142,15 @@ stores `observed: true` when every command ran here with the `exit` the row name
 - A check that is no Bash command (a manual UI check, an MCP tool, a read of a file) sends an
   empty list, `"commands":[]`, with `outcome` and the check in `scope`. The row is stored
   `observed: false`, because there was nothing to observe.
-- The journal owns `observed` and `contradicted`. It replaces any value you send.
+- The journal owns `observed`, `contradicted` and `unobserved`. It replaces any value you
+  send.
 - A `not observed:` line after `appended` names a command the log does not show ending with
   that exit code, and the cause: no session id in the shell, no log for this session under
-  the runs root, no foreground run of the command in the log, or another exit code. Run the
-  command again in the foreground and cite it as you typed it, or fix the citation. The row
-  is stored all the same, and it still counts for `task-done`.
+  the runs root, no foreground Bash call of exactly that text in the log, or another exit
+  code. The log holds each whole Bash call: a command cut out of a longer call does not
+  match. Run the command alone in the foreground and cite it as you typed it, or fix the
+  citation. The row is stored all the same, with the cause in `unobserved`, and it still
+  counts for `task-done`.
 
 Record failures too, with `"outcome":"fail"`. A gate that caught something is the most
 useful entry in the log. It is what lets a later session see that the fix was proven rather

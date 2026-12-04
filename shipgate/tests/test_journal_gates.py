@@ -15,6 +15,7 @@ import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
+from typing import get_args
 
 from test_journal import (
     CONFLICT, GATE, JOURNAL, JournalTestCase, load_journal_module, OK, run_journal,
@@ -1189,9 +1190,11 @@ class TestGateUiTaskDone(JournalTestCase):
 
 TESTS = "python3 -m unittest discover -s tests"
 # The causes the notice names (ADR 0033, amended by #81).
-NO_RUN = ("no foreground run of this exact command in this session's log; a run past the "
-          "Bash time limit moves to the background and is never seen; run it in the "
-          "foreground here and cite it as typed")
+# #104: the plainer words for what "this exact command" is.
+NO_RUN = ("no foreground Bash call in this session's log has exactly this text; run the "
+          "command alone in one call, with no pipe and no chained command, and cite that "
+          "call as typed; a call past the Bash time limit moves to the background and is "
+          "never seen")
 NO_SESSION = ("this shell has no valid CLAUDE_CODE_SESSION_ID, so no run can be tied to "
               "a session")
 
@@ -1392,8 +1395,72 @@ class TestVerifyRunObservation(JournalTestCase):
 
         self.verify(payload(1024))
         self.assertIs(self.stored()["observed"], False)
+        self.assertEqual(self.stored()["unobserved"], "no-log")
         proc = self.verify(payload(1025), rc=GATE)
         self.assertIn("payload is 1025 bytes (cap 1024)", proc.stderr)
+
+    # #104: the row stores why it was not observed (ADR 0033, amended by #104).
+
+    def test_the_row_stores_why_it_was_not_observed(self):
+        cmd = {"commands": [{"cmd": TESTS, "exit": 0}], "task_ids": ["T001"]}
+        self.verify(cmd, session=None)
+        self.assertEqual(self.stored()["unobserved"], "no-session")
+        self.ran("a", TESTS, 0, session="session-2")
+        self.verify(cmd)
+        self.assertEqual(self.stored()["unobserved"], "no-log")
+        self.ran("b", "make lint", 0)
+        proc = self.verify(cmd)
+        self.assertEqual(self.lines(proc)[1:], [f"not observed: `{TESTS}` — {NO_RUN}"])
+        data = self.stored()
+        self.assertIs(data["observed"], False)
+        self.assertEqual(data["unobserved"], "unmatched")
+        self.assertNotIn("contradicted", data)
+
+    def test_an_observed_contradicted_or_empty_row_stores_no_cause(self):
+        """`contradicted: true` and `commands: []` already state why; a matched row has
+        nothing to explain."""
+        self.ran("a", TESTS, 0)
+        self.ran("b", "make lint", 1)
+        self.verify({"commands": [{"cmd": TESTS, "exit": 0}], "task_ids": ["T001"]})
+        self.assertNotIn("unobserved", self.stored())
+        self.verify({"commands": [{"cmd": "make lint", "exit": 0}], "task_ids": ["T001"]})
+        self.assertIs(self.stored()["contradicted"], True)
+        self.assertNotIn("unobserved", self.stored())
+        self.verify({"commands": [], "outcome": "pass", "scope": "a check by hand",
+                     "task_ids": ["T001"]})
+        self.assertNotIn("unobserved", self.stored())
+
+    def test_an_unmatched_and_a_contradicted_command_store_both_keys(self):
+        self.ran("a", "make lint", 1)
+        self.verify({"commands": [{"cmd": "make lint", "exit": 0},
+                                  {"cmd": "make docs", "exit": 0}], "task_ids": ["T001"]})
+        data = self.stored()
+        self.assertEqual((data["observed"], data["contradicted"], data["unobserved"]),
+                         (False, True, "unmatched"))
+
+    def test_the_callers_cause_never_survives(self):
+        self.ran("a", TESTS, 0)
+        self.verify({"commands": [{"cmd": TESTS, "exit": 0}], "task_ids": ["T001"],
+                     "unobserved": "no-log"})
+        self.assertNotIn("unobserved", self.stored())
+        self.verify({"commands": [{"cmd": "make lint", "exit": 0}], "task_ids": ["T001"],
+                     "unobserved": "no-session"})
+        self.assertEqual(self.stored()["unobserved"], "unmatched")
+        self.verify({"commands": [], "outcome": "pass", "scope": "a check by hand",
+                     "task_ids": ["T001"], "unobserved": "unmatched"})
+        self.assertNotIn("unobserved", self.stored())
+
+    def test_the_owned_key_and_its_values(self):
+        """The key the journal owns beside `observed` and `contradicted`, and its values,
+        which are the causes `observe` computes."""
+        journal = load_journal_module()
+        vocab, runs = journal._package.vocab, journal._package.runs
+        self.assertEqual(vocab.UNOBSERVED_KEY, "unobserved")
+        # One list of the values, in `vocab.py` (review round 1, F1 and F5).
+        self.assertEqual(get_args(vocab.UnobservedCause), ("no-session", "no-log", "unmatched"))
+        self.assertEqual(get_args(vocab.NoMatchCause), ("no-session", "no-log"))
+        self.assertEqual((runs.NO_SESSION, runs.NO_LOG, runs.UNMATCHED),
+                         get_args(vocab.UnobservedCause))
 
 
 if __name__ == "__main__":

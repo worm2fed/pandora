@@ -446,6 +446,31 @@ class TestObserve(RunsCase):
             with self.subTest(commands=commands):
                 self.assertEqual(J.observe(commands, S).commands, ())
 
+    def test_the_cause_a_row_stores(self):
+        """#104: `unobserved` names why a row is not observed when a command is unmatched:
+        the observation's own cause with no session id or no log, else `unmatched`. It is
+        None when every command is matched or contradicted, and for an empty list."""
+        runs = J._package.runs
+        self.assertEqual((runs.NO_SESSION, runs.NO_LOG, runs.UNMATCHED),
+                         ("no-session", "no-log", "unmatched"))
+        self.assertEqual(self.observe((TESTS, 0)).unobserved, runs.NO_LOG)
+        for session in (None, "", "a/b"):
+            with self.subTest(session=session):
+                self.assertEqual(self.observe((TESTS, 0), session=session).unobserved,
+                                 runs.NO_SESSION)
+        self.run_of("a", TESTS, 0)
+        self.run_of("b", LINT, 1)
+        self.assertIsNone(self.observe((TESTS, 0)).unobserved)
+        self.assertIsNone(self.observe((LINT, 0)).unobserved)
+        self.assertEqual(self.observe((TESTS, 0), ("make docs", 0)).unobserved,
+                         runs.UNMATCHED)
+        self.assertEqual(self.observe((LINT, 0), ("make docs", 0)).unobserved,
+                         runs.UNMATCHED)
+        self.assertEqual(self.observe(("echo \ud800", 0)).unobserved, runs.UNMATCHED)
+        for session in (S, None):
+            with self.subTest(empty=session):
+                self.assertIsNone(J.observe([], session).unobserved)
+
 
 # ---------------------------------------------------------------------------
 # T023: the prune (SC-005)

@@ -7,7 +7,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, get_args
 
-from .vocab import CONTRADICTED_KEY, DecisionSource, OBSERVED_KEY, UsageError
+from .vocab import (
+    CONTRADICTED_KEY, DecisionSource, OBSERVED_KEY, UNOBSERVED_KEY, UnobservedCause,
+    UsageError,
+)
 from .store import _parse_ts, Event, read_events
 from .sessions import _actor_role, event_session
 from .approval import _go_gate
@@ -153,6 +156,9 @@ def _stream_stats(
     # 0.37.0, or from an older journal.py) is not recorded, never not observed (FR-014).
     observed = {"verify_observed": 0, "verify_unobserved": 0, "verify_contradicted": 0,
                 "verify_unrecorded": 0}
+    # #104: the rows stored not observed, by the cause they store. Each cause is a key, so
+    # 0 and "no key" never say the same thing; a value outside the three is not counted.
+    unobserved_by: Dict[str, int] = dict.fromkeys(get_args(UnobservedCause), 0)
     deviation_kinds: Dict[str, int] = {}
     # The go records by marker (ADR 0023 §19).
     go: Dict[str, int] = dict.fromkeys(get_args(DecisionSource), 0)
@@ -182,6 +188,10 @@ def _stream_stats(
             if (event.data.get(OBSERVED_KEY) is False
                     and event.data.get(CONTRADICTED_KEY) is True):
                 observed["verify_contradicted"] += 1
+            cause = event.data.get(UNOBSERVED_KEY)
+            if (event.data.get(OBSERVED_KEY) is False and isinstance(cause, str)
+                    and cause in unobserved_by):
+                unobserved_by[cause] += 1
         elif event.type == "task-done":
             task_id = event.data.get("task_id")
             if isinstance(task_id, str) and task_id:
@@ -199,6 +209,7 @@ def _stream_stats(
         "verify_runs": tallies["verify-run"],
         **observed,
         "verify_observed_share": _observed_share(observed),
+        "verify_unobserved_by": unobserved_by,
         # Distinct ids, as the brief counts them — a task re-recorded after review
         # feedback is one task done, not two.
         "tasks_done": len(task_ids),
@@ -277,6 +288,10 @@ def build_stats(
     totals["by_role"] = _merge_counts(row["by_role"] for row in rows)
     totals["decisions"] = _merge_counts(row["decisions"] for row in rows)
     totals["deviation_kinds"] = _merge_counts(row["deviation_kinds"] for row in rows)
+    totals["verify_unobserved_by"] = {
+        **dict.fromkeys(get_args(UnobservedCause), 0),
+        **_merge_counts(row["verify_unobserved_by"] for row in rows),
+    }
     totals["go"] = {
         **dict.fromkeys(get_args(DecisionSource), 0),
         **_merge_counts(row["go"] for row in rows),

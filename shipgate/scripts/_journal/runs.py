@@ -16,9 +16,9 @@ import os
 import stat
 import sys
 import time
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple, TypedDict
+from typing import Any, Dict, Final, List, NamedTuple, Optional, Tuple, TypedDict
 
-from .vocab import RUNS_KEEP_DAYS, RUNS_READ_BYTES
+from .vocab import NoMatchCause, RUNS_KEEP_DAYS, RUNS_READ_BYTES, UnobservedCause
 from .plugin import _hooks_common
 from .text import _one_line
 from .settings import _part
@@ -34,12 +34,13 @@ _START_KEYS = frozenset(("i", "h"))
 _END_KEYS = frozenset(("i", "x"))
 
 MATCHED = "matched"
-UNMATCHED = "unmatched"
+# A command's state, and the cause a row stores when a log was read (an `UnobservedCause`).
+UNMATCHED: Final = "unmatched"
 CONTRADICTED = "contradicted"
 # Why no command can match (ADR 0033, amended by #81): the shell has no plain-token
 # session id, or the session has no log under the runs root.
-NO_SESSION = "no-session"
-NO_LOG = "no-log"
+NO_SESSION: NoMatchCause = "no-session"
+NO_LOG: NoMatchCause = "no-log"
 
 
 def _plain_session(session: Any) -> bool:
@@ -166,7 +167,7 @@ class Observation(NamedTuple):
     the session's log was read), and the runs root the journal looked under."""
 
     commands: Tuple[CommandRun, ...]
-    cause: Optional[str] = None
+    cause: Optional[NoMatchCause] = None
     root: Optional[str] = None
 
     @property
@@ -177,6 +178,16 @@ class Observation(NamedTuple):
     @property
     def contradicted(self) -> bool:
         return any(run.state == CONTRADICTED for run in self.commands)
+
+    @property
+    def unobserved(self) -> Optional[UnobservedCause]:
+        """Why the row is not observed, as it stores it (ADR 0033, amended by #104): None
+        when no command is unmatched; else ``cause`` (``NO_SESSION`` or ``NO_LOG``) when
+        there is one, else ``UNMATCHED``. A contradicted command alone sets no cause:
+        ``contradicted`` says why."""
+        if not any(run.state == UNMATCHED for run in self.commands):
+            return None
+        return self.cause or UNMATCHED
 
 
 def observe(commands: Any, session: Any) -> Observation:
@@ -228,9 +239,10 @@ def not_observed_lines(observation: Observation) -> Tuple[str, ...]:
             why = ("no run log for this session under "
                    + _part(observation.root, NOTICE_ROOT_CHARS, tail=True))
         else:
-            why = ("no foreground run of this exact command in this session's log; a run "
-                   "past the Bash time limit moves to the background and is never seen; "
-                   "run it in the foreground here and cite it as typed")
+            why = ("no foreground Bash call in this session's log has exactly this text; "
+                   "run the command alone in one call, with no pipe and no chained "
+                   "command, and cite that call as typed; a call past the Bash time limit "
+                   "moves to the background and is never seen")
         lines.append(f"not observed: `{shown}` — {why}")
     return tuple(lines)
 

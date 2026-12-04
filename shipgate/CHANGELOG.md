@@ -2,6 +2,23 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.48.2 — a `verify-run` stores why it was not observed (#104).
+
+**The cause, stored (#104).** A session in a production project reported that after a
+`/clear` every `verify-run` it appended was stored `observed: false`. A probe of 13 cases
+on Claude Code 2.1.336 (`/clear`, `/compact`, `/resume`, `/branch`, a forked session, a
+subagent, an inherited session id, a real shell profile) found no stale session id: the
+Bash shell and the hooks always had the same one. The real cause was the citation. The
+rows cited a command cut out of a longer Bash call, or a shortened one, and the run log
+holds each whole call. The append printed the cause, but the journal kept none, so only
+the transcripts could show it. Now a row with a command that has no run to match stores
+`unobserved`: `no-session`, `no-log` or `unmatched`, beside `observed` and `contradicted`.
+The journal owns the key and drops a value the caller sends. `stats --json` counts the
+rows by cause in `verify_unobserved_by`; the table does not change. The notice for an
+unmatched command now says what "exact" means: the whole Bash call as typed, best a call
+that runs the command alone, with no pipe and no chained command. ADR 0033 holds the
+amendment. Rows stored before are not rewritten, and no gate reads the new key.
+
 v0.48.1 — `digest` prints the verdict's own round and ends its What changed section at a
 `# ` heading, two findings at one location get a recording rule, and case 79's graders give
 the right reason (#109).
