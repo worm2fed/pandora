@@ -48,6 +48,10 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   two appends prune it (ADR 0032, amended by #81). A test still gives a process its own
   temporary directories when it needs isolation from other tests, as `run_journal` in
   `shipgate/tests/test_journal.py` and `run_hook` in `shipgate/tests/test_hooks.py` do.
+  The sandbox also pins `python3` and `node` to their real binaries, first on `PATH`, so a
+  version-manager shim still runs under a temporary `HOME` (ADR 0044, amended by #118). A
+  test that starts `python3` or `node` by name under its own `PATH` builds that `PATH` from
+  `os.environ["PATH"]`, to keep the pins.
 - A shipgate test of code that finds a directory from the working directory (the project
   root, the repository, the config layers) uses a nested layout: an umbrella with
   `.claude/shipgate.json` and a nested repository below it, the working directory in the
