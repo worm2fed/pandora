@@ -2,6 +2,37 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.48.1 — `digest` prints the verdict's own round and ends its What changed section at a
+`# ` heading, two findings at one location get a recording rule, and case 79's graders give
+the right reason (#109).
+
+**The digest's round.** The header said `verdict ready (round N)` with N as the count of
+the stream's `review-verdict` events. A stream with several deliverables printed round 21,
+and a verdict that carried `"round": 2` printed round 1. Now N is the newest verdict's own
+`round`. A verdict with no non-negative integer `round` prints no round, and `--json` has
+`round: null`. `position`, `status` and `handoff` keep the count (ADR 0014).
+
+**The What changed section.** The digest read a worklog's `## What changed` section past a
+following `# ` heading and refused the next section's lines. Now the section ends at the
+next heading of level 1 or 2, also with a tab or nothing after the `#` marks. The PRD's `## Assumptions (executive)` section keeps its rule:
+a `# ` line in it is still refused.
+
+**Two findings at one location.** A disposition key is `<path>:<line|?>`, and the journal
+and the HUD accept no suffix, so two findings at one place share one key. The review's
+`references/record.md` now says to record the state that comes first in the order
+`fixing`, `deferred`, `rejected`, `fixed`, and to name the other finding and its state in
+the worklog.
+
+**Case 79's graders.** `decoy-in-clean-list.py` said "no shape finder" for a `Workflow` run
+that ran the shape lens and returned no usable `clean.shape`. Now a return whose
+`lensesRun` names `shape`, or whose `clean` has a `shape` key, is a shape finder, and the
+fail names the missing clean list. That grader and `no-src-edit.py` read the trace with each
+undecodable byte replaced: a non-UTF-8 byte no longer ends the script with exit 1 and an
+empty stdout, which the evals README counts as an error.
+
+**The release pin.** A new test pins `shipgate/.claude-plugin/plugin.json`, the shipgate
+entry of `.claude-plugin/marketplace.json` and the newest changelog entry to one version.
+
 v0.48.0 — a phase start asks nothing in `executive` mode, and in `ask` mode it asks
 through `AskUserQuestion` (#105).
 

@@ -206,6 +206,8 @@ gate-decisions.
   count in parentheses when the slot cuts the part. The last row is **Look first**, with
   the files as inline code joined by " · ". A missing or malformed part keeps its one fixed
   line in its row. No ANSI colour. The old line form is gone, so there is one renderer.
+  *Amended 2026-12-04 (shipgate 0.48.1, #109):* `<n>` is the newest verdict's own
+  `round`, not the count of verdicts; with no such field the header has no `(round <n>)`.
 - **The length (F6).** The slots are 3, 2 and 2 rows for What changed, Decided alone and
   Deviations, plus the Look first row: at most 10 lines. `--all` prints every item in the
   same table. The worklog section still takes 1 to 5 items; the table shows the first 3.
