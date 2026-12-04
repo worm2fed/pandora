@@ -347,6 +347,17 @@ class TestExecutiveContract(unittest.TestCase):
         self.assertNotIn("Executive contract", body)
         self.assertIn("`feature`", body)
 
+    def test_a_phase_start_asks_by_mode_and_never_in_prose(self):
+        """#105: in `executive` mode a phase start asks only a case of the contract; in `ask`
+        mode the question before a heavier phase goes through `AskUserQuestion`."""
+        text = (SHIPGATE / "skills/feature/SKILL.md").read_text()
+        body = flat(paragraph(text, "Propose the next phase in one line, then proceed."))
+        for phrase in ("In `executive` mode, a phase start asks nothing unless the executive contract escalates it.",
+                       "In `ask` mode, ask before a heavier phase with `AskUserQuestion`, never in prose."):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+        self.assertFalse("proceed once the user confirms" in flat(text), "the old prose confirmation is gone")
+
 
 class TestHandoffText(unittest.TestCase):
     """#23 / ADR 0021: the skills print the handoff brief and recommend a fresh session
@@ -655,6 +666,17 @@ class TestClarifyConfirmBatch(unittest.TestCase):
             with self.subTest(term=term):
                 self.assertIn(term, rows)
         self.assertIn("ADR 0029", rows["**confirm batch**"])
+
+
+class TestDispositionKeyPins(unittest.TestCase):
+    """#109: two findings at one location share one disposition key (the journal and the
+    HUD read `<path>:<line|?>` only), so `record.md` says which state the key records."""
+
+    def test_two_findings_at_one_location_keep_the_open_state(self):
+        text = flat((SHIPGATE / REVIEW_RECORD).read_text())
+        self.assertIn("Two findings at one location share one key: record the state that "
+                      "comes first in the order `fixing`, `deferred`, `rejected`, `fixed`, "
+                      "and name the other finding and its state in the worklog.", text)
 
 
 class TestReviewGoPins(unittest.TestCase):
