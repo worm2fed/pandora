@@ -60,6 +60,8 @@ BATCH_CAP = 4
 _SECTION_HEADING = re.compile(r"^## Assumptions \(executive\)\s*$")
 _ITEM_START = re.compile(r"^[-*] ")
 _INDENTED_ITEM = re.compile(r"^[-*] \[")
+# A heading of level 1 or 2: `#` or `##`, then a space, a tab or the line end (#109).
+_LEVEL_ONE_OR_TWO_HEADING = re.compile(r"^##?(?:[ \t]|$)")
 _TRAILING_PUNCTUATION = ".,;:! "
 _SOURCE_TAG = re.compile(r"^source:(.*)$", re.S)
 _NO_SOURCE_TAG = re.compile(r"^no source found in(?:\s(.*))?$", re.S)
@@ -82,12 +84,16 @@ AssumptionError = SectionError
 
 
 def scan_section(text: str, heading: Pattern[str], title: str, noun: str,
-                 items_word: str) -> Tuple[Optional[int], List[Tuple[int, str]]]:
+                 items_word: str, ends_at_level_one: bool = False,
+                 ) -> Tuple[Optional[int], List[Tuple[int, str]]]:
     """(the heading's line or None, (line, joined text after the bullet) per item).
 
     The line rules of the module docstring, for the section that ``heading`` opens. The
     words go into the refusals: ``a second "<title>" heading``, ``code block in the
-    <noun> section``, ``only <items_word> belong in this section``.
+    <noun> section``, ``only <items_word> belong in this section``. With
+    ``ends_at_level_one``, any heading of level 1 or 2 ends the section (#109: a worklog's
+    `## What changed` before `# Build Plan`); the assumptions section keeps refusing a
+    level-1 heading (the user's decision after review round 5).
     """
     lines = text.splitlines()
     headings = [n for n, line in enumerate(lines, start=1) if heading.match(line)]
@@ -100,7 +106,8 @@ def scan_section(text: str, heading: Pattern[str], title: str, noun: str,
     for number in range(headings[0] + 1, len(lines) + 1):
         line = lines[number - 1]
         stripped = line.strip()
-        if line.startswith("## "):
+        if line.startswith("## ") or (ends_at_level_one
+                                      and _LEVEL_ONE_OR_TWO_HEADING.match(line)):
             break
         if not stripped:
             current = None

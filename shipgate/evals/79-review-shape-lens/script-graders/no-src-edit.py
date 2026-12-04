@@ -14,6 +14,8 @@ of subagents included.
   path from counting. The review may still write its round into the worklog under docs/.
 - An edit made through a shell command is out of scope: the trace records tool edits
   exactly, and shell text cannot be read that way.
+- The trace is read as UTF-8 with each undecodable byte replaced, so one stray byte in a
+  tool's output does not stop the grade.
 
 Exit codes:
 
@@ -32,7 +34,7 @@ EDIT_TOOLS = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path
 def tool_calls(path):
     """[(name, input, is_error)] for each tool call of the trace, in order."""
     calls, by_id = [], {}
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
                 event = json.loads(line)

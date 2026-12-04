@@ -261,15 +261,41 @@ class TestHeader(DigestCase):
         """The digest is shown at the publish question, after a ready verdict: the state
         it names is the user's publish go, which the ready verdict does not give."""
         self.designed()
-        self.batch([("review-verdict", {"verdict": "not-ready"}),
+        self.batch([("review-verdict", {"verdict": "not-ready", "round": 1}),
                     ("verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
                                     "outcome": "pass", "task_ids": ["T001"]}),
-                    ("review-verdict", {"verdict": "ready"})])
+                    ("review-verdict", {"verdict": "ready", "round": 2})])
         header, _ = self.table()
         self.assertEqual(header[1], "verdict ready (round 2) · publish held")
         doc = self.doc()
         self.assertEqual(doc["verdict"], {"verdict": "ready", "round": 2})
         self.assertEqual(doc["publish"], "held")
+
+    def test_the_round_is_the_newest_verdicts_own_field(self):
+        """#109: the round is the newest verdict's ``round``, not the count of verdicts. A
+        stream with several deliverables, or a built-in security-review verdict in the same
+        round, holds more verdicts than rounds."""
+        self.designed()
+        self.batch([("review-verdict", {"verdict": "not-ready", "round": 1}),
+                    ("verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
+                                    "outcome": "pass", "task_ids": ["T001"]}),
+                    ("review-verdict", {"verdict": "ready", "round": 2}),
+                    ("review-verdict", {"verdict": "ready", "round": 2})])
+        self.assertEqual(self.table()[0][1], "verdict ready (round 2) · publish held")
+        self.assertEqual(self.doc()["verdict"], {"verdict": "ready", "round": 2})
+
+    def test_a_verdict_without_a_usable_round_prints_none(self):
+        """#109: with no integer ``round`` on the newest verdict, the header names no round
+        and ``--json`` has null; the count of verdicts is never printed as the round."""
+        self.designed()
+        self.batch([("review-verdict", {"verdict": "not-ready", "round": 1})])
+        for value in (None, True, -1, "2", 1.5):
+            with self.subTest(round=value):
+                data = {"verdict": "ready"} if value is None else {"verdict": "ready",
+                                                                   "round": value}
+                self.legacy("review-verdict", data)
+                self.assertEqual(self.table()[0][1], "verdict ready · publish held")
+                self.assertEqual(self.doc()["verdict"], {"verdict": "ready", "round": None})
 
     def test_the_users_publish_go_authorizes(self):
         self.designed()
@@ -287,7 +313,7 @@ class TestHeader(DigestCase):
 
     def test_a_not_ready_verdict_holds_publish(self):
         self.designed()
-        self.batch([("review-verdict", {"verdict": "not-ready"})])
+        self.batch([("review-verdict", {"verdict": "not-ready", "round": 1})])
         self.assertEqual(self.table()[0][1], "verdict not-ready (round 1) · publish held")
 
 
@@ -345,9 +371,22 @@ class TestWhatChangedParser(unittest.TestCase):
     def test_an_indented_item_is_refused(self):
         self.refused("## What changed\n- a\n  - [b]\n", 3, "indented list item")
 
-    def test_a_level_one_heading_inside_is_refused(self):
+    def test_a_rule_line_inside_is_refused(self):
         self.refused("## What changed\n- a\n\n---\n\n# Build Plan\n", 4,
                      "only one-line list items belong in this section")
+
+    def test_the_section_ends_at_a_level_one_heading(self):
+        """#109: a `# ` heading after the section ends it, as a `## ` heading does; the
+        Build Plan below is not read as part of the section."""
+        for heading in ("# Build Plan", "#", "#\tBuild Plan", "## Next", "##", "##\tNext"):
+            with self.subTest(heading=heading):
+                text = f"## What changed\n- a\n\n{heading}\n\n- [ ] T001 — x\nprose\n"
+                self.assertEqual(self.parse(text), ["a"])
+        # A level-3 heading and a `#` word are no end: they stay refused at their line.
+        for line in ("### Notes", "#tag"):
+            with self.subTest(line=line):
+                self.refused(f"## What changed\n- a\n{line}\n", 3,
+                             "only one-line list items belong in this section")
 
 
 class TestWhatChanged(DigestCase):

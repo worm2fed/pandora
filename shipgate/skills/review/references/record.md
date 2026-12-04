@@ -40,6 +40,9 @@ as the key, such as `null-guard` or `F2`. A free label matches no card and no wo
 so the HUD cannot show the finding's state. `append` refuses a key that is not a location, in
 a verdict's `dispositions` and in a `review-disposition`'s `dispositions` and `labels`.
 `--force` does not change that. Put the human name in `labels`, keyed by the location.
+Two findings at one location share one key: record the state that comes first in the order
+`fixing`, `deferred`, `rejected`, `fixed`, and name the other finding and its state in the
+worklog.
 
 Keep the keys compact. For the path, use the last segments of the path the review reported,
 at most three, and enough to be unique (`skills/review/SKILL.md`, not

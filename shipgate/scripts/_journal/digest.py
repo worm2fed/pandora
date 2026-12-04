@@ -20,7 +20,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, TypedDict
 
-from .vocab import BRIEF_LINE_CHARS, GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND
+from .vocab import (
+    BRIEF_LINE_CHARS, GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND, ReviewVerdict,
+)
 from .text import _one_line, _string_list
 from .store import Event, read_events
 from .artifacts import _safe_ref
@@ -56,8 +58,10 @@ _REPLACEMENT = chr(0xFFFD)
 
 
 class DigestVerdict(TypedDict):
-    verdict: str
-    round: int
+    """``round`` is the newest verdict's own ``data.round`` (#109), None without one."""
+
+    verdict: ReviewVerdict
+    round: Optional[int]
 
 
 class DigestWhatChanged(TypedDict):
@@ -123,13 +127,13 @@ def parse_what_changed(text: str) -> Optional[List[str]]:
 
     The section has the strict line rules of the assumptions section (`scan_section`):
     items `- ` or `* ` at column 0, indented continuation lines joined with a space,
-    blank lines, and nothing else. On top: no item is refused at the heading's line, an
-    item whose bullet line is empty and a sixth item at their own line. Raises
-    `SectionError`.
+    blank lines, and nothing else. It ends at the next heading of level 1 or 2. On top:
+    no item is refused at the heading's line, an item whose bullet line is empty and a
+    sixth item at their own line. Raises `SectionError`.
     """
     heading, items = scan_section(
         text, _WHAT_CHANGED_HEADING, "## What changed", "what changed",
-        "one-line list items",
+        "one-line list items", ends_at_level_one=True,
     )
     if heading is None:
         return None
@@ -285,6 +289,16 @@ def _look_here(position: PositionDoc) -> DigestLookHere:
     return {"files": [], "from": None, "unavailable": None}
 
 
+def _verdict_round(events: List[Event], seq: int) -> Optional[int]:
+    """The ``round`` the verdict at ``seq`` carries: a non-negative integer, else None.
+    Not ``position``'s round, which counts the verdicts (ADR 0014): a stream with several
+    deliverables, or a built-in security-review verdict, holds more verdicts than rounds."""
+    value = next((e.data.get("round") for e in events if e.seq == seq), None)
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
 def build_digest(conn: sqlite3.Connection, stream: str, project_dir: Path,
                  homes: Dict[str, str]) -> DigestDoc:
     """The digest of ``stream``: ``build_position``, the stream's events, the worklog
@@ -298,7 +312,8 @@ def build_digest(conn: sqlite3.Connection, stream: str, project_dir: Path,
     screens = screen_state(conn, stream, project_dir)
     return {
         "stream": stream,
-        "verdict": ({"verdict": verdict["verdict"], "round": verdict["round"]}
+        "verdict": ({"verdict": verdict["verdict"],
+                     "round": _verdict_round(events, verdict["seq"])}
                     if verdict else None),
         # The user's publish go, not `publish`: a ready verdict opens the journal's
         # publish gate, but the digest is shown at the question that asks for the go.
@@ -428,8 +443,10 @@ def render_digest(doc: DigestDoc, show_all: bool = False) -> str:
     with ``show_all``. Every line is printable, at most ``BRIEF_LINE_CHARS`` long, and
     every value from a journal row or a file is an inert cell."""
     verdict = doc["verdict"]
+    round_part = (f" (round {verdict['round']})"
+                  if verdict and verdict["round"] is not None else "")
     state = ("verdict "
-             + (f"{verdict['verdict']} (round {verdict['round']})" if verdict else "—")
+             + (f"{verdict['verdict']}{round_part}" if verdict else "—")
              + f" · publish {doc['publish']}")
     stream = _markdown_code(doc["stream"], BRIEF_LINE_CHARS - len(_row("", state)))
     lines = [_row(stream, _markdown_cell(state, BRIEF_LINE_CHARS)), "|---|---|"]

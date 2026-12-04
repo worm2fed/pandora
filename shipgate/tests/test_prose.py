@@ -668,6 +668,17 @@ class TestClarifyConfirmBatch(unittest.TestCase):
         self.assertIn("ADR 0029", rows["**confirm batch**"])
 
 
+class TestDispositionKeyPins(unittest.TestCase):
+    """#109: two findings at one location share one disposition key (the journal and the
+    HUD read `<path>:<line|?>` only), so `record.md` says which state the key records."""
+
+    def test_two_findings_at_one_location_keep_the_open_state(self):
+        text = flat((SHIPGATE / REVIEW_RECORD).read_text())
+        self.assertIn("Two findings at one location share one key: record the state that "
+                      "comes first in the order `fixing`, `deferred`, `rejected`, `fixed`, "
+                      "and name the other finding and its state in the worklog.", text)
+
+
 class TestReviewGoPins(unittest.TestCase):
     """#25 T002: the review text the digest change edits around. Steps 1 to 4 of the
     user's go and the MR/PR body bullets keep their substance through the edit."""
