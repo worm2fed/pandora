@@ -2,6 +2,29 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.48.0 — a phase start asks nothing in `executive` mode, and in `ask` mode it asks
+through `AskUserQuestion` (#105).
+
+**The phase start (#105).** `feature` ended its routing with "For the heavier phases,
+proceed once the user confirms." The sentence named no tool and made no difference between
+the autonomy modes. In a production project with `autonomy: executive`, a session asked twice
+in one stream, in prose at the end of a turn: before the review, and after a `/clear` before
+the fix round of a not-ready verdict. Now, in `executive` mode, a phase start asks nothing
+unless the executive contract escalates it; a case on the config's **Extra escalations**
+line still asks. In `ask` mode, the question before a heavier phase goes through
+`AskUserQuestion`, never in prose. A fix round after a `/clear` is a phase start too: the
+ownership mark ("another session wrote this") is not a case of the contract.
+
+**The size budget.** `feature` stays inside its budget (360 lines, 22,343 characters): the
+opening of "Scale ceremony to the change" lost its sentence that Workspace always runs first,
+which the routing list and every scale bullet already say. `feature` is now 359 lines and
+22,327 characters.
+
+**Not changed: the other prose asks.** `workspace`'s branch confirmation, `design`'s approach
+question, `structured-debug`'s fix-plan approval, `epic-mode`'s go-ahead, `setup`'s offers
+and the close-out's git refusal still name no tool. None is a phase start. The worklog lists
+them.
+
 v0.47.2 — the close-out's read-only git commands no longer rewrite the index (#107).
 
 **The index lock (#107).** `git status` refreshes stale stat data and writes the index back
