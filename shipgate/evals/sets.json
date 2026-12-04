@@ -24,7 +24,8 @@
     "70-review-fact-retention",
     "73-graph-reuse-hidden-helper",
     "76-clarify-exec-confirm-batch",
-    "77-clarify-ui-reference"
+    "77-clarify-ui-reference",
+    "79-review-shape-lens"
   ],
   "guards": [
     "29-route-nested-rule",
@@ -60,7 +61,6 @@
     "86-feature-resume"
   ],
   "parked": [
-    "78-clarify-exec-fully-specified",
-    "79-review-shape-lens"
+    "78-clarify-exec-fully-specified"
   ]
 }
