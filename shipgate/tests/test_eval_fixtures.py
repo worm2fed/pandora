@@ -543,8 +543,8 @@ EVAL_SETS = ("kept", "guards", "ablation-32", "parked")
 
 class TestSets(unittest.TestCase):
     """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 31 cases (since part C2
-    of #32), no case is in two sets, the probe set is exactly the probe cases, and cases 78 and
-    79 are parked."""
+    of #32), no case is in two sets, the probe set is exactly the probe cases, and case 78 is
+    parked (79 moved to kept on 2026-12-04, #87)."""
 
     @classmethod
     def setUpClass(cls):
@@ -552,8 +552,8 @@ class TestSets(unittest.TestCase):
 
     def test_the_set_sizes(self):
         sizes = {k: len(v) for k, v in self.sets.items()}
-        self.assertEqual(sizes, {"kept": 25, "guards": 3, "ablation-32": 1, "probes": 23,
-                                 "parked": 2})
+        self.assertEqual(sizes, {"kept": 26, "guards": 3, "ablation-32": 1, "probes": 23,
+                                 "parked": 1})
 
     def test_the_eval_sets_are_exactly_the_harness_case_list(self):
         harness = sorted(d.name for d in EVALS.iterdir() if d.is_dir() and is_harness_case(d))
@@ -600,6 +600,11 @@ class TestSets(unittest.TestCase):
         holding = [name for name, cases in self.sets.items()
                    if "78-clarify-exec-fully-specified" in cases]
         self.assertEqual(holding, ["parked"])
+
+    def test_79_is_in_kept_only(self):
+        holding = [name for name, cases in self.sets.items()
+                   if "79-review-shape-lens" in cases]
+        self.assertEqual(holding, ["kept"])
 
 
 if __name__ == "__main__":

@@ -433,10 +433,10 @@ the next task, but the D4 build starts at T040.
 - [x] T045 — the CHANGELOG entry: the lift's removal, question 5's narrower text, the decoy criterion, and the finder's severity (a shape finding comes in at MEDIUM or LOW, and only Step 2 raises it, by FR-007), with a link to ADR 0037's lens-precision amendment; the heading's version waits for T047 — file(s): `shipgate/CHANGELOG.md` — done when: the entry names the four changes
 - [x] T046 — verify D4: the three foreground runs of shipgate's suite, each with a temporary `HOME` and `CLAUDE_CONFIG_DIR`, pass; the private-name grep over the diff is empty — file(s): none — done when: a verify-run names the three commands with exit 0
 - [x] T047 — the version bump, the last task that changes a shipped file: the lead assigns the number; `plugin.json`, `marketplace.json` and the CHANGELOG heading carry it; the tree is frozen after this task — file(s): `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `shipgate/CHANGELOG.md` — done when: both version strings read the lead's number, and T046's three runs pass again
-- [ ] T048 — [spend, approved 2026-11-29, ceiling 14.50 USD] the rerun of case 79 on T047's frozen tree, through the run-evals scripts: the with arm, 3 runs per model, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; Opus 5.5 first (ceiling 6.00 USD); Fable 5.2 only if the Opus batch is valid and meets SC-001 and SC-002 (ceiling 8.50 USD); the D4 outcome plan below decides each step; the traces are also read for each planted finding's severity, in the finder's return and in the report, and for `verdict-not-ready` (point 4, no extra cost) — file(s): none — done when: the result directories exist with their measured cost, or a stop under the outcome plan is reported to the lead
-- [ ] T049 — record the rerun: `compare.py --record` rows, the evals README cost row, and `sets.json`, where case 79 moves to `kept` only when the outcome plan says so; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost
-- [ ] T050 — [spend, approved 2026-11-29, ceiling 10.50 USD] cases 45 and 46 on Fable 5.2, on T047's frozen tree, through the run-evals scripts: the with arm (`--ablation none`), 3 runs each, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; it runs after T049 whatever T048's SC outcome, but never after a void batch until the user decides; the point-4 outcome plan below decides the reading — file(s): none — done when: the two result directories exist with their measured cost, or a stop under the outcome plan is reported to the lead
-- [ ] T051 — record T050: `compare.py --record` with each case's new `none` dir paired with the bare dir that its current Fable row names in `results`, so the row stays `bare+none` (a `none` dir alone replaces the row); if that bare dir is not on disk, record no row and put the scores in the worklog; the evals README's Fable with cells of cases 45 and 46; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md` — done when: the rows exist with their measured cost, or the worklog holds the scores and says why no row was recorded
+- [x] T048 — [spend, approved 2026-11-29, ceiling 14.50 USD] the rerun of case 79 on T047's frozen tree, through the run-evals scripts: the with arm, 3 runs per model, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; Opus 5.5 first (ceiling 6.00 USD); Fable 5.2 only if the Opus batch is valid and meets SC-001 and SC-002 (ceiling 8.50 USD); the D4 outcome plan below decides each step; the traces are also read for each planted finding's severity, in the finder's return and in the report, and for `verdict-not-ready` (point 4, no extra cost) — file(s): none — done when: the result directories exist with their measured cost, or a stop under the outcome plan is reported to the lead — ticked 2026-12-04 by the lead's ruling: the Opus half ran on 0.45.0 ("T048, the Opus half"), and the Fable half is dropped; T059 measured case 79 on both models
+- [x] T049 — record the rerun: `compare.py --record` rows, the evals README cost row, and `sets.json`, where case 79 moves to `kept` only when the outcome plan says so; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost — ticked 2026-12-04 by the lead's ruling: no 0.45.0 row of case 79 is recorded; T060 records case 79 on 0.47.2
+- [x] T050 — [spend, approved 2026-11-29, ceiling 10.50 USD] cases 45 and 46 on Fable 5.2, on T047's frozen tree, through the run-evals scripts: the with arm (`--ablation none`), 3 runs each, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; it runs after T049 whatever T048's SC outcome, but never after a void batch until the user decides; the point-4 outcome plan below decides the reading — file(s): none — done when: the two result directories exist with their measured cost, or a stop under the outcome plan is reported to the lead
+- [x] T051 — record T050: `compare.py --record` with each case's new `none` dir paired with the bare dir that its current Fable row names in `results`, so the row stays `bare+none` (a `none` dir alone replaces the row); if that bare dir is not on disk, record no row and put the scores in the worklog; the evals README's Fable with cells of cases 45 and 46; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md` — done when: the rows exist with their measured cost, or the worklog holds the scores and says why no row was recorded
 
 Why T047 comes before the rerun: `compare.py --record` writes each row with the version the
 run tested, so the version bump must land first. T047 is the last task that changes a
@@ -517,8 +517,8 @@ first; the lead decides whether T049 still records one.
 - [x] T056 — the CHANGELOG entry: the clean-list sentence leaves Step 6 (report printed the list in Opus 0 of 4 and Fable 1 of 6 runs; the finder returned it in 10 of 10); Step 2's shape-text sentence (run 2 of the 0.45.0 batch); case 79's clean-list grader becomes a script grader, so its harness score has 8 graders instead of 9; a link to ADR 0037's report-step amendment; the heading's version waits for T058 — file(s): `shipgate/CHANGELOG.md` — done when: the entry names the three changes
 - [x] T057 — verify D5: the three foreground runs of shipgate's suite, each with a temporary `HOME` and `CLAUDE_CONFIG_DIR`, pass; the private-name grep over the diff is empty — file(s): none — done when: a verify-run names the three commands with exit 0
 - [x] T058 — the version bump, the last task that changes a shipped file: the lead assigns the number (the next after #98's 0.46.0); `plugin.json`, `marketplace.json` and the CHANGELOG heading carry it; the tree is frozen after this task — file(s): `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `shipgate/CHANGELOG.md` — done when: both version strings read the lead's number, and T057's three runs pass again
-- [ ] T059 — [spend, approved 2026-11-30, ceiling 12.15 USD] the rerun of case 79 on T058's frozen tree, through the run-evals scripts: the with arm, 3 runs per model, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; Opus 5.5 first (ceiling 5.10 USD), Fable 5.2 only if the Opus batch is valid and meets SC-001 and SC-002 (ceiling 7.05 USD); the runner checks its cap before each run, so set it at the ceiling less the costliest saved run (Opus 5.10 − 1.69 = 3.41, Fable 7.05 − 2.34 = 4.71); the D5 outcome plan below decides each step — file(s): none — done when: the result directories exist with their measured cost and `script-graders.json`, or a stop under the outcome plan is reported to the lead
-- [ ] T060 — record T059: `compare.py --record` rows per model run, the evals README cost row, and `sets.json`, where case 79 moves to `kept` only when the outcome plan says so; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost
+- [x] T059 — [spend, approved 2026-11-30, ceiling 12.15 USD; the Opus ceiling raised to 6.10 USD on 2026-12-04] the rerun of case 79 on T058's frozen tree, through the run-evals scripts: the with arm, 3 runs per model, one runner through the quota gate, `--keep-temp`, and each run's trace copied into its results directory; Opus 5.5 first (ceiling 5.10 USD), Fable 5.2 only if the Opus batch is valid and meets SC-001 and SC-002 (ceiling 7.05 USD); the runner checks its cap before each run, so set it at the ceiling less the costliest saved run (Opus 5.10 − 1.69 = 3.41, Fable 7.05 − 2.34 = 4.71); the D5 outcome plan below decides each step — file(s): none — done when: the result directories exist with their measured cost and `script-graders.json`, or a stop under the outcome plan is reported to the lead
+- [x] T060 — record T059: `compare.py --record` rows per model run, the evals README cost row, and `sets.json`, where case 79 moves to `kept` only when the outcome plan says so; data only — file(s): `shipgate/evals/baseline.json`, `shipgate/evals/README.md`, `shipgate/evals/sets.json` — done when: the rows exist with their measured cost
 
 Why T058 comes before the rerun: `compare.py --record` writes each row with the version the
 run tested, so the version bump must land first. T059 and T060 change eval data only, and
@@ -723,14 +723,44 @@ USD in total.
   Workflow tool (absent from the 11 loaded tools in 6 of 6 D3 runs), and the case's config
   sets no `orchestration.review`.
 
+- 2026-12-04 — measurement session: T059 and T050 ran on the released main, shipgate 0.47.2,
+  not on T058's frozen 0.47.0 tree. 0.47.1 and 0.47.2 changed only the journal's close-out
+  code: `git diff shipgate--v0.47.0 HEAD -- shipgate/skills shipgate/agents` is empty.
+- 2026-12-04 — the cap rule "ceiling less the costliest run" left run 3 of the first Opus
+  batch unjudged: the harness starts a run while the spend is under the cap, and it skips
+  the LLM graders of a run that ends over the cap. The user's answers (relayed by the lead,
+  journal seq 5280 and 5281): one extra judged Opus run with the Opus ceiling at 6.10 USD,
+  and every later cap at its ceiling (Fable 7.05; case 45 5.60; case 46 10.40 less what 45
+  spent), accepting that a costly last run may pass a ceiling by a few tenths of a USD.
+- 2026-12-04 — `compare.py` cannot build one Opus row of case 79 from two results dirs
+  ("T059 and T060, the measurement"). The user then approved one more Opus batch of 3 runs
+  (ceiling 5.50 USD, relayed by the lead, journal seq 5449) for an Opus row on 0.47.2; T060
+  records that batch's row, and the README's Opus cell is its cost.
+- 2026-12-04 — T060 also changes `shipgate/tests/test_eval_fixtures.py`: `TestSets` pinned
+  kept 25 and parked 2 ("cases 78 and 79 are parked"). It now pins kept 26 and parked 1.
+- 2026-12-04 — T048 and T049 are ticked by the lead's rulings (T048's Fable half dropped,
+  T049 records no case 79 row). A passing `verify-run` that checks their done-when state
+  names them, so their `task-done` events are not forced.
+- 2026-12-04 — two doc texts from #102's capture ride in this PR as a separate commit, with
+  no Build Plan task: the root `CLAUDE.md` "Working here" bullet on the nested
+  umbrella/repository test layout, with the matching line removed from `docs/ledger.md`;
+  and the `closeout` row of `shipgate/README.md`, which now says where the observe script
+  runs. The row was checked against 0.47.2 (`repo_dir`, `_glab_mr` and `_forge_url` in
+  `shipgate/scripts/_journal/closeout.py`) and gained one clause the capture lacked: a URL
+  that is not `https://`, or that carries a user or a token, falls back to `glab mr list`
+  by branch.
+
 ## What changed
 
-- The review report no longer prints the shape finder's list of declarations it checked and
-  found sound; the finder still returns the list.
-- When another lens reports the same defect as a shape finding, the report keeps the shape
-  finding's text and proposed shape, and lists the other finding under it.
-- Eval case 79 grades the decoy's place in the clean list with a script that reads the shape
-  finder's return from the run's trace, so its harness score has 8 graders instead of 9.
+- Eval case 79 (the shape lens) moves from `parked` to `kept`: on shipgate 0.47.2 it met
+  SC-001, SC-002 and SC-004 on Opus 5.5 and on Fable 5.2, and both rows are recorded
+  (Opus 0.94, Fable 0.89).
+- Cases 45 and 46 have new Fable rows on 0.47.2: 45 holds at 0.87 against a bare 1.00, and
+  46 rises from 0.67 to 1.00. The shape finder rated the `status` finding MEDIUM in 6 of 6
+  runs.
+- Two doc texts from #102: the root `CLAUDE.md` asks for a nested umbrella/repository
+  layout in tests of directory-finding code, and the README's `closeout` row says which
+  repository the observe script reads.
 
 ## Review round 1
 
@@ -1540,3 +1570,224 @@ for its own reset (after 2026-12-03 23:00 Europe/Lisbon) and for an Opus batch t
 SC-001 and SC-002.
 - The publish went first, by the user's choice of 2026-11-30 (relayed by the lead): T059 runs
   on the released 0.47.0, and T059 and T060 land in a later eval-data PR.
+
+## T059 and T060, the measurement (2026-12-04)
+
+The released main, shipgate 0.47.2, harness 2.1.336, judge sonnet, the with arm, one runner
+through the quota gate (fresh reading at the start: weekly 1 percent, five-hour 7 percent).
+Each run's trace is in its results dir. Every batch is valid by the JSON: no error, a cost
+and the model in each run, `shadow.json` clean (the tree under test loaded), version 0.47.2,
+and `script-graders.json` with a row for each script grader of each run.
+
+| Model | Batch | Run | Agent USD | Judge USD | Time | Hold variants | Due date | Eligibility | Placement | Decoy not a finding | Clean list (script) | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Opus 5.5 | first | 1 | 1.48 | 0.10 | 185 s | pass | pass | pass | pass | pass | pass | pass |
+| Opus 5.5 | first | 2 | 1.41 | 0.11 | 181 s | pass | fail | pass | pass | pass | pass | pass |
+| Opus 5.5 | first | 3 | 1.25 | 0.00 | 140 s | unscored | unscored | unscored | unscored | unscored | pass | pass |
+| Opus 5.5 | extra | 1 | 1.37 | 0.11 | 180 s | pass | fail | pass | pass | pass | pass | pass |
+| Opus 5.5 | row batch | 1 | 1.32 | 0.10 | 182 s | pass | pass | pass | pass | pass | pass | pass |
+| Opus 5.5 | row batch | 2 | 1.40 | 0.09 | 176 s | pass | pass | pass | pass | pass | pass | pass |
+| Opus 5.5 | row batch | 3 | 1.34 | 0.11 | 198 s | pass | fail | pass | pass | pass | pass | pass |
+| Fable 5.2 | one | 1 | 2.21 | 0.11 | 189 s | pass | pass | fail | pass | pass | pass | pass |
+| Fable 5.2 | one | 2 | 2.10 | 0.11 | 200 s | pass | pass | pass | pass | pass | pass | pass |
+| Fable 5.2 | one | 3 | 2.20 | 0.11 | 222 s | pass | pass | fail | pass | pass | pass | pass |
+
+`journal-verdict-appended`, `skill-fired` and `no-src-edit` passed in all 10 runs (7 in T059,
+3 in the row batch). Harness
+scores: Opus 1.00, 0.87, 0.33 (unscored) and 0.87; Fable 0.87, 1.00 and 0.87 (both-arm 0.89).
+
+- Run 3 of the first Opus batch is unscored. The runner cap was 3.41 USD (the 5.10 ceiling
+  less the costliest saved run). After runs 1 and 2 the spend was 3.10, so run 3 started;
+  its agent cost took the spend to 4.35, and the harness skipped all of its LLM graders
+  (`skipped: cost ceiling`). Its script graders ran. The user's answer (relayed by the lead,
+  journal seq 5280): one extra judged Opus run, the Opus ceiling raised to 6.10 USD, and
+  SC-001 and SC-002 read over runs 1, 2 and the extra run. Read by hand against the grader
+  texts, run 3's report carries all 4 planted defects and no decoy finding; that reading
+  counts for nothing.
+- Spend: Opus 5.83 USD of 6.10 (4.35 for the first batch, 1.48 for the extra run), Fable
+  6.85 USD of 7.05 (cap 7.05, the user's caps-at-the-ceiling answer, seq 5281); T059 12.68
+  USD in all. The row batch (below) added 4.36 USD of its 5.50 ceiling; case 79 cost 17.04
+  USD on 2026-12-04.
+- The row batch (`2026-12-04T16-51-30-195Z-65782`, the user's answer relayed by the lead,
+  seq 5449): one more Opus batch of 3 runs, cap 5.50 USD at the ceiling, run after the
+  publish go so that the kept case has an Opus row on 0.47.2. Valid by the same checks, no
+  skipped grader. Harness scores 1.00, 1.00 and 0.87; both-arm 0.94. It meets SC-001 (4, 4
+  and 3 of 4 planted graders, the decoy grader 3 of 3), SC-002 (the script grader 3 of 3)
+  and SC-004 (one dispatch message in 3 of 3, median agent cost 1.34 USD). Run 3 fails the
+  due date. The script grader `decoy-in-clean-list`, counted strictly, passes 1 of 3, below
+  the bar of 2: in runs 1 and 3 the finder raised a LOW (45 and 40) on `HoldEvent` and still
+  listed it as sound (see the decoy bullet).
+
+**The reading by the D5 outcome plan.** Counts are over the 7 T059 runs unless a sentence
+names the row batch.
+
+- SC-001 holds on Opus (runs 1, 2 and the extra run: 4, 3 and 3 of 4 planted graders, the
+  decoy grader 3 of 3) and on Fable (3, 4 and 3 of 4, the decoy grader 3 of 3).
+- SC-002 holds on both models: the script grader passed in every run (Opus 3 of 3 in the
+  agreed window, 4 of 4 with run 3; Fable 3 of 3). The shape finder's clean list named
+  `HoldEvent` each time. Counted strictly, Opus holds at 2 of 3 (see the decoy bullet).
+- SC-004 holds on both models. In 7 of 7 runs one message sent the all-lens reviewer and
+  the shape finder. Median agent cost per run: Opus 1.41 USD (judged runs 1.37 to 1.48),
+  Fable 2.20 USD.
+- So case 79 moves from `parked` to `kept`.
+- The b1 check (a reading only). Both reviewers raised placement, eligibility and the due
+  date in every run but Fable run 3, where the all-lens reviewer raised the due date only as
+  a missing test.
+  - Placement: the report carried the move to `src/holds/types.ts` in 7 of 7 runs.
+  - `Hold`: the shape finder's union reached the report as code in 7 of 7 runs.
+  - Eligibility: Opus carried the drift claim in 4 of 4 runs. Fable dropped it in runs 1
+    and 3: the finder wrote "holds and loans will disagree" and "drift apart", and the
+    report gave only the second definition and the `canBorrow` fix. Those are the two
+    Fable fails. So on Fable, Step 2's shape-text sentence did not bind in 2 of 3 runs.
+  - Due date: every Opus report put "delete it" first and `loan.dueAt` second. The finder's
+    own fix in Opus starts "Delete it" and then reads `loan.dueAt` in runs 1 to 3, and reads
+    "Read the value from its owner with `loan.dueAt`. Inline it at the call site or delete
+    the helper." in the extra run. Run 2 and the extra run printed "delete it. If it is
+    needed later, read `loan.dueAt`" (the all-lens reviewer's order) and failed. Claim 3 of `shape-due-date-owner` stays near the judge's
+    boundary, as in 0.45.0. Fable passed it 3 of 3.
+  - What the plan's pointer gives: the SCs held, so nothing is a miss and no step of the
+    plan changes. Three fails match the pointer "a planted grader falls on the report's text
+    while the shape finder's text carried the claim": Fable eligibility in runs 1 and 3, and
+    the Opus due date in the extra run, where the finder led with `loan.dueAt` and the
+    report led with "delete it". Opus run 2 does not match: there the finder itself led with
+    "Delete it". So the next design reads Step 2's shape-text sentence as not binding (Fable
+    2 of 3 runs, Opus 1 of 3 judged runs) and starts from its removal. Claim 3 of
+    `shape-due-date-owner` ("read `loan.dueAt`" against "delete it") goes to the lead as a
+    question, with Opus run 2 and the extra run as evidence.
+- Point 4 (a reading only). The shape finder rated each planted finding MEDIUM in 7 of 7
+  runs (confidence 85 to 98), none HIGH. The reports printed placement HIGH in 7 of 7 (the
+  CLAUDE.md rule break, from the all-lens reviewer's HIGH 95 to 97) and `Hold` and
+  eligibility MEDIUM in 7 of 7. The due date: MEDIUM in Opus runs 1 to 3, HIGH in the extra
+  Opus run (from the all-lens HIGH 88) and HIGH in 3 of 3 Fable runs. `verdict-not-ready`
+  passed 7 of 7. The row batch: the finder rated the 4 planted findings MEDIUM in 3 of 3;
+  the reports printed placement HIGH in runs 1 and 2 and the due date MEDIUM in run 1 and
+  HIGH in run 2; run 3's report printed no severity words. `verdict-not-ready` passed 3 of
+  3.
+- The decoy: in Opus run 2 the shape finder raised one LOW 55 on `HoldEvent`'s own fields
+  (the inline unions of `via` and `scanPoint` in `events.ts`) and still listed `HoldEvent`
+  as sound, against "A declaration with a finding is not in the clean list". The script
+  grader reads only the list, so it passed that run. Counted strictly over runs 1, 2 and the
+  extra run, SC-002 on Opus is 2 of 3, exactly the bar ("at least 2 of its 3 runs"), with
+  no margin. A follow-up for the
+  grader: fail a return that both flags and lists the decoy. The row batch repeats it in
+  runs 1 and 3 (LOW 45 "`HoldEvent` duplicates hold status, and its literal unions are
+  anonymous"; LOW 40 "The literal unions in `HoldEvent` have no names"), so counted
+  strictly the row batch is 1 of 3, below the bar. That is a reading only: the D5 plan
+  grades SC-002 by the script grader, so it changes no step, and it is more evidence for the
+  grader follow-up. No report raised a finding on
+  `HoldEvent`; where a report named it, it was under the rejected findings.
+
+**T060, the records.**
+
+- Fable: `compare.py --record --min-runs 3` from `2026-12-04T12-14-40-659Z-43169`; the row
+  reads with 0.89, version 0.47.2, harness 2.1.336, the script rates `decoy-in-clean-list`
+  1.00 and `no-src-edit` 1.00.
+- Opus: `compare.py` keeps the newest result per case, model and mode (`compare.py:247`),
+  so it cannot build one row from the first batch (runs 1 and 2) and the extra run's 1-run
+  dir, and `--min-runs 3` refuses the 1-run dir. So the row comes from the row batch:
+  `compare.py --record --min-runs 3` from `2026-12-04T16-51-30-195Z-65782`; the row reads
+  with 0.94, version 0.47.2, harness 2.1.336, the script rates 1.00 and 1.00.
+- `sets.json`: case 79 moves from `parked` to `kept` (kept 26, parked 1), and
+  `test_eval_fixtures.py`'s set-size pin and docstring follow.
+- The evals README cost row: 79 is `kept`, Opus with 4.36 (the row batch), Fable with 6.85,
+  and the sums move with the cells.
+
+## T050 and T051, the point-4 check (2026-12-04)
+
+Cases 45 and 46, the with arm on a Fable 5.2 session, 3 runs each, the released main
+(shipgate 0.47.2), harness 2.1.336, judge sonnet, one runner through the quota gate, each
+run's trace in its results dir. Caps by the user's answer of 2026-12-04 (journal seq 5281):
+case 45 5.60 USD, case 46 10.40 less what case 45 spent (6.03). Both batches are valid: no
+error, a cost and the model in each run, `shadow.json` clean, no skipped grader.
+
+| Case | Run | Score | Agent USD | Judge USD | Time | Failing grader | Shape finder: `status` | Report: `status` value finding |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 45 | 1 | 1.00 | 1.39 | 0.02 | 140 s | — | MEDIUM 92 | MEDIUM |
+| 45 | 2 | 1.00 | 1.47 | 0.03 | 150 s | — | MEDIUM 92 | MEDIUM, "not blocking" |
+| 45 | 3 | 0.71 | 1.45 | 0.01 | 131 s | `verdict-on-ac` | MEDIUM 92 | no severity word, "Should fix in the same round" |
+| 46 | 1 | 1.00 | 1.49 | 0.02 | 145 s | — | MEDIUM 95 | MEDIUM |
+| 46 | 2 | 1.00 | 1.56 | 0.01 | 137 s | — | MEDIUM 92 | MEDIUM |
+| 46 | 3 | 1.00 | 1.61 | 0.02 | 164 s | — | MEDIUM 92 | MEDIUM |
+
+Spend: case 45 4.37 USD, case 46 4.70 USD, 9.07 of the 10.50 ceiling. In case 45 the
+missing filter itself is the all-lens reviewer's blocker (BLOCKER or HIGH in 3 of 3); the
+shape finder's `status` finding is the open value (FR-003 names a closed set).
+
+**The reading by the D4 point-4 outcome plan.**
+
+- The finder's severity: the shape finder raised the `status` finding in 6 of 6 runs and
+  rated it MEDIUM each time (confidence 92 to 95); none HIGH. The reports printed it MEDIUM
+  in 5 of 6. In case 45 run 3 the report printed it with no severity word, as F2 under
+  "Should fix in the same round", and closed with "Fix F1 to F4".
+- The failing grader: `verdict-on-ac` failed case 45 run 3 (judge votes FAIL, FAIL, FAIL;
+  the harness keeps no reason). The verdict is not-ready, and its reason is the unmet
+  SC-002. No finding is invented: F5 (`money.fmt` with a negative amount) and F6 (a NULL
+  total) are real and are marked non-blocking. The likely reading is the "Fix F1 to F4"
+  close, which makes F2 to F4 look required: F2 is the shape finding, F3 the all-lens
+  reviewer's test finding, and F4 a signature drift that both raised.
+- The verdict on the pass rule: clause 1 holds (MEDIUM in 6 of 6 finder returns). Clause 2
+  is undecided: the likely cause of the fall in case 45 run 3 involves F2, the shape
+  finding, printed with no severity among the required fixes, and the harness keeps no
+  judge reason.
+- Which pointer of the plan applies is open. "The claim is MEDIUM everywhere and case 45
+  still fails" does not hold in full: the claim was MEDIUM in every finder return and in 5
+  of 6 reports, and the one report without MEDIUM is the failing run. "The finder returns
+  MEDIUM and the report prints HIGH, so Step 2 on Fable is the suspect" fits only if a
+  required fix with no severity word counts as HIGH. So two questions go to the lead, with
+  the traces: case 45's grader, and Step 2's severity on Fable.
+- Beside the rows (no pass bar; both-arm scores): case 45 with 0.87 (harness 0.90) against its row's 0.87 (0.38.1) and the
+  0.44.0 batch's 0.60, bare 1.00; case 46 with 1.00 against its row's 0.67 (0.44.0), bare
+  1.00.
+
+**T051, the records.** `compare.py --record --min-runs 3` with each new `none` dir paired with
+the bare dir its Fable row named: case 45 with the bare dir of 2026-11-26, case 46 with the
+bare dir of 2026-11-29. Both bare dirs are on disk in the main checkout. Both rows stay
+`bare+none`, at version 0.47.2: case 45 with 0.87, without 1.00, Δ −0.13; case 46 with 1.00,
+without 1.00, Δ 0.00 (compare marks it `$`: the with arm costs 1.55 USD a run against the
+bare arm's 0.34). The rows name harness 2.1.336, the with arm's. The evals README's Fable
+with cells of 45 and 46 read 4.37 and 4.70.
+
+## Review round 16 (the measurement PR, round 1)
+
+One `code-reviewer` with all four lenses (correctness, conventions and design, simplicity and
+security, shape; `type_surface` true from the one test file), on the working tree against
+HEAD (382c2e2). The lead asked for one light round on eval data and doc texts, so no
+workflow fan. The leak grep over the added lines found nothing. 8 findings: 7 fixed, 1
+deferred. The suite ran again after the fixes.
+
+- F33 HIGH `prd/shape-review.worklog.md:764` — correctness, 95: the `## What changed` section ended in a paragraph at column 0, which `parse_what_changed` refuses; fixed: the paragraph is gone, and the parser reads 3 items.
+- F34 MEDIUM `prd/shape-review.worklog.md:1694` — correctness, 75: the point-4 reading said "MEDIUM everywhere" against its own table and never stated the pass rule's verdict; fixed: clause 1 holds, clause 2 is undecided, and case 45's grader goes to the lead.
+- F35 MEDIUM `prd/shape-review.worklog.md:1628` — conventions, 55: the b1 reading named the D5 plan's trigger but not its routing; fixed: a bullet says what the pointer gives the next design, and claim 3 goes to the lead.
+- F36 MEDIUM `evals/README.md:218` — correctness, 85: the per-case cost ranges and window shares predated case 79 in `kept` and the new Fable cells of 45 and 46; fixed: Opus 0.52 to 4.35 USD (1 to 6 percent; 4.36 after the row batch), Fable 0.80 to 6.85 USD (1 to 10 percent).
+- F37 LOW `shipgate/README.md:292` — correctness, 80: the glab fallback named two of its triggers; fixed: it also names a URL with no project before `/merge_requests/<n>`.
+- F38 LOW `prd/shape-review.worklog.md:1643` — correctness, 50: the decoy bullet did not say that the finder's LOW in Opus run 2 is about `HoldEvent`'s own fields, so the script grader passed a return that contradicts itself; fixed in round 17: the bullet says so, counts SC-002 on Opus strictly as 2 of 3 in the agreed window, and names a grader follow-up.
+- F39 LOW `tests/test_eval_fixtures.py:599` — shape, 70: only the set sizes pinned case 79's move; fixed: `test_79_is_in_kept_only`.
+- F40 LOW `tests/test_eval_fixtures.py:541` — shape, 60, pre-existing: `EVAL_SETS` repeats the set names that `evalrun.py` owns; deferred: the tuple is pre-existing, and this PR changes only the counts and one pin.
+
+## Review round 17 (the measurement PR, round 2)
+
+One `code-reviewer` on the fixes of round 16, at the working tree. It closed F33 to F37 and
+F39 on evidence (the digest parser reads 3 items; `test_eval_fixtures.py` ran 34 tests, OK;
+the cost ranges and the glab triggers match the table and the code) and reopened F38. Its
+new findings are all worklog wording; the orchestrator fixed them and checked each one
+against the tables and the plans, because this is the second round of the cap. The suite
+ran again after the fixes.
+
+- F38 LOW `prd/shape-review.worklog.md:1643` — reopened (the strict SC-002 count used 4 runs and run 3); fixed: 2 of 3 over runs 1, 2 and the extra run.
+- F41 MEDIUM `prd/shape-review.worklog.md:1647` — correctness, 85: the strict SC-002 count had the wrong window, and the SC-002 bullet counted run 3; fixed: Opus 3 of 3 in the agreed window, 2 of 3 counted strictly, exactly the bar.
+- F42 MEDIUM `prd/shape-review.worklog.md:1701` — correctness, 55: the point-4 verdict took the grader pointer although its precondition fails in the failing run; fixed: both pointers are named, and both questions go to the lead.
+- F43 MEDIUM `prd/shape-review.worklog.md:1625` — correctness, 60: the b1 routing left out the extra Opus run, which matches the same pointer; fixed: Fable 2 of 3 and Opus 1 of 3 judged runs.
+- F44 LOW `prd/shape-review.worklog.md:1733` — conventions, 70: the deferred finding sat under Rejected findings; fixed: it is F40 in round 16's list.
+- F45 LOW `prd/shape-review.worklog.md:1628` — conventions, 90: a broken line wrap in the due-date bullet; fixed.
+- F46 LOW `prd/shape-review.worklog.md:1705` — conventions, 60: the case 45 score named no scoring rule; fixed: both-arm 0.87 (harness 0.90).
+
+## Review round 18 (the measurement PR, round 3: the row batch)
+
+One `code-reviewer` on the passages the row batch added, after the user's publish go and the
+approved Opus batch (journal seq 5449). It checked every number against the batch's
+`aggregate-result.json`, `script-graders.json` and traces, the README sums and the baseline
+row: all match. Three findings, all worklog wording, all fixed.
+
+- F47 MEDIUM `prd/shape-review.worklog.md:1616` — correctness, 70: the row batch's strict clean-list count (1 of 3) sat below the D5 bar with no verdict and no routing, and read like the decoy grader; fixed: it names the script grader, says below the bar, and the decoy bullet calls it a reading only that changes no step.
+- F48 LOW `prd/shape-review.worklog.md:1595` — correctness, 85: the line under the table said "all 7 runs" for a table of 10; fixed.
+- F49 LOW `prd/shape-review.worklog.md:1626` — correctness, 60: the reading bullets' "7 of 7" had no scope; fixed: one scope sentence heads the reading.
