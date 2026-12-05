@@ -1120,6 +1120,47 @@ class TestRecordSteps(unittest.TestCase):
             self.assertIn("source", data["signals"])
 
 
+class TestReviewDispatchFloor(unittest.TestCase):
+    """#95 FR-001 to FR-003: Step 1 sends at least one reviewer at every size of diff, and
+    the shape finder as its own reviewer; the signals run is its first action."""
+
+    STEP_1 = "## Step 1 — Review in parallel, up to three lenses plus canon and shape"
+    FLOOR = ("Dispatch at least one `code-reviewer` subagent at every size of diff, whatever "
+             "your own read of the diff found.")
+    SHAPE_CLAUSE = ("plus the shape finder as its own reviewer when `type_surface.value` is "
+                    "not `false`")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.skill = (SHIPGATE / "skills/review/SKILL.md").read_text()
+        cls.step = flat(section(cls.skill, cls.STEP_1))
+
+    def test_no_path_gates_a_review_with_no_reviewer(self):
+        for phrase in ("gate directly", "with no reviewer subagent", "genuinely trivial"):
+            with self.subTest(phrase=phrase):
+                self.assertFalse(phrase in flat(self.skill), phrase)
+
+    def test_step_1_holds_the_floor_and_the_shape_clause(self):
+        self.assertIn(self.FLOOR, self.step)
+        self.assertIn(self.SHAPE_CLAUSE, self.step)
+
+    def test_the_signals_run_comes_first_then_the_floor_then_the_lenses(self):
+        marks = ("**Dispatch from the risk ranking.**", self.FLOOR, "- **correctness**")
+        self.assertTrue(all(m in self.step for m in marks), "a mark is missing")
+        order = [self.step.index(m) for m in marks]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(self.step.index("**Dispatch from the risk ranking.**"),
+                        self.step.index("**The shape lens.**"))
+
+    def test_the_shape_lens_points_up_to_the_signals_run(self):
+        self.assertIn("The signals run above decides it", self.step)
+        self.assertNotIn("The signals run below decides it", self.step)
+
+    def test_the_workflow_path_keeps_its_floor(self):
+        text = flat((SHIPGATE / "skills/review/references/workflow-path.md").read_text())
+        self.assertIn("`type_surface.value` is not `false`", text)
+
+
 class TestShapeLens(unittest.TestCase):
     """#87, ADR 0037 and ADR 0038: the shape lens's trigger, its Step 2 rules, and the
     style skill's reach into design and the orchestrator's own edits."""
@@ -1356,8 +1397,9 @@ SKILL_MAX_LINES = 500
 SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
 # `feature` after part B1; `review` after part B2 moved its sections, with #87's report rule
-# (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5); `model-tiers` until #29.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (416, 25664), "model-tiers": (258, 18446)}
+# (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
+# removal of the no-reviewer path (0.50.0); `model-tiers` until #29.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (414, 25454), "model-tiers": (258, 18446)}
 ANCHOR_WINDOW = 16000
 # `feature`'s standing rules: the executive contract and the always-on disciplines.
 FEATURE_STANDING_RULES = (

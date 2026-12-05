@@ -130,56 +130,7 @@ round's entry.
 ## Step 1 — Review in parallel, up to three lenses plus canon and shape
 
 This review is the flow's **independent verification**. Fresh-context reviewers catch what
-your build context blinds you to. Dispatch `code-reviewer` subagents scaled to the change:
-**one reviewer that carries all lenses for a small, contained diff; the full three-lens fan
-only for changes where each lens has real surface**:
-- **correctness**: logic, null/undefined, races, edge cases, error handling.
-- **conventions + design-alignment**: matches repo patterns and the agreed design/worklog;
-  flags drift from the chosen approach.
-- **simplicity + security**: needless complexity, plus OWASP-class
-  weaknesses and (if relevant) prompt injection.
-
-**The canon lens.** When the config's Style section names a style skill, add one more
-`code-reviewer`: the canon lens. Add it at every size of diff that changes code, because the
-"conventions" lens checks the repo's CLAUDE.md, not the style canon. Its brief names the
-style skills and tells it to load each one with the `Skill` tool before it reads the diff. It
-reports each place the change breaks a rule the canon states, and names the rule. It scores a
-finding on whether the code breaks the rule, never on whether the reviewer agrees with the
-rule, and a broken canon rule in changed code is at least MEDIUM. A reviewer without the
-canon treats its rules as taste and declines them; that is the gap this lens closes (ADR
-0012). Its findings go through Step 2 and into `review-verdict.dispositions` like any other.
-
-**The shape lens.** One more `code-reviewer` reviews type design, ownership, placement,
-duplicates and abstractions (ADR 0037). The signals run below decides it, by
-`type_surface.value`: `true` → add it; `null` → add it, and name the unknown files that made
-it run; `false` → no shape finder, on the `agents` path and on the `workflow` path. When
-`type_surface` itself is null or missing, add it and say why in one line. Its brief names the
-style skills the config names, if any. On the `agents` path, paste into its brief the text of
-`shapeFinderBlock()` in `references/review-workflow.js`: the scope, the 9 questions, the
-format and the scoring. Tell it to write `shape` as the template's Shape line and `clean` as
-its Verified-clean section. Step 6 says how the report carries the shape.
-
-Give each reviewer the diff, the worklog (design + build plan), the PRD and the impact map.
-Also give two orchestrator lists:
-- **do-not-flag**: deviations already logged and authorized in the worklog, and each
-  finding an earlier round on this stream rejected or deferred, with its reason (the
-  worklog's Rejected findings, a deferred one marked so, and the stream's `rejected` and
-  `deferred` dispositions), one line each in your own words. With this list, reviewers
-  don't spend findings to re-litigate settled calls.
-- **pre-rulings**: items you already know are must-fix. Reviewers confirm their scope rather
-  than re-discover them.
-
-Journaled, append `phase-entered {phase: review, style: [...]}` as you dispatch, before the
-first reviewer reports:
-
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
-  --stream <branch> --type phase-entered --data '{"phase":"review","style":["<skill>"]}'
-```
-
-Brief reviewers with the working-tree diff (`git diff <base>`), not a commit made to give them
-a stable ref. Commit after the verdict, so the review sees what will land and a fix round does
-not stack commits. A commit the user asked for as its own reviewable step is the exception.
+your build context blinds you to.
 
 **Dispatch from the risk ranking.** Run the signals over the diff before you write any
 brief. Include every changed file, since `--diff` mode does not truncate:
@@ -209,11 +160,58 @@ The top-level `available` or `trajectory.available` may be false (`no-git`, `sha
 review runs as it always has. You may still mention structure-only data (fan-in, blast).
 `no-adapter` arrives in `structure.reason` and only drops the fan-in column.
 
-A diff may be genuinely trivial and mirror a pattern: a config line, or a one-file change that
-copies a vetted shape. For such a diff the orchestrator may gate directly with no reviewer
-subagent. Say that you're doing it, and record the ruling (journaled projects: a
-`gate-decision` event). The independent-review requirement is for changes with judgment
-surface, not for every diff.
+Dispatch at least one `code-reviewer` subagent at every size of diff, whatever your own read
+of the diff found. Scale the reviewers to the change: **one reviewer that carries all lenses
+for a small, contained diff, plus the shape finder as its own reviewer when
+`type_surface.value` is not `false`; the full three-lens fan only for changes where each lens
+has real surface**:
+- **correctness**: logic, null/undefined, races, edge cases, error handling.
+- **conventions + design-alignment**: matches repo patterns and the agreed design/worklog;
+  flags drift from the chosen approach.
+- **simplicity + security**: needless complexity, plus OWASP-class
+  weaknesses and (if relevant) prompt injection.
+
+**The canon lens.** When the config's Style section names a style skill, add one more
+`code-reviewer`: the canon lens. Add it at every size of diff that changes code, because the
+"conventions" lens checks the repo's CLAUDE.md, not the style canon. Its brief names the
+style skills and tells it to load each one with the `Skill` tool before it reads the diff. It
+reports each place the change breaks a rule the canon states, and names the rule. It scores a
+finding on whether the code breaks the rule, never on whether the reviewer agrees with the
+rule, and a broken canon rule in changed code is at least MEDIUM. A reviewer without the
+canon treats its rules as taste and declines them; that is the gap this lens closes (ADR
+0012). Its findings go through Step 2 and into `review-verdict.dispositions` like any other.
+
+**The shape lens.** One more `code-reviewer` reviews type design, ownership, placement,
+duplicates and abstractions (ADR 0037). The signals run above decides it, by
+`type_surface.value`: `true` → add it; `null` → add it, and name the unknown files that made
+it run; `false` → no shape finder, on the `agents` path and on the `workflow` path. When
+`type_surface` itself is null or missing, add it and say why in one line. Its brief names the
+style skills the config names, if any. On the `agents` path, paste into its brief the text of
+`shapeFinderBlock()` in `references/review-workflow.js`: the scope, the 9 questions, the
+format and the scoring. Tell it to write `shape` as the template's Shape line and `clean` as
+its Verified-clean section. Step 6 says how the report carries the shape.
+
+Give each reviewer the diff, the worklog (design + build plan), the PRD and the impact map.
+Also give two orchestrator lists:
+- **do-not-flag**: deviations already logged and authorized in the worklog, and each
+  finding an earlier round on this stream rejected or deferred, with its reason (the
+  worklog's Rejected findings, a deferred one marked so, and the stream's `rejected` and
+  `deferred` dispositions), one line each in your own words. With this list, reviewers
+  don't spend findings to re-litigate settled calls.
+- **pre-rulings**: items you already know are must-fix. Reviewers confirm their scope rather
+  than re-discover them.
+
+Journaled, append `phase-entered {phase: review, style: [...]}` as you dispatch, before the
+first reviewer reports:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
+  --stream <branch> --type phase-entered --data '{"phase":"review","style":["<skill>"]}'
+```
+
+Brief reviewers with the working-tree diff (`git diff <base>`), not a commit made to give them
+a stable ref. Commit after the verdict, so the review sees what will land and a fix round does
+not stack commits. A commit the user asked for as its own reviewable step is the exception.
 
 ### The security review
 

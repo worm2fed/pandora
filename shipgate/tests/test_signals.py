@@ -1217,6 +1217,23 @@ class TestUiFlag(SignalsCase):
                 text = self.raw("hotspots", "--json", repo=repo)
                 self.assertEqual(text.splitlines()[:2], ["{", '  "ui": null,'])
 
+    # #95 T001: the `--diff` JSON before the change; it holds after it too.
+    def test_the_diff_json_has_type_surface_ui_first_and_sorted_nested_objects(self):
+        self.write_settings(self.repo.path, {"ui": {"globs": self.GLOBS}})
+        self.repo.write("web/a.tsx", "edited\n")
+        for args in ((), ("--by-dir", "1"), ("--blast",)):
+            with self.subTest(args=args):
+                text = self.raw("hotspots", "--json", "--diff", "HEAD", *args)
+                payload = json.loads(text)
+                self.assertEqual(set(payload) - {"dirs", "blast"},
+                                 self.KEYS | {"type_surface"})
+                self.assertIsInstance(payload["type_surface"], dict)
+                orders = self.key_orders(text)
+                self.assertEqual(orders[-1][0], "ui")
+                for order in orders[:-1]:
+                    if set(order) != {"value", "files"}:
+                        self.assertEqual(order, sorted(order))
+
     def test_the_ui_line_counts_one_file_in_the_singular_and_zero_without_a_sample(self):
         self.write_settings(self.repo.path, {"ui": {"globs": ["web/*.tsx"]}})
         self.repo.write("web/a.tsx", "edited\n")
@@ -1542,6 +1559,53 @@ class TestTypeSurface(SignalsCase):
         self.assertIs(payload["available"], False)
         self.assertIn("type_surface", payload)
         self.assertIsNone(payload["type_surface"])
+
+    # #95 FR-004: `type_surface` is the second key, after `ui`, and its `value` comes
+    # before its `files`, so a reader of the head sees it. Nothing else changes.
+    def raw(self, repo, *args):
+        return self.signals("hotspots", "--repo", repo, "--graph", "off", "--json",
+                            *args).stdout
+
+    def test_type_surface_is_on_line_3_and_its_value_on_line_4(self):
+        repo = self.fixture(base={"src/books.ts": "const a = 1;\n"},
+                            changes={"src/books.ts": "export const a = 1;\n"})
+        for args in ((), ("--by-dir", "1"), ("--blast",)):
+            with self.subTest(args=args):
+                lines = self.raw(repo.path, "--diff", "main", *args).splitlines()
+                self.assertEqual(lines[:4], ["{", '  "ui": null,',
+                                             '  "type_surface": {', '    "value": true,'])
+
+    def test_a_null_type_surface_is_on_line_3(self):
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        (plain / "books.ts").write_text("export const a = 1;\n", encoding="utf-8")
+        lines = self.raw(plain, "--diff", "HEAD").splitlines()
+        self.assertEqual(lines[:3], ["{", '  "ui": null,', '  "type_surface": null,'])
+
+    def test_the_json_without_diff_does_not_change(self):
+        repo = self.fixture(base={"src/books.ts": "const a = 1;\n"},
+                            changes={"src/books.ts": "export const a = 1;\n"})
+        for args in ((), ("--by-dir", "1"), ("--blast",)):
+            with self.subTest(args=args):
+                text = self.raw(repo.path, *args)
+                ordered = json.loads(json.dumps(json.loads(text), sort_keys=True))
+                expected = {"ui": ordered.pop("ui"), **ordered}
+                self.assertEqual(text, json.dumps(expected, indent=2) + "\n")
+
+    def test_only_the_order_changes(self):
+        """The text is the sorted-key payload with `ui` first, `type_surface` second and
+        `value` before `files`; the parsed payload is the payload."""
+        repo = self.fixture(base={"src/books.ts": "const a = 1;\n", "README.md": "x\n"},
+                            changes={"src/books.ts": "export const a = 1;\n",
+                                     "README.md": "y\n"})
+        text = self.raw(repo.path, "--diff", "main")
+        ordered = json.loads(json.dumps(json.loads(text), sort_keys=True))
+        surface = ordered.pop("type_surface")
+        expected = {"ui": ordered.pop("ui"),
+                    "type_surface": {"value": surface.pop("value"), **surface},
+                    **ordered}
+        self.assertEqual(set(surface), {"files"})
+        self.assertEqual(text, json.dumps(expected, indent=2) + "\n")
 
     def test_it_is_computed_when_trajectory_and_structure_are_unavailable(self):
         # Rust only: no adapter reads it, so structure is unavailable; shallow: no
