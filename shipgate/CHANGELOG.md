@@ -2,6 +2,44 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.50.0 — the review sends at least one reviewer at every size of diff, and the shape
+finder as its own reviewer (#95).
+
+**The floor.** Step 1 of `review` held a path to gate a diff with no reviewer subagent. On
+an Opus session the review took it on small diffs and reviewed its own work. Step 1 now
+says: dispatch at least one `code-reviewer` subagent at every size of diff, whatever your
+own read of the diff found, plus the shape finder as its own reviewer when
+`type_surface.value` is not `false`. The no-reviewer paragraph is gone. The signals run
+moves to the top of Step 1 with every word kept, so the ranking and `type_surface` are in
+hand before the dispatch. The re-review rule of a fix round does not change. A one-line
+change now costs one reviewer when the diff has no type surface (docs, config, CI or
+migrations only), and two otherwise: the shape finder joins it. The flow sends a one-line
+fix to `verify`, not to review. Case 48's scored `scaled-fan` grader now allows 0 to 2
+`Agent` calls to match.
+
+**The evidence (0 USD, the saved traces of 52 review runs).** Opus sent a reviewer in 11 of
+22 runs, Fable in 27 of 30. On cases 45, 46 and 70 (44 to 62 changed lines): Opus 4 of 12,
+Fable 24 of 24. Every solo Opus run that gave a reason named the size of the diff. Opus ran
+the signals in its first or second Bash call in 10 of 22 runs, Fable in 30 of 30, and 4
+Opus runs cut the JSON with `head` before `type_surface`. All 10 graded solo Opus runs
+scored 1.00, because the graders judge the report, not the dispatch.
+
+**`type_surface` second.** `signals.py hotspots --diff --json` prints `type_surface` after
+`ui`, with its `value` before its files. The keys and values do not change, and the output
+version stays 1.
+
+**A dispatch grader.** `script-graders/reviewer-dispatched.py`, byte-identical in cases 45,
+46, 48, 70 and 79, fails a run with no reviewer and a run with no shape finder beside
+another reviewer (case 48: the reviewer check only). Its result stays outside the score. On
+the saved traces of cases 45, 46, 70 and 79 it fails the reviewer check in 8 of 19 Opus runs
+and 0 of 27 Fable runs.
+
+**The paid check (Opus 5.5, the with arm, 5.96 USD).** Cases 45 and 70, 3 runs each: the
+dispatch grader passes 6 of 6, each run with a reviewer and a separate shape finder, and
+each ran the signals before the dispatch. Case 70 scores 1.00. Case 45 scores 0.81 against
+its row of 1.00: its `verdict-on-ac` grader fails in 2 of 3 runs now that the reviewers'
+extra findings reach the report (#117).
+
 v0.49.0 — `journal.py links uncovered` and `links export`, the artifact graph, as an
 experimental spike (#113, ADR 0046).
 

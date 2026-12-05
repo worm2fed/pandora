@@ -1693,7 +1693,15 @@ def emit(payload: Dict[str, Any], as_json: bool, lines: Sequence[str] = ()) -> N
         if "ui" in payload:
             # `hotspots`: the UI flag first, so a reader of the head sees it (FR-025).
             ordered = json.loads(text)
-            text = json.dumps({"ui": ordered.pop("ui"), **ordered}, indent=2)
+            head = {"ui": ordered.pop("ui")}
+            if "type_surface" in ordered:
+                # `hotspots --diff`: the type surface second and its value first, so
+                # the same reader sees it too (#95).
+                surface = ordered.pop("type_surface")
+                if isinstance(surface, dict) and "value" in surface:
+                    surface = {"value": surface.pop("value"), **surface}
+                head["type_surface"] = surface
+            text = json.dumps({**head, **ordered}, indent=2)
         sys.stdout.write(text + "\n")
     elif not payload["available"]:
         advisory = f"{payload['advisory']}\n" if payload.get("advisory") else ""

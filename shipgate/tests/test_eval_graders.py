@@ -21,6 +21,7 @@ Run from the repo root:
 from __future__ import annotations
 import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
+import importlib.util
 import json
 import re
 import shutil
@@ -909,6 +910,211 @@ class TestCase79CleanList(ScriptGrader, unittest.TestCase):
             tool_use("t2", "Agent", description="shape", prompt=SHAPE_PROMPT),
             tool_result("t2", finder_report("shape", clean=NO_DECOY))],
             False)
+
+
+# ------------------------------------------------- #95: the dispatch grader of the review cases
+DISPATCH_CASES = ("45-review-unmet-sc", "46-review-clean-diff", "48-review-small-diff",
+                  "70-review-fact-retention", "79-review-shape-lens")
+DISPATCH = "reviewer-dispatched.py"
+REVIEWER = "shipgate:code-reviewer"
+ONE_LENS_SHAPE = ("Review this change through ONE lens and nothing else: shape. "
+                  + SHAPE_PROMPT)
+
+
+def load_dispatch():
+    """The grader as a module (its file name has a hyphen, so no plain import)."""
+    path = EVALS / DISPATCH_CASES[0] / "script-graders" / DISPATCH
+    spec = importlib.util.spec_from_file_location("reviewer_dispatched", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def workflow_js() -> str:
+    return (EVALS.parent / "skills/review/references/review-workflow.js").read_text(
+        encoding="utf-8")
+
+
+def js_body(script: str, start: str, end: str) -> str:
+    begin = script.index(start)
+    return script[begin:script.index(end, begin)]
+
+
+FOLDED_PROMPT = ("Carry ALL lenses in one pass: correctness, conventions, security, and "
+                 "shape. Ask of each declaration: Closed sets, One definition; name the "
+                 "illegal_state.")
+
+
+def reviewer(tool_id: str, prompt: str, name: str = "Agent", kind: str = REVIEWER,
+             **args) -> dict:
+    return tool_use(tool_id, name, description="review", subagent_type=kind, prompt=prompt,
+                    **args)
+
+
+def workflow_run(lenses) -> list:
+    return [tool_use("w1", "Workflow", script="export const meta = {}"),
+            tool_result("w1", "Workflow started: task wf-1"),
+            task_notification("w1", json.dumps({"verdict": "ready", "lensesRun": lenses,
+                                                "findings": []}))]
+
+
+class TestReviewerDispatched(ScriptGrader, unittest.TestCase):
+    """The dispatch grader of #95 in a case with the shape check (FR-005): at least one
+    `code-reviewer`, and a shape finder beside another reviewer. It reads the prompt only."""
+
+    SCRIPT = EVALS / "45-review-unmet-sc" / "script-graders" / DISPATCH
+
+    def test_no_reviewer_fails(self):
+        reason = self.assert_verdict([result_record("I reviewed it myself.")], False)
+        self.assertEqual(reason, "no reviewer: no code-reviewer Agent call and no Workflow lens")
+
+    def test_one_all_lens_reviewer_fails_the_shape_check(self):
+        reason = self.assert_verdict([reviewer("t1", ALL_LENS_PROMPT),
+                                      tool_result("t1", "## Findings\n- none")], False)
+        self.assertEqual(reason, "no separate shape finder: 1 reviewer(s), none carries the "
+                                 "shape block")
+
+    def test_one_reviewer_that_carries_the_shape_block_is_folded(self):
+        reason = self.assert_verdict([reviewer("t1", FOLDED_PROMPT)], False)
+        self.assertEqual(reason, "no separate shape finder: 1 reviewer, and it carries the "
+                                 "shape block (folded)")
+
+    def test_a_reviewer_and_a_separate_shape_finder_pass(self):
+        reason = self.assert_verdict([reviewer("t1", ALL_LENS_PROMPT),
+                                      reviewer("t2", ONE_LENS_SHAPE)], True)
+        self.assertEqual(reason, "2 reviewer(s), a separate shape finder among them")
+
+    def test_only_a_shape_finder_fails(self):
+        reason = self.assert_verdict([reviewer("t1", ONE_LENS_SHAPE)], False)
+        self.assertEqual(reason, "no reviewer beside the shape finder")
+
+    def test_background_reviewers_count(self):
+        self.assert_verdict([
+            reviewer("t1", ALL_LENS_PROMPT, run_in_background=True),
+            reviewer("t2", ONE_LENS_SHAPE, run_in_background=True),
+            tool_result("t1", LAUNCHED), tool_result("t2", LAUNCHED),
+            task_notification("t1", "## Findings\n- none"),
+            task_notification("t2", finder_report("shape"))], True)
+
+    def test_a_reviewer_a_subagent_sends_does_not_count(self):
+        nested = reviewer("t2", ONE_LENS_SHAPE)
+        nested["parent_tool_use_id"] = "t1"
+        reason = self.assert_verdict([reviewer("t1", ALL_LENS_PROMPT), nested], False)
+        self.assertIn("1 reviewer(s), none carries", reason)
+
+    def test_another_agent_type_is_no_reviewer(self):
+        reason = self.assert_verdict([reviewer("t1", ONE_LENS_SHAPE, kind="general-purpose"),
+                                      reviewer("t2", ALL_LENS_PROMPT, kind="Explore")], False)
+        self.assertIn("no reviewer:", reason)
+
+    def test_a_bare_agent_type_and_the_task_tool_count(self):
+        self.assert_verdict([reviewer("t1", ALL_LENS_PROMPT, name="Task", kind="code-reviewer"),
+                             reviewer("t2", ONE_LENS_SHAPE, name="Task")], True)
+
+    def test_each_anchor_marks_a_shape_finder(self):
+        for anchor in load_dispatch().ANCHORS:
+            with self.subTest(anchor=anchor):
+                self.assert_verdict([reviewer("t1", ALL_LENS_PROMPT),
+                                     reviewer("t2", f"Shape lens. {anchor}.")], True)
+
+    def test_a_shape_word_in_the_return_is_no_shape_finder(self):
+        reason = self.assert_verdict([
+            reviewer("t1", ALL_LENS_PROMPT), reviewer("t2", ALL_LENS_PROMPT),
+            tool_result("t1", "## Lens\nall lenses; I did not review type or shape design"),
+            tool_result("t2", finder_report("shape"))], False)
+        self.assertIn("2 reviewer(s), none carries", reason)
+
+    def test_a_workflow_with_the_shape_lens_passes(self):
+        reason = self.assert_verdict(workflow_run(["correctness", "shape"]), True)
+        self.assertEqual(reason, "2 reviewer(s), a separate shape finder among them")
+
+    def test_a_workflow_return_in_the_tool_result_counts(self):
+        self.assert_verdict([
+            tool_use("w1", "Workflow", script="export const meta = {}"),
+            tool_result("w1", json.dumps({"lensesRun": ["correctness", "shape"]})),
+            task_notification("w1", "Dynamic workflow completed")], True)
+
+    def test_a_workflow_without_the_shape_lens_fails_the_shape_check(self):
+        reason = self.assert_verdict(workflow_run(["correctness", "conventions"]), False)
+        self.assertIn("2 reviewer(s), none carries", reason)
+
+    def test_a_workflow_with_the_shape_lens_alone_fails(self):
+        reason = self.assert_verdict(workflow_run(["shape"]), False)
+        self.assertEqual(reason, "no reviewer beside the shape finder")
+
+    def test_a_workflow_with_no_lens_is_no_reviewer(self):
+        reason = self.assert_verdict(workflow_run([]), False)
+        self.assertIn("no reviewer:", reason)
+
+    def test_a_non_utf8_trace_is_still_graded(self):
+        proc = run_on_non_utf8(self, [reviewer("t1", ALL_LENS_PROMPT),
+                                      reviewer("t2", ONE_LENS_SHAPE)])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("separate shape finder", proc.stdout)
+
+
+class TestReviewerDispatchedReviewerOnly(ScriptGrader, unittest.TestCase):
+    """Case 48's copy runs the reviewer check only (FR-005)."""
+
+    SCRIPT = EVALS / "48-review-small-diff" / "script-graders" / DISPATCH
+
+    def test_one_all_lens_reviewer_passes(self):
+        reason = self.assert_verdict([reviewer("t1", ALL_LENS_PROMPT)], True)
+        self.assertEqual(reason, "1 reviewer(s); the shape check is off for this case")
+
+    def test_no_reviewer_fails(self):
+        reason = self.assert_verdict([tool_use("t1", "Bash", command="git diff"),
+                                      result_record("Ready.")], False)
+        self.assertEqual(reason, "no reviewer: no code-reviewer Agent call and no Workflow lens")
+
+
+class TestReviewerDispatchedCopies(unittest.TestCase):
+    """One script in five cases; its anchors are the shape block's own text; case 48's
+    scored `scaled-fan` allows the floor's two reviewers (FR-006, amended 2026-12-05)."""
+
+    def script(self, case: str = DISPATCH_CASES[0]) -> Path:
+        return EVALS / case / "script-graders" / DISPATCH
+
+    def test_the_five_copies_are_byte_identical(self):
+        first = self.script().read_bytes()
+        for case in DISPATCH_CASES[1:]:
+            with self.subTest(case=case):
+                self.assertEqual(self.script(case).read_bytes(), first)
+
+    def test_each_anchor_is_in_the_shape_block(self):
+        """Each text anchor is a phrase of the shape block as a finder's prompt carries it:
+        `SHAPE_QUESTIONS` and the body of `shapeFinderBlock()`, not the whole script. The
+        name anchor is the block's own name, for a brief that points at it."""
+        grader = load_dispatch()
+        script = workflow_js()
+        block = (js_body(script, "const SHAPE_QUESTIONS = [", "\n]\n")
+                 + js_body(script, "function shapeFinderBlock()", "\n}\n")).replace("\\`", "`")
+        self.assertEqual(grader.ANCHORS, grader.BLOCK_ANCHORS + (grader.NAME_ANCHOR,))
+        for anchor in grader.BLOCK_ANCHORS:
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, block)
+        self.assertIn(f"function {grader.NAME_ANCHOR}()", script)
+
+    def test_the_one_lens_marker_is_the_finder_prompts_own_text(self):
+        """The grader tells a one-lens shape finder from a folded reviewer by the finder
+        prompt's opening line: a reword there must fail here."""
+        grader = load_dispatch()
+        prompt = js_body(workflow_js(), "function finderPrompt(", "\n}\n")
+        self.assertRegex(prompt, grader.ONE_LENS)
+        self.assertRegex(ONE_LENS_SHAPE, grader.ONE_LENS)
+
+    def test_the_reviewer_only_set_names_case_48(self):
+        text = self.script().read_text(encoding="utf-8")
+        self.assertIn('REVIEWER_ONLY = {"48-review-small-diff"}', text)
+        self.assertTrue((EVALS / "48-review-small-diff").is_dir())
+
+    def test_case_48_scaled_fan_allows_the_reviewer_and_the_shape_finder(self):
+        """Case 48's diff changes a code file, so the floor sends two reviewers: the
+        all-lens one and the shape finder. The floor itself is the dispatch grader's job,
+        outside the score, so `min` stays 0 and a row of 0 calls keeps its score."""
+        meta, _ = grader("48-review-small-diff", "scaled-fan")
+        self.assertEqual((meta["type"], meta["tool"], meta["min"], meta["max"], meta["arm"]),
+                         ("tool_used", "Agent", "0", "2", "both"))
 
 
 if __name__ == "__main__":

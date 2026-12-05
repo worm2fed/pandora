@@ -111,6 +111,16 @@ beside the harness score and never inside it (as for the signal grader, ADR 0016
 `compare.py` shows the pass rate per arm and flags a fall against the baseline row. Test a
 script grader with a canned trace; it costs nothing.
 
+The dispatch grader `reviewer-dispatched.py` is one script, byte-identical in the review
+cases 45, 46, 48, 70 and 79 (#95). It makes two checks from the trace. The reviewer check
+fails a run with no `code-reviewer` subagent. The shape check fails a run with no shape
+finder beside another reviewer. A shape finder is a reviewer whose prompt holds one of the
+grader's anchors: a phrase of the shape block, or the name `shapeFinderBlock`. On the
+`workflow` path, each lens in the return's `lensesRun` counts as a reviewer, and `shape`
+there counts as the shape finder. Case 48 is the small-diff guard, so its copy makes the
+reviewer check only: the script reads its own case directory's name. Case 48's scored
+`scaled-fan` grader allows 0 to 2 `Agent` calls, the all-lens reviewer and the shape finder.
+
 A script grader judges tool calls, not shell text. The trace records an Edit, Write,
 MultiEdit or NotebookEdit call exactly, so count an edit only from those, and state that an
 edit made through a shell command is out of scope. A net of patterns over Bash commands
