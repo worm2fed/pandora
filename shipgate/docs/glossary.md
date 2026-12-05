@@ -66,6 +66,7 @@ agent names: prose uses them exactly as written. Everything else here is a prose
 | **impact map** | Route & Map's output: primary home, modules touched, obligations, risk signals. | *blast radius* (one number inside it). |
 | **source-of-truth artifact** | The primary document or code a brief or a port derives from; it outranks any digest of it. | *artifact*. |
 | **reference implementation** | The vetted code new code mirrors, named in the worklog's **Reference implementation** section and in the worker brief; chosen by reading and by code signals, never by being the nearest sibling. | *source-of-truth artifact* (what a brief or port derives from). |
+| **artifact graph** | The links between the artifacts, their FR and SC ids, their tasks, the files they name and the journal's findings, built in memory for each `journal.py links` call and never stored (ADR 0046). Experimental. Contract: `journal.py links`. | the *code graph* (the structure of the code). |
 | **ledger** | The staging inbox for learnings (the `ledger` setting, default `docs/ledger.md`), triaged at Capture. | *journal*; *knowledge base*. |
 
 ## Roles

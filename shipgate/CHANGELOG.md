@@ -2,6 +2,36 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.49.0 — `journal.py links uncovered` and `links export`, the artifact graph, as an
+experimental spike (#113, ADR 0046).
+
+**One read-only command reads the links the documents already hold.** `journal.py links`
+reads the documents of the artifact homes and keeps nothing: no file, no index, no event.
+`uncovered` reads the PRDs and the worklogs and answers from an SQLite database in memory.
+`export` also reads the ADRs, the files git tracks and the journal, opened read-only, and
+prints from the graph in memory. A call builds only the link families its action needs.
+
+- `links uncovered [PRD …]` lists each FR and SC id that no task covers, each with one
+  class: no worklog, named with no task, no Traceability section, a worklog without the
+  section, or absent from the section. On this repository it lists 154 of 724 ids, and
+  among them a confirmed gap in the records.
+- `links export` prints one JSON object per line: a stamp, then every node and every
+  link (documents, ids, tasks, files, streams, gate decisions, verify runs, findings) and
+  every unresolved record, in a fixed order. It holds no syntax of any graph tool.
+
+Every node has a scoped id (`<PRD path>#FR-001`, `<worklog path>#T005`), and every link
+names how the document wrote it down. The extractor makes no guess: a token it cannot
+scope gives no link and one unresolved record, and a document that follows no form never
+makes the command fail. No skill, agent, hook or template calls or names the command.
+
+**The spike's result.** A hand check of 100 links found 100 correct. Each query takes
+under 200 ms as a whole process, and the command adds under 5 ms to the start of every
+`journal.py` call. Stage 0 of the use measure (`evals/links_stage0.py`, no model call)
+found the query naming what a fixed grep misses in 1 of 6 cases, under its bar of 2. So,
+by the spike's stop rule, two more queries were built and removed: `bind` (the decisions
+and requirements that bind a file) and `findings` (earlier rejected and deferred findings
+on a file). The worklog `docs/prd/artifact-graph.worklog.md` holds the numbers.
+
 v0.48.2 — a `verify-run` stores why it was not observed (#104).
 
 **The cause, stored (#104).** A session in a production project reported that after a
