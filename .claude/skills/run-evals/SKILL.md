@@ -169,21 +169,28 @@ offline by `signal_grader.py fixture`. See the evals README, "Signal grader".
 
 ## Cost
 
-Measured costs per case, model and arm (the re-baseline of #28, 2026-11-26 and 27,
-harness 2.1.332) are the cost table of
+Measured costs per case, model and arm (2026-11-26 to 2026-12-04, harness 2.1.332 and
+2.1.336) are the cost table of
 [shipgate/evals/README.md](../../../shipgate/evals/README.md) ("Cost (measured ...)").
 In sum, 3 runs per case: the kept set's bare arm 16.07 USD on Opus and 33.98 on Fable,
-its with arm 27.87 and 59.63 (25 cases since 0.44.0; the Opus sums cover 24, because 53
-has no Opus run yet), the guards' with arm 3.41 and
-7.11 (48, 52 and, since 0.42.0, 29), the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
+its with arm 32.23 and 68.92 (26 cases since #87 added 79; the Opus sums leave out 53,
+which has no Opus run, and the bare sums leave out 79, which has no bare run), the
+guards' with arm 3.41 and 7.11 (48, 52 and, since 0.42.0, 29), the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
 the account's 5-hour window by one percent, so a full set on both models side by side can
 fill it: count the window before you start a set.
 Set `--max-cost-usd` on every run.
 
-The harness checks `--max-cost-usd` between runs, not inside one. A batch can pass the cap by
-the cost of its last run. Near the cap, the harness also skips the paid graders of the last
-run, so that run has no score. Set the cap at the batch's ceiling minus one run's cost, and
-treat a run with `skipped: cost ceiling` as unscored.
+The harness checks `--max-cost-usd` before each run, not inside one: a run starts while the
+spend is under the cap. When a run ends with the spend over the cap, the harness skips all
+of that run's paid (LLM) graders, so the run has no score (`skipped: cost ceiling`). A cap
+of "ceiling minus one run" therefore leaves the last run unjudged in the common case. Set
+the cap at the ceiling: then only a last run that passes the ceiling goes unjudged, and it
+passes it by at most one run's cost. Treat a run with `skipped: cost ceiling` as unscored.
+
+`compare.py --record` writes each row from one results dir per case and model: the newest
+one, or the newest bare dir paired with the newest none dir. It never adds the runs of one
+dir to another's, and `--min-runs 3` ignores a dir with fewer than 3 runs. So an extra
+single run never completes an earlier batch's row. To get a row, run a full batch of 3.
 
 ## Testing an older plugin version
 

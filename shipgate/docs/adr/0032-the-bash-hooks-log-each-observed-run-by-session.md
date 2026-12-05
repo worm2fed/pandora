@@ -2,7 +2,7 @@
 type: adr
 title: "0032. The Bash hooks log each observed run by session"
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-12-04
 tags:
   - adr
   - shipgate
@@ -222,6 +222,11 @@ next prune deletes, and the names it refuses.
   counts as not observed. The build probes a Workflow agent once. (Result, 2026-11-25,
   T033: a Workflow agent's Bash hooks carry the parent's `session_id`, plus `agent_id` and
   `agent_type: "workflow-subagent"`, so its runs are logged under the parent session.)
+  (Result, 2026-12-04, #104: on Claude Code 2.1.336 the Bash shell's
+  `CLAUDE_CODE_SESSION_ID`, the hook payload's `session_id` and the run log's file name stay
+  equal across `/clear`, `/compact`, `/resume`, `/branch` and `--resume --fork-session`, and
+  Claude Code replaces an id the session inherits at startup. ADR 0033's amendment of #104
+  holds the probe.)
 - The hook contract changes: PreToolUse writes a file in a journaled project, and a new
   event is registered. The release check for a hook change and the full `/security-review`
   apply.
