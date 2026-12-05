@@ -448,6 +448,33 @@ entry (#7, ADR 0017). The re-export pass in `signals.py` adds those edges on the
 arm. The regex scanner does not resolve the `@app/*` package names, and it finds no tests
 (`null`); it is unchanged.
 
+## Artifact graph, stage 0
+
+`links_stage0.py` measures, at no cost and with no model call, what the experimental
+`journal.py links` queries can see that a fixed grep cannot (#113, SC-007 of the
+artifact-graph PRD). It reads the cases in `links-stage0.json`: per case, a named query and
+its argument, one fixed grep recipe (a fixed string and the globs it searches, one hop) and
+one expected item that a person labelled from a record no query wrote. It prints one row
+per case, the count of cases where only the query holds the item, that count by distinct
+facts (two cases that rest on one fact count once), and the commit.
+
+```bash
+python3 shipgate/evals/links_stage0.py
+```
+
+**The result, 2026-12-05.** Only the query held the item in 1 of 6 facts; the bar was 2.
+Both sides held the item in three cases, the grep alone in two (one of them only through a
+line of the spike's own worklog), and the query alone in one. By the spike's stop rule, the
+`bind` and `findings` queries left the command. Their four cases stay in the case file as
+the record: each carries a `recorded` answer from that run, and the script takes the query
+side from it instead of a live query, while the grep side still runs live. A `bind` or
+`findings` case with no recorded answer is a case-file error. The two `uncovered` cases run
+live. The worklog `docs/prd/artifact-graph.worklog.md` gives the reason for each case.
+
+Stage 0 shows what each side can see with one fixed recipe; it does not show that a model
+would use the query. The paid stages that would show it did not run: they start only after
+stage 0 passes and the user approves the spend.
+
 ## Backlog
 
 - **Multi-turn flows** — `feature` (start path: branch + confirm), `workspace`, `implement`,

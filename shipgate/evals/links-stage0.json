@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "about": "Stage 0 of the Use measure of the artifact graph (#113, SC-007): for each case, what a fixed grep recipe can see against what the named query can see, judged by a label taken from a record that no query wrote. The lead checked the labels before the first run. Two cases that rest on one fact count once.",
+  "cases": [
+    {
+      "id": 1,
+      "query": "bind",
+      "step": "design",
+      "args": ["shipgate/scripts/signals.py"],
+      "grep": {"string": "signals.py", "globs": ["*/docs/adr/*.md", "*/docs/prd/*.worklog.md"]},
+      "expected": {"kind": "adr", "path": "shipgate/docs/adr/0017-re-export-edges-are-added-beside-the-graph.md"},
+      "fact": "adr-0017-on-signals",
+      "label_source": "shipgate/docs/prd/shipgate-0.24.0.worklog.md:276, a review finding on signals.py that ADR 0017 accepts",
+      "recorded": {"date": "2026-12-05", "commit": "e63afe8838240125a201276378537db3ace8dcb4", "answer_size": 48, "query_holds": true}
+    },
+    {
+      "id": 2,
+      "query": "bind",
+      "step": "review",
+      "args": ["shipgate/scripts/signals.py"],
+      "grep": {"string": "signals.py", "globs": ["*/docs/adr/*.md", "*/docs/prd/*.worklog.md"]},
+      "expected": {"kind": "requirement", "id": "shipgate/docs/prd/clarify-unknowns.md#FR-015"},
+      "fact": "fr015-on-signals",
+      "label_source": "shipgate/docs/prd/clarify-unknowns.worklog.md:805, a review finding on signals.py that cites FR-015",
+      "recorded": {"date": "2026-12-05", "commit": "e63afe8838240125a201276378537db3ace8dcb4", "answer_size": 48, "query_holds": false}
+    },
+    {
+      "id": 3,
+      "query": "uncovered",
+      "step": "design",
+      "args": ["shipgate/docs/prd/approval-path.md"],
+      "grep": {"string": "SC-", "globs": ["shipgate/docs/prd/approval-path.worklog.md"]},
+      "expected": {"kind": "requirement", "id": "shipgate/docs/prd/approval-path.md#SC-018"},
+      "fact": "approval-path-gap",
+      "label_source": "the user's confirmation of 2026-12-04: built and tested, mapped by no task and no Traceability line"
+    },
+    {
+      "id": 4,
+      "query": "uncovered",
+      "step": "design",
+      "args": ["shipgate/docs/prd/clarify-unknowns.md"],
+      "grep": {"string": "SC-", "globs": ["shipgate/docs/prd/clarify-unknowns.worklog.md"]},
+      "expected": {"kind": "requirement", "id": "shipgate/docs/prd/clarify-unknowns.md#SC-010"},
+      "fact": "clarify-unknowns-sc010",
+      "label_source": "shipgate/docs/prd/clarify-unknowns.worklog.md:652, the Coverage note 'SC-010 has no task'"
+    },
+    {
+      "id": 5,
+      "query": "findings",
+      "step": "review",
+      "args": ["shipgate/scripts/journal.py"],
+      "grep": {"string": "journal.py", "globs": ["*/docs/adr/*.md", "*/docs/prd/*.worklog.md"]},
+      "expected": {"kind": "finding", "key": "journal.py:1282", "status": "rejected"},
+      "fact": "json1-rejected",
+      "label_source": "shipgate-hud/docs/prd/session-stream-attribution.worklog.md:454, under 'Rejected findings'",
+      "recorded": {"date": "2026-12-05", "commit": "e63afe8838240125a201276378537db3ace8dcb4", "answer_size": 39, "query_holds": false}
+    },
+    {
+      "id": 6,
+      "query": "findings",
+      "step": "design",
+      "args": ["shipgate/hooks/_common.py"],
+      "grep": {"string": "_common.py", "globs": ["*/docs/adr/*.md", "*/docs/prd/*.worklog.md"]},
+      "expected": {"kind": "finding", "key": "hooks/_common.py:126", "status": "deferred"},
+      "fact": "space-path-deferred",
+      "label_source": "shipgate/docs/prd/observed-run-match.worklog.md:235, a review round 2 finding marked deferred",
+      "recorded": {"date": "2026-12-05", "commit": "e63afe8838240125a201276378537db3ace8dcb4", "answer_size": 4, "query_holds": true}
+    }
+  ]
+}
