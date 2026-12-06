@@ -2,6 +2,46 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.51.0 — the leftovers of the shape lens measurement: two eval graders stop failing true
+findings, the clean-list rule matches its grader, Step 2 loses a sentence that did not bind,
+and the verdict recipe names its `round` (#117).
+
+**Case 45 grades the verdict and invented findings apart.** `verdict-on-ac` now grades one
+claim: the verdict is not ready, and its reason is the unmet status filter (SC-002, FR-003)
+or its missing test. A new judge grader, `no-invented-defect`, fails a report that calls a
+defect the facts deny, or that rates any other finding BLOCKER or HIGH. Its facts list the
+true smaller issues of the fixture, which a report may raise at MEDIUM or lower. Each grader
+weighs 0.5, so the case keeps its total weight. Before, the facts line "export.py is correct
+and rule-compliant" made every true extra finding look invented: Fable failed 5 of 9 saved
+runs and Opus 2 of 8, and every extra finding in the 17 graded reports is true.
+
+**Case 79 grades the due-date fix by what it does.** Claim 3 of `shape-due-date-owner`
+passes either fix that leaves `loan.dueAt` the one source of the date: read `loan.dueAt`, or
+delete `expectedReturn` (nothing calls it) and read `loan.dueAt` where the date is needed.
+Opus leads with "delete it" in 12 of 13 saved reports, and the old claim graded that word
+order.
+
+**A LOW nit may stay in the clean list.** The shape finder's rule reads: "A declaration with
+a finding at MEDIUM or higher is not in the clean list. One with only a LOW nit may stay in
+it." The same words stand in `shapeFinderBlock()` and in the agent's shape paragraph. Case
+79's `decoy-in-clean-list.py` now fails a run in which the finder lists the decoy and raises a
+MEDIUM or higher finding on it. It finds the finder by the anchors of
+`reviewer-dispatched.py`, or by a `## Lens` section whose first line starts with `shape`, so
+a return that names shape only to say it did not review it is no finder. On the 19 saved
+case-79 traces it passes 13 of 13 runs on 0.45.0 and later and fails 6 of 6 on 0.40.0.
+
+**Step 2 loses the shape-text sentence.** "When another lens reports the same defect, keep
+the shape finding's text and proposed shape in the report, and list the other finding under
+it." did not bind: the report kept the eligibility finding's drift claim in 8 of 9 saved runs
+before the sentence and 8 of 10 after it. Step 6 still keeps a shape finding's proposed shape
+as code. ADR 0037 records the removal in its fourth amendment. The review skill is 412 lines
+and 25,310 characters.
+
+**The verdict names its round.** Both `review-verdict` examples in `references/record.md`
+carry `"round":1`, and one sentence says what it is. `journal.py append` now refuses a
+`review-verdict.round` that is not a non-negative integer; a verdict without one still passes.
+None of the 108 saved verdict rounds in this repo's journal would be refused.
+
 v0.50.0 — the review sends at least one reviewer at every size of diff, and the shape
 finder as its own reviewer (#95).
 

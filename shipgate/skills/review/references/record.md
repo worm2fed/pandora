@@ -13,7 +13,7 @@ each one when it happens:
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
   --stream <branch> --type review-verdict \
-  --data '{"verdict":"ready","findings":{"blocker":0,"high":1,"medium":3},
+  --data '{"verdict":"ready","round":1,"findings":{"blocker":0,"high":1,"medium":3},
            "criteria":{"SC-001":"met","SC-002":"met"},
            "dispositions":{"src/api.py:42":"fixed","src/db.py:?":"rejected"},
            "ranking":{"source":"graph","files":[{"path":"src/api.py","fix":"top","churn":"high","fan_in":"mid"}]}}'
@@ -25,6 +25,10 @@ reviewer briefs were dispatched from. When the signals were unavailable, it is
 rerun the signals copies the ranking of the round it re-reviews. `journal.py stats` reads the
 `source` of the last verdict that carries `ranking` to count how often the graph fed the
 review.
+
+`round` is the review round the verdict closes: 1 for the first round, as in
+`review-disposition`. `digest` prints the newest verdict's `round` in its header; a verdict
+without one shows no round.
 
 Write two more keys with the verdict. The HUD's Review tab draws them, and without them it
 shows every criterion unticked and every finding open:
@@ -101,7 +105,7 @@ and recording the verdict is one `--batch` (JSONL on stdin; stdin form: see `ver
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append --stream <type>/<issue>-<slug> --batch <<'EOF'
 {"type":"flow-started","data":{"request":"<the change, one line>","branch":"<type>/<issue>-<slug>"}}
-{"type":"review-verdict","data":{"verdict":"not-ready","findings":{"blocker":1,"high":0,"medium":2}}}
+{"type":"review-verdict","data":{"verdict":"not-ready","round":1,"findings":{"blocker":1,"high":0,"medium":2}}}
 EOF
 ```
 

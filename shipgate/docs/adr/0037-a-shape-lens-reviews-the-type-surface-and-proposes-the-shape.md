@@ -2,18 +2,19 @@
 type: adr
 title: "0037. A shape lens reviews the type surface and proposes the shape"
 created: 2026-11-27
-updated: 2026-11-30
+updated: 2026-12-05
 tags:
   - adr
   - shipgate
 status: accepted
 date: 2026-11-27
-issue: "#87 (https://github.com/worm2fed/pandora/issues/87); refs #33"
+issue: "#87 (https://github.com/worm2fed/pandora/issues/87); refs #33, #117"
 related:
   - 0012-the-canon-reviewer-loads-the-style-skill-itself.md
   - 0014-a-finding-disposition-is-recorded-when-it-is-decided.md
   - 0038-the-shape-rules-stay-in-astrolabe-and-shipgate-owns-the-review-contract.md
   - ../prd/shape-review.md
+  - ../prd/shape-leftovers.md
   - ../research/2026-11-27-shape-review.md
 ---
 
@@ -295,7 +296,8 @@ counts.
   - The other sentence of the same paragraph stays: "A shape finding keeps its proposed
     shape as a code block in the report, on both paths." The proposed `Hold` union reached
     the report as code in 3 of 3 runs on 0.45.0, against 2 of 6 before the sentence.
-- **The shape text stands.** Step 2 gains one sentence after the FR-007 rule: "When another
+- **The shape text stands.** *Amended 2026-12-05: removed; the sentence did not bind (see the
+  fourth Amendment).* Step 2 gains one sentence after the FR-007 rule: "When another
   lens reports the same defect, keep the shape finding's text and proposed shape in the
   report, and list the other finding under it." It is the report's form of the lead's
   decision of 2026-11-28 above: the dedupe never merges a shape-lens finding, so each record
@@ -343,3 +345,54 @@ Consequences:
 - A review costs what it cost before.
 - Two-way door: no contract changes. If the rerun shows the shape-text sentence does not
   bind, one release removes it.
+
+## Amendment, 2026-12-05: the shape text goes, and a LOW nit may stay in the clean list
+
+**Status: accepted, 2026-12-05.** The user chose the removal on 2026-12-05, relayed by the
+lead (journal seq 5812). The lead chose the clean-list point, open to the user's veto (seq
+5815). The evidence is counted from every saved trace of case 79: shipgate 0.40.0 (3 Opus 5.5
+and 3 Fable 5.2 runs), 0.45.0 (3 Opus runs) and 0.47.2 (7 Opus and 3 Fable runs). All ran the
+`agents` path. The counts are in the worklog of #117 (`../prd/shape-leftovers.worklog.md`,
+Measurement).
+
+- **The shape-text sentence leaves Step 2.** The third Amendment added "When another lens
+  reports the same defect, keep the shape finding's text and proposed shape in the report,
+  and list the other finding under it." It did not bind:
+  - The eligibility finding's drift claim: the shape finder gave it in 19 of 19 runs and the
+    other reviewer in 17 of 19. The report kept it in 8 of 9 runs before the sentence and in
+    8 of 10 after it. After it, Opus kept it in 7 of 7 runs and Fable in 1 of 3. In both
+    Fable drops, both reviewers gave the claim, so the sentence applied and did not hold.
+  - The due-date fix: where the two reviewers led with different fixes, the report followed
+    the shape finder in 3 of 6 runs before and 3 of 4 after. Where both led with "read
+    `loan.dueAt`", the Opus report led with "delete it" in 3 of 3 runs, one before the
+    sentence and two after. That is Opus's own call on a function with no caller.
+  - Step 6 keeps "A shape finding keeps its proposed shape as a code block in the report, on
+    both paths." Step 2 keeps its dedupe across lenses. The `workflow` script still never
+    merges a shape-lens finding (the decision of 2026-11-28). On the `agents` path the
+    orchestrator merges as before, and no sentence says whose text stands.
+- **A LOW nit may stay in the clean list.** The finder rule "A declaration with a finding is
+  not in the clean list." becomes "A declaration with a finding at MEDIUM or higher is not in
+  the clean list. One with only a LOW nit may stay in it." The same words stand in
+  `shapeFinderBlock()` and in the agent's shape paragraph.
+  - On the current decoy (0.45.0 and later) the finder raised a LOW nit on `HoldEvent` and
+    still listed it as sound in 5 of 13 runs: Opus 4 of 10, Fable 1 of 3. Each nit named the
+    unnamed literal unions, at confidence 40 to 55. The judge grader `decoy-not-a-finding`
+    passes a LOW item on the decoy by design.
+  - The rule came from 0.40.0, where the finder rated the old decoy MEDIUM and listed it in 6
+    of 6 runs. The new rule still forbids that case, and the script grader
+    `decoy-in-clean-list.py` now fails it.
+
+Alternatives considered:
+
+- Keep the sentence, or write a new form of it. No saved count supports any form.
+- Keep the clean-list rule and fail every flagged and listed decoy. 5 of 13 runs would fail
+  on a nit that the judge grader accepts.
+
+Consequences:
+
+- The review skill loses one sentence of 25 words. Its size goes from 414 lines and 25,454
+  characters to 412 and 25,310 (ADR 0041 §2).
+- Case 79 is measured again on both models on the build's frozen tree (#117, SC-003). A
+  Fable drop of the drift claim in 2 of 3 runs is the rate with the sentence, so it does not
+  argue to re-add it.
+- Two-way door: no contract changes. The `workflow` return keeps `clean`.

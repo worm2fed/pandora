@@ -272,8 +272,6 @@ comment is no fix for a shape finding.
 
 When the proposed shape makes a correctness finding's bug impossible to write, list that
 finding under the shape finding; the shape finding takes its severity when that is higher.
-When another lens reports the same defect, keep the shape finding's text and proposed shape in
-the report, and list the other finding under it.
 When the author declines a shape finding on a pre-existing declaration, record it as
 `deferred` with the reason, and put it under the worklog's Rejected findings, marked
 deferred.

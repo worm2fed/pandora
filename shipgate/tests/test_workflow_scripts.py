@@ -624,7 +624,8 @@ class ReviewShapeLens(ScriptCase):
             "Score confidence on whether the current type admits the named state",
             "A comment is no fix for a shape finding.",
             "`clean`",
-            "A declaration with a finding is not in the clean list.",
+            "A declaration with a finding at MEDIUM or higher is not in the clean list.",
+            "One with only a LOW nit may stay in it.",
             "src/a.ts:3 — deferred: the legacy id stays a string",
             "Rate every shape finding MEDIUM, or LOW for a nit.",
             "Only the orchestrator's filter raises one, when `proposed` makes a correctness "
@@ -635,7 +636,9 @@ class ReviewShapeLens(ScriptCase):
         # ADR 0037, lens precision: question 5 keeps its recompute half (A1), and the finder
         # no longer raises a shape finding's severity (point 4).
         for gone in ("does each value, constant and derived value have one owner",
-                     "already wrong because of the type", "at full severity"):
+                     "already wrong because of the type", "at full severity",
+                     # #117, FR-004: a LOW nit may stay in the clean list.
+                     "A declaration with a finding is not in the clean list."):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, prompt)
         self.assertNotIn("Skill tool", prompt)
