@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: The review raises shape findings, and astrolabe states the shape rules"
 created: 2026-11-27
-updated: 2026-11-30
+updated: 2026-12-05
 tags:
   - prd
   - shipgate
@@ -129,7 +129,9 @@ and it does not reach the design phase or the orchestrator's own edits.
   every finding MEDIUM, or LOW for a nit (the user's decision of 2026-11-29, ADR 0037's
   lens-precision amendment). When another lens reports the same defect as a shape finding,
   the report keeps the shape finding's text and proposed shape and lists the other finding
-  under it (the user's decision of 2026-11-30, ADR 0037's report-step amendment).
+  under it (the user's decision of 2026-11-30, ADR 0037's report-step amendment). *Amended
+  2026-12-05: the shape-text sentence left Step 2, because it did not bind (ADR 0037, the
+  fourth amendment; #117).*
 - **FR-008** — On a project whose config names a style skill, the shape review applies that
   skill's rules. On a project with none, it applies a short list of language-neutral shape
   questions.

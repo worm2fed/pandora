@@ -248,6 +248,28 @@ class TestShapeValidation(JournalTestCase):
         self.assertEqual(sub["integers"], ["files"])
         self.assertEqual(sub["strings"], ["ref"])
 
+    # #117, FR-009: a verdict may carry the round it closes, as a non-negative integer.
+    def test_a_review_verdict_takes_an_integer_round_or_none(self):
+        self.verdict(round=2)
+        self.assertEqual(self.data_of()["round"], 2)
+        self.verdict()
+        self.assertNotIn("round", self.data_of())
+
+    def test_a_review_verdict_round_must_be_a_non_negative_integer(self):
+        before = len(self.events())
+        for value in ("1", 1.5, 1.0, True, False, -1, [1], {"n": 1}):
+            with self.subTest(round=value):
+                proc = self.verdict(round=value, rc=GATE)
+                self.assertIn("data.round must be a non-negative integer", proc.stderr)
+                self.assertIn("vocab --shape review-verdict", proc.stderr)
+        self.assertEqual(len(self.events()), before)
+
+    def test_vocab_lists_the_verdict_round_as_an_integer(self):
+        shape = json.loads(self.journal(
+            "--db", self.db, "vocab", "--shape", "review-verdict", rc=OK).stdout)
+        self.assertEqual(shape["integers"], ["round"])
+        self.assertNotIn("round", shape["required"])
+
     # `review-disposition` records a finding's state when it is decided (ADR 0014).
     def disposition(self, rc=OK, **data):
         data.setdefault("dispositions", {"src/a.py:12": "fixing"})

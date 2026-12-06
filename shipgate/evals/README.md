@@ -168,7 +168,7 @@ script-grader rates. Rows recorded before the model was recorded sit under the k
 `unrecorded`. `compare.py` never crosses a model, a mode or a rule, and refuses a result
 with no recorded model.
 
-### Cost (measured 2026-11-26 to 2026-12-04, harness 2.1.332 and 2.1.336, judge sonnet)
+### Cost (measured 2026-11-26 to 2026-12-06, harness 2.1.332 to 2.1.337, judge sonnet)
 
 USD for one batch of 3 runs, agent and judge, from the newest valid results dir of each
 case, model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is
@@ -176,11 +176,11 @@ case, model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is
 not run for that model. A Fable run costs about 1.98 times an Opus run of the same case
 (median of 24 cases, with arm; 1.97 over 22 cases, bare arm; measured on the re-baseline of
 2026-11-26 and 27). The Opus cells of 24, 47 and 55 are from 2026-11-28, the with cells of 29
-from 2026-11-29 (#32), the with cells of 79 from 2026-12-04 (#87, shipgate 0.47.2, harness
-2.1.336), and the Fable with cells of 45 and 46 from 2026-12-04 (#87, shipgate 0.47.2). The
-sum row adds the printed cells. The cases that left the suite with part C1 of #32 (17, 25, 30
-to 33, 36, 39, 40, 69) and part C2 (54, 74) are in git history; 29 stays as the with-arm
-guard of the `route-and-map` cut.
+from 2026-11-29 (#32), the with cells of 45 and 79 from 2026-12-05 and 2026-12-06 (#117,
+shipgate 0.51.0, harness 2.1.337), and the Fable with cell of 46 from 2026-12-04 (#87,
+shipgate 0.47.2). The sum row adds the printed cells. The cases that left the suite with
+part C1 of #32 (17, 25, 30 to 33, 36, 39, 40, 69) and part C2 (54, 74) are in git history;
+29 stays as the with-arm guard of the `route-and-map` cut.
 
 | Case | Set | Opus bare | Opus with | Fable bare | Fable with |
 | --- | --- | --- | --- | --- | --- |
@@ -199,7 +199,7 @@ guard of the `route-and-map` cut.
 | 29 | guards | 0.53 | 0.92 | 1.23 | 1.79 |
 | 38 | kept | 0.38 | 0.52 | 0.72 | 0.80 |
 | 43 | kept | 0.47 | 0.54 | 1.09 | 1.60 |
-| 45 | kept | 0.55 | 1.14 | 1.06 | 4.37 |
+| 45 | kept | 0.55 | 2.94 | 1.06 | 4.41 |
 | 46 | kept | 0.55 | 1.54 | 0.99 | 4.70 |
 | 47 | ablation-32 | 0.57 | — | 1.04 | 2.38 |
 | 48 | guards | — | 1.02 | — | 2.16 |
@@ -213,8 +213,8 @@ guard of the `route-and-map` cut.
 | 73 | kept | 1.09 | 1.32 | 1.77 | 2.64 |
 | 76 | kept | 1.48 | 2.22 | 2.84 | 4.33 |
 | 77 | kept | 0.82 | 1.36 | 1.64 | 2.73 |
-| 79 | kept | — | 4.36 | — | 6.85 |
-| **sum** | | 17.17 | 35.64 | 36.25 | 78.41 |
+| 79 | kept | — | 4.52 | — | 6.79 |
+| **sum** | | 17.17 | 37.60 | 36.25 | 78.39 |
 
 Probes, 3 runs each with `--max-turns 4`: the 19 probes of 2026-11-27 cost 8.51 USD on Opus
 and 17.50 USD on Fable. Since 0.39.0 the set holds 23: 83 to 86 are positive probes, like
@@ -224,7 +224,7 @@ the three probes whose skill fires (08, 09, 10) cost 0.57 to 0.83 USD on Opus an
 
 The account's 5-hour window: in one afternoon of these runs, about 0.70 USD of eval spend
 moved the window by one percent (about 70 USD for a full window), so an Opus case (0.52 to
-4.36 USD, with arm) is about 1 to 6% and a Fable case (0.80 to 6.85 USD) about 1 to 10%;
+4.52 USD, with arm) is about 1 to 6% and a Fable case (0.80 to 6.79 USD) about 1 to 10%;
 case 79 is the costliest on both models. A
 candidate, not built: a quota gate in `run-set.sh` that reads the status line's rate-limit
 data before each case and waits while the 5-hour window is at 80% or more. The status data

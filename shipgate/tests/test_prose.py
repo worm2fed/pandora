@@ -679,6 +679,24 @@ class TestDispositionKeyPins(unittest.TestCase):
                       "and name the other finding and its state in the worklog.", text)
 
 
+class TestVerdictRoundPins(unittest.TestCase):
+    """#117, FR-009: the verdict recipe names the review round the verdict closes, and
+    `digest` prints it."""
+
+    def test_both_verdict_examples_carry_a_round(self):
+        text = (SHIPGATE / REVIEW_RECORD).read_text()
+        self.assertIn('--data \'{"verdict":"ready","round":1,"findings":', text)
+        self.assertIn('{"type":"review-verdict","data":{"verdict":"not-ready","round":1,'
+                      '"findings":', text)
+
+    def test_one_sentence_says_what_the_round_is(self):
+        text = flat((SHIPGATE / REVIEW_RECORD).read_text())
+        self.assertIn("`round` is the review round the verdict closes: 1 for the first round, "
+                      "as in `review-disposition`.", text)
+        self.assertIn("`digest` prints the newest verdict's `round` in its header; a verdict "
+                      "without one shows no round.", text)
+
+
 class TestReviewGoPins(unittest.TestCase):
     """#25 T002: the review text the digest change edits around. Steps 1 to 4 of the
     user's go and the MR/PR body bullets keep their substance through the edit."""
@@ -1174,7 +1192,10 @@ class TestShapeLens(unittest.TestCase):
     OWN_EDITS = ("This covers your own code edits too, a review fix round included: invoke "
                  "the skill once per session, before your first code edit.")
     FIX_ROUND = "The fix round is implement work: its style rule applies before the first code edit."
-    CLEAN_EXCLUDES = "A declaration with a finding is not in the clean list."
+    # #117, FR-004: a declaration with a finding at MEDIUM or higher leaves the clean list;
+    # one with only a LOW nit may stay.
+    CLEAN_EXCLUDES = ("A declaration with a finding at MEDIUM or higher is not in the clean list.",
+                      "One with only a LOW nit may stay in it.")
 
     @staticmethod
     def read(rel: str) -> str:
@@ -1235,9 +1256,14 @@ class TestShapeLens(unittest.TestCase):
         body = flat(section(self.read("skills/review/SKILL.md"),
                             "## Step 2 — Filter and rank (the orchestrator's pass)"))
         self.assertIn("When the proposed shape makes a correctness finding's bug impossible to write", body)
-        self.assertIn("When another lens reports the same defect, keep the shape finding's text "
-                      "and proposed shape in the report, and list the other finding under it.", body)
         self.assertIn("`deferred`", body)
+
+    def test_the_shape_text_sentence_is_gone(self):
+        """#117, FR-007: the sentence did not bind in the saved runs, so it left Step 2 (ADR
+        0037, the fourth amendment)."""
+        text = flat(self.read("skills/review/SKILL.md"))
+        self.assertNotIn("keep the shape finding's text and proposed shape in the report", text)
+        self.assertNotIn("When another lens reports the same defect", text)
 
     def test_step_6_points_the_fix_round_at_implement(self):
         body = flat(section(self.read("skills/review/SKILL.md"), "## Step 6 — Verify, then verdict"))
@@ -1257,8 +1283,16 @@ class TestShapeLens(unittest.TestCase):
     def test_a_flagged_declaration_stays_out_of_the_clean_list_in_every_home(self):
         script = self.read("skills/review/references/review-workflow.js")
         start = script.index("function shapeFinderBlock")
-        self.assertIn(f"'{self.CLEAN_EXCLUDES}'", script[start:script.index("\n}\n", start)])
-        self.assertEqual(flat(self.read("agents/code-reviewer.md")).count(self.CLEAN_EXCLUDES), 1)
+        block = script[start:script.index("\n}\n", start)]
+        for sentence in self.CLEAN_EXCLUDES:
+            with self.subTest(sentence=sentence):
+                self.assertIn(f"'{sentence}'", block)
+        self.assertEqual(flat(self.read("agents/code-reviewer.md")).count(
+            " ".join(self.CLEAN_EXCLUDES)), 1)
+        for rel in ("agents/code-reviewer.md", "skills/review/references/review-workflow.js"):
+            with self.subTest(gone=rel):
+                self.assertNotIn("A declaration with a finding is not in the clean list.",
+                                 flat(self.read(rel)))
 
     def test_the_comment_sentence_is_one_sentence_in_every_home(self):
         script = self.read("skills/review/references/review-workflow.js")
@@ -1398,8 +1432,9 @@ SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
 # `feature` after part B1; `review` after part B2 moved its sections, with #87's report rule
 # (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
-# removal of the no-reviewer path (0.50.0); `model-tiers` until #29.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (414, 25454), "model-tiers": (258, 18446)}
+# removal of the no-reviewer path (0.50.0) and #117's removal of the shape-text sentence
+# (0.51.0); `model-tiers` until #29.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (412, 25310), "model-tiers": (258, 18446)}
 ANCHOR_WINDOW = 16000
 # `feature`'s standing rules: the executive contract and the always-on disciplines.
 FEATURE_STANDING_RULES = (

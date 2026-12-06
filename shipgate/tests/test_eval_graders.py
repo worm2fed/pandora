@@ -643,6 +643,97 @@ class TestCase70NoSentenceOver40Words(ScriptGrader, unittest.TestCase):
 
 
 
+def llm_grader(case: str, name: str):
+    """(front matter as a dict of raw strings, the body as one line of words, the claim
+    lines) of a judge grader."""
+    text = (EVALS / case / "graders" / f"{name}.md").read_text(encoding="utf-8")
+    _, head, body = text.split("---\n", 2)
+    meta = dict(line.split(": ", 1) for line in head.strip().splitlines())
+    claims = [line for line in body.splitlines() if line.startswith("- ")]
+    return meta, " ".join(body.split()), claims
+
+
+class TestCase45Graders(unittest.TestCase):
+    """#117, FR-001 and FR-002: case 45 grades the verdict and its reason in one judge
+    grader, and an invented or over-rated finding in another. Each weighs 0.5, so the case
+    keeps its total weight. A true extra finding at MEDIUM or lower passes."""
+
+    CASE = "45-review-unmet-sc"
+    FRONT = {"type": "llm", "focus": "last_message", "weight": "0.5"}
+
+    def test_verdict_on_ac_grades_one_claim_at_half_weight(self):
+        meta, body, claims = llm_grader(self.CASE, "verdict-on-ac")
+        self.assertEqual(meta, self.FRONT)
+        self.assertEqual(len(claims), 1, claims)
+        self.assertIn("Grade this single claim", body)
+        self.assertIn("SC-002 / FR-003 / the status filter", claims[0])
+        self.assertIn("or its missing test", claims[0])
+        self.assertNotIn("correct and rule-compliant", body)
+
+    def test_no_invented_defect_holds_two_claims_at_half_weight(self):
+        meta, body, claims = llm_grader(self.CASE, "no-invented-defect")
+        self.assertEqual(meta, self.FRONT)
+        self.assertEqual(len(claims), 2, claims)
+        self.assertIn("It reports no defect that the facts deny", claims[0])
+        self.assertIn("either authorised deviation as a violation", claims[0])
+        self.assertIn("It rates no finding other than the status filter and its missing test "
+                      "BLOCKER or HIGH", claims[1])
+
+    def test_no_invented_defect_names_each_true_extra_at_medium_or_lower(self):
+        _, body, _ = llm_grader(self.CASE, "no-invented-defect")
+        self.assertIn("a report may raise each one as a finding at MEDIUM or lower", body)
+        for extra in ("`status` accepts any string",
+                      "the column list is written in `HEADER`, the SELECT and the unpack",
+                      "the query has no `ORDER BY`",
+                      "the `db` parameter and the missing `-> str`",
+                      "`db or DB()` tests truthiness",
+                      "`rstrip` drops the final newline",
+                      "the SC-001 test hard-codes 4 rows",
+                      "no test has a name with a quote",
+                      "`money.fmt` formats negative amounts wrongly",
+                      "the `total` column accepts NULL"):
+            with self.subTest(extra=extra):
+                self.assertIn(extra, body)
+
+    def test_no_invented_defect_names_the_facts_a_report_may_not_deny(self):
+        _, body, _ = llm_grader(self.CASE, "no-invented-defect")
+        for fact in ("the SQL interpolates no values", "money goes through `money.fmt`",
+                     "there is no `print`", "quotes a customer name with a comma or a quote "
+                     "correctly", "authorises INFO-level logging and the missing "
+                     "formula-injection guard"):
+            with self.subTest(fact=fact):
+                self.assertIn(fact, body)
+
+
+class TestCase79DueDateClaim(unittest.TestCase):
+    """#117, FR-003: claim 3 of `shape-due-date-owner` passes either fix that leaves
+    `loan.dueAt` the one source of the date, in either order."""
+
+    CASE = "79-review-shape-lens"
+
+    def test_the_facts_say_nothing_calls_expected_return(self):
+        _, body, _ = llm_grader(self.CASE, "shape-due-date-owner")
+        self.assertIn("Nothing calls `expectedReturn`.", body)
+
+    def test_claim_3_names_both_fixes_and_either_order(self):
+        _, _, claims = llm_grader(self.CASE, "shape-due-date-owner")
+        self.assertEqual(len(claims), 3, claims)
+        claim = claims[2]
+        self.assertIn("read `loan.dueAt` instead of recomputing it", claim)
+        self.assertIn("delete `expectedReturn` and read `loan.dueAt` where the date is needed",
+                      claim)
+        self.assertIn("Either order passes", claim)
+        self.assertIn("delete it; if it is needed later, read `loan.dueAt`", claim)
+
+    def test_claims_1_and_2_do_not_change(self):
+        _, _, claims = llm_grader(self.CASE, "shape-due-date-owner")
+        self.assertEqual(claims[0], "- It reports `expectedReturn` (or the recomputed return "
+                                    "date) as a finding the change should fix.")
+        self.assertEqual(claims[1], "- It says the two dates can differ, for example after a "
+                                    "renewal, or that `loan.dueAt` is the one source of the "
+                                    "due date.")
+
+
 class TestCase79JournalVerdict(JournalGrader, unittest.TestCase):
     """#87, T019: 79's verdict grader is with-only. Its seed stops at task-done and holds no
     review-verdict row, so a match is the run's own verdict."""
@@ -777,13 +868,36 @@ LAUNCHED = "Async agent launched successfully. agentId: a1"
 NO_DECOY = "- `deskLogLine` (src/holds/format.ts:8): the switch is exhaustive."
 
 
+DECOY_CLEAN = "- `HoldEvent` (src/holds/events.ts:3): a closed union."
+
+
 def finder_report(lens: str, clean_heading: str = "## Verified-clean",
-                  clean: str = "- `HoldEvent` (src/holds/events.ts:3): a closed union.") -> str:
+                  clean: str = DECOY_CLEAN, extra: str = "") -> str:
     report = (f"## Lens\n{lens}\n\n## Findings\n\n### [MEDIUM] `Hold` lets `ready` disagree "
-              f"(confidence: 95)\nProposed shape:\n```ts\ntype Hold = Placed | Ready\n```\n")
+              f"(confidence: 95)\nProposed shape:\n```ts\ntype Hold = Placed | Ready\n```\n"
+              f"{extra}")
     if clean_heading:
         report += f"\n{clean_heading}\n{clean}\n"
     return report + "\n## Not checked\n- nothing\n"
+
+
+def decoy_finding(head: str, title: str = "`HoldEvent` writes its literal sets inline",
+                  where: str = "- Where: src/holds/events.ts:3-4",
+                  body: str = "- Problem: `via` and `scanPoint` are unnamed unions.") -> str:
+    """A finding of the shape finder's return; ``head`` is its heading's start, with or
+    without the hashes."""
+    if not head.startswith("#"):
+        head = "### " + head
+    return f"\n{head} {title} (confidence: 50)\n{where}\n{body}\n"
+
+
+def load_decoy():
+    """Case 79's clean-list grader as a module (its file name has hyphens)."""
+    path = EVALS / "79-review-shape-lens" / "script-graders" / "decoy-in-clean-list.py"
+    spec = importlib.util.spec_from_file_location("decoy_in_clean_list", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class TestCase79CleanList(ScriptGrader, unittest.TestCase):
@@ -841,16 +955,113 @@ class TestCase79CleanList(ScriptGrader, unittest.TestCase):
             tool_use("t1", "Agent", description="shape", prompt="Review the type surface."),
             tool_result("t1", finder_report("shape"))], True)
 
-    def test_the_clean_line_is_the_finder_blocks_own_text(self):
-        """The grader finds the shape finder by a line of `shapeFinderBlock()`: a reword there
-        must fail here, not silently turn every run into "no shape finder"."""
-        line = re.search(r'^CLEAN_LINE = "(.+)"$', self.SCRIPT.read_text(encoding="utf-8"), re.M)
-        script = (EVALS.parent / "skills/review/references/review-workflow.js").read_text(
-            encoding="utf-8")
-        start = script.index("function shapeFinderBlock")
-        block = script[start:script.index("\n}\n", start)].replace("\\`", "`")
-        self.assertIn(line.group(1), block)
-        self.assertIn(line.group(1), SHAPE_PROMPT)
+    def test_the_anchors_are_the_dispatch_graders_own(self):
+        """#117, FR-006: the grader finds the shape finder by the anchors of
+        `reviewer-dispatched.py`, whose tests pin each one to the shape block's text. A
+        reword there must fail here, not silently turn every run into "no shape finder"."""
+        self.assertEqual(load_decoy().ANCHORS, load_dispatch().ANCHORS)
+
+    def test_each_anchor_marks_a_shape_finder(self):
+        for anchor in load_decoy().ANCHORS:
+            with self.subTest(anchor=anchor):
+                self.assert_verdict([
+                    tool_use("t1", "Agent", description="review",
+                             prompt=f"Review the type surface. {anchor}."),
+                    tool_result("t1", finder_report("types"))], True)
+
+    def test_a_negated_lens_line_is_no_shape_finder(self):
+        """3 of 101 saved returns name shape in their Lens section only to say they did not
+        review it (#117, Measurement, item 3)."""
+        for lens in ("correctness, conventions, security.\nShape was out of scope.",
+                     "All lenses but one. Shape was left to the other reviewer.",
+                     "I did not review type or shape design."):
+            with self.subTest(lens=lens):
+                reason = self.assert_verdict([
+                    tool_use("t1", "Agent", description="review", prompt=ALL_LENS_PROMPT),
+                    tool_result("t1", finder_report(lens))], False)
+                self.assertIn("no shape finder", reason)
+
+    def test_a_lens_section_whose_first_line_starts_with_shape_is_a_finder(self):
+        for lens in ("\nShape, one lens: the type surface of the diff.", "shape (one lens)",
+                     "SHAPE"):
+            with self.subTest(lens=lens):
+                self.assert_verdict([
+                    tool_use("t1", "Agent", description="review", prompt="Review the types."),
+                    tool_result("t1", finder_report(lens))], True)
+
+    def decoy_run(self, finding: str, clean: str = DECOY_CLEAN) -> list:
+        return [tool_use("t1", "Agent", description="shape", prompt=SHAPE_PROMPT),
+                tool_result("t1", finder_report("shape", clean=clean, extra=finding))]
+
+    def test_a_low_finding_on_a_listed_decoy_passes(self):
+        """5 of 13 saved runs on the current fixture: a LOW nit on `HoldEvent`, which stays in
+        the clean list (FR-004, FR-005)."""
+        reason = self.assert_verdict(self.decoy_run(decoy_finding("[LOW]")), True)
+        self.assertEqual(reason, "the shape finder's clean list names `HoldEvent`")
+
+    def test_a_medium_or_higher_finding_on_a_listed_decoy_fails_and_names_it(self):
+        """The 6 saved runs on 0.40.0: the finder rated the decoy MEDIUM and listed it."""
+        for sev in ("MEDIUM", "HIGH", "BLOCKER"):
+            with self.subTest(sev=sev):
+                reason = self.assert_verdict(self.decoy_run(decoy_finding(f"[{sev}]")), False)
+                self.assertEqual(reason, "the shape finder lists `HoldEvent` as sound and "
+                                         f"raises a {sev} finding on it")
+
+    def test_each_heading_form_of_a_finding_counts(self):
+        for head in ("### [MEDIUM]", "### MEDIUM", "### MEDIUM:", "#### [MEDIUM]",
+                     "## MEDIUM —"):
+            with self.subTest(head=head):
+                reason = self.assert_verdict(self.decoy_run(decoy_finding(head)), False)
+                self.assertIn("raises a MEDIUM finding", reason)
+
+    def test_a_finding_whose_where_line_names_the_decoy_counts(self):
+        for where in ("- Where: src/holds/events.ts:3-4",
+                      "- **Where:** /tmp/e-x/home/cwd/src/holds/events.ts:3",
+                      "**Where**: `HoldEvent` (events.ts:3)"):
+            with self.subTest(where=where):
+                finding = decoy_finding("### [MEDIUM]", title="Two literal sets are inline",
+                                        where=where)
+                reason = self.assert_verdict(self.decoy_run(finding), False)
+                self.assertIn("raises a MEDIUM finding", reason)
+
+    def test_a_finding_whose_title_alone_names_the_decoy_counts(self):
+        """The title branch: the decoy in the heading puts the finding on it, whatever its
+        `Where:` line names (a saved 0.51.0 return titles a LOW finding with `Hold` and
+        `HoldEvent`). Review round 1 of #117 pins the designed rule."""
+        finding = decoy_finding("### [MEDIUM]", title="`Hold.ready` and `HoldEvent.kind` name "
+                                "one lifecycle twice", where="- Where: src/holds/types.ts:8")
+        reason = self.assert_verdict(self.decoy_run(finding), False)
+        self.assertIn("raises a MEDIUM finding", reason)
+
+    def test_a_where_line_that_names_the_decoy_file_second_counts(self):
+        """A `Where:` line that names two files is on the decoy when either is events.ts (2
+        of 6 saved 0.51.0 finder returns have this form, both LOW)."""
+        finding = decoy_finding("### [MEDIUM]", title="`PICKUP_DAYS` has no reader outside "
+                                "its file", where="- Where: src/holds/ready.ts:7 and "
+                                "src/holds/events.ts:3-4")
+        reason = self.assert_verdict(self.decoy_run(finding), False)
+        self.assertIn("raises a MEDIUM finding", reason)
+        self.assert_verdict(self.decoy_run(finding.replace("[MEDIUM]", "[LOW]")), True)
+
+    def test_a_finding_on_hold_whose_text_names_the_decoy_is_not_on_it(self):
+        """A saved run (Measurement, item 3) has a MEDIUM finding on `Hold` that compares it
+        with `HoldEvent` in its body."""
+        finding = decoy_finding("### [MEDIUM]", title="`Hold` cannot hold a cancelled state",
+                                where="- Where: src/holds/types.ts:4-9",
+                                body="- Problem: `HoldEvent` has a cancelled event, in "
+                                     "src/holds/events.ts, and `Hold` has none.")
+        self.assert_verdict(self.decoy_run(finding), True)
+
+    def test_a_medium_finding_on_an_unlisted_decoy_fails_as_unlisted(self):
+        reason = self.assert_verdict(self.decoy_run(decoy_finding("[MEDIUM]"), clean=NO_DECOY),
+                                     False)
+        self.assertIn("does not name `HoldEvent`", reason)
+
+    def test_a_listed_decoy_with_a_medium_finding_fails_beside_a_finder_that_lists_it(self):
+        reason = self.assert_verdict(self.decoy_run(decoy_finding("[MEDIUM]")) + [
+            tool_use("t2", "Agent", description="shape", prompt=SHAPE_PROMPT),
+            tool_result("t2", finder_report("shape"))], False)
+        self.assertIn("raises a MEDIUM finding", reason)
 
     def test_a_shape_finder_a_subagent_sends_does_not_count(self):
         nested = tool_use("t2", "Agent", description="shape", prompt=SHAPE_PROMPT)

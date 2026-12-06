@@ -206,7 +206,8 @@ class EventShape(TypedDict, total=False):
     ``strings`` and ``map_enums`` are the payload rules of ADR 0009:
     ``gate-decision.decision`` is a string, and ``review-verdict`` closes the values of
     ``criteria`` and ``dispositions``. ``integers`` is ADR 0014's:
-    ``review-disposition.round`` is a non-negative integer. ``string_maps`` is its
+    ``review-disposition.round`` is a non-negative integer, and so is
+    ``review-verdict.round`` since #117. ``string_maps`` is its
     0.22.0 amendment: ``review-disposition.labels`` maps a finding key to a name.
     ``booleans`` is ADR 0031's: ``phase-entered.ui`` is JSON ``true`` or ``false``, and
     nothing else. An enum of the two would take ``1`` and ``0``, because Python counts
@@ -318,6 +319,8 @@ EVENT_SHAPES: Dict[str, EventShape] = {
         # A verdict that enters review by implication still says what it named (#11).
         "string_lists": ["style"],
         "objects": {"ranking": RANKING_SHAPE, "security_review": SECURITY_REVIEW_SHAPE},
+        # The review round the verdict closes (#117); optional, `digest` prints it.
+        "integers": ["round"],
     },
     # A finding's state the moment it is decided (ADR 0014). No implied phase: `fixing`
     # is appended in the fix round, while the flow is back in implement.

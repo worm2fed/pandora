@@ -71,12 +71,16 @@ claude plugin eval <plugin-dir | bare stub> --runs 3 --ablation <with-without|no
 - **After the run** it calls `evalrun.py post-run`: `shadow.json` (which plugin loaded in
   each run, from the trace's init record), `script-graders.json` (when a case has
   `script-graders/*.py`), then it removes the kept sandboxes. Pass `--keep-temp` yourself
-  to keep them. A results dir keeps no trace. To keep the traces for a later reading, copy
-  each run's `tracePath` into the results dir as `trace-<sandbox id>.jsonl` before you clean
-  the sandboxes. The signal grader runs before the clean-up. The results dir is the
-  script's own: a new dir under `evals/results/` that it passes as `--output-dir`. A run
-  that leaves no `aggregate-result.json` there has no result, and no post-run step runs;
-  any kept sandboxes stay on disk at the paths the harness printed.
+  to keep them. A kept sandbox can refuse removal from the session that ran the batch: `rm`
+  and `chmod` get "Permission denied" on its `sealed`, `out` and `config` dirs, and the
+  post-run step prints `evalrun: left <path>: could not remove it`. Copy the traces first,
+  then remove the sandboxes from outside that session. A results dir keeps no trace. To
+  keep the traces for a later reading, copy each run's `tracePath` into the results dir as
+  `trace-<sandbox id>.jsonl` before you clean the sandboxes. The signal grader runs before
+  the clean-up. The results dir is the script's own: a new dir under `evals/results/`
+  that it passes as `--output-dir`. A run that leaves no `aggregate-result.json` there has
+  no result, and no post-run step runs; any kept sandboxes stay on disk at the paths the
+  harness printed.
 - `--scaffold` is mandatory: without it every case scores 0 in both arms.
 - `--judge-model sonnet`: the default haiku judge mis-grades ranked answers.
 - `--case` accepts only `NN-*` globs (no braces or brackets), so it is one invocation per
@@ -169,16 +173,19 @@ offline by `signal_grader.py fixture`. See the evals README, "Signal grader".
 
 ## Cost
 
-Measured costs per case, model and arm (2026-11-26 to 2026-12-04, harness 2.1.332 and
-2.1.336) are the cost table of
+Measured costs per case, model and arm (2026-11-26 to 2026-12-06, harness 2.1.332 to
+2.1.337) are the cost table of
 [shipgate/evals/README.md](../../../shipgate/evals/README.md) ("Cost (measured ...)").
 In sum, 3 runs per case: the kept set's bare arm 16.07 USD on Opus and 33.98 on Fable,
-its with arm 32.23 and 68.92 (26 cases since #87 added 79; the Opus sums leave out 53,
+its with arm 34.19 and 68.90 (26 cases since #87 added 79; the Opus sums leave out 53,
 which has no Opus run, and the bare sums leave out 79, which has no bare run), the
 guards' with arm 3.41 and 7.11 (48, 52 and, since 0.42.0, 29), the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
 the account's 5-hour window by one percent, so a full set on both models side by side can
 fill it: count the window before you start a set.
-Set `--max-cost-usd` on every run.
+Set `--max-cost-usd` on every run. A batch run in the background (a set run outlasts the Bash
+time limit; one case's batch of 3 rarely does) stores its `verify-run` as `observed: false`,
+because no hook sees a background exit code. Never rerun a paid batch only to get it
+observed: cite its results dir in the worklog instead.
 
 The harness checks `--max-cost-usd` before each run, not inside one: a run starts while the
 spend is under the cap. When a run ends with the spend over the cap, the harness skips all

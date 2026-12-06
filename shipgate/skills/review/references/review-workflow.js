@@ -248,7 +248,8 @@ function shapeFinderBlock() {
     'Only the orchestrator\'s filter raises one, when `proposed` makes a correctness finding\'s bug impossible to write.',
     NO_COMMENT_FIX,
     `List in \`clean\` (at most ${CLEAN_MAX}) the declarations you checked and found sound, one line each.`,
-    'A declaration with a finding is not in the clean list.',
+    'A declaration with a finding at MEDIUM or higher is not in the clean list.',
+    'One with only a LOW nit may stay in it.',
   ].join('\n')
 }
 

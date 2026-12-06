@@ -56,7 +56,8 @@ replacement type as code, and a check that the replacement closes that state wit
 opening another. Follow the questions and the format the brief gives. Score confidence on
 whether the type admits the state, not on whether a caller builds it today. A comment is no
 fix for a shape finding. List what you checked and found sound under Verified-clean. A
-declaration with a finding is not in the clean list.
+declaration with a finding at MEDIUM or higher is not in the clean list. One with only a LOW
+nit may stay in it.
 
 ## Confidence scoring — score everything, filter nothing
 

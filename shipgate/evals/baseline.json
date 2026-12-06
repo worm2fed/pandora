@@ -1646,46 +1646,56 @@
     },
     "45-review-unmet-sc": {
       "claude-fable-5-2": {
-        "claude": "2.1.336",
+        "claude": "2.1.337",
         "cost": {
-          "with": 1.4369,
+          "with": 1.4349,
           "without": 0.3391
         },
-        "delta": -0.13,
+        "delta": -0.07,
         "judge": "sonnet",
-        "judge_cost": 0.0172,
+        "judge_cost": 0.0236,
         "mode": "bare+none",
         "model": "claude-fable-5-2",
-        "results": "2026-11-26T22-48-40-926Z-64569+2026-12-04T12-25-34-942Z-87272",
+        "results": "2026-11-26T22-48-40-926Z-64569+2026-12-05T23-09-16-067Z-70985",
         "rule": "both-arm",
         "runs": 3,
+        "scripts": {
+          "reviewer-dispatched": {
+            "with": 1.0
+          }
+        },
         "seconds": {
-          "with": 140.3,
+          "with": 141.3,
           "without": 38.0
         },
-        "version": "0.47.2",
-        "with": 0.87,
+        "version": "0.51.0",
+        "with": 0.93,
         "without": 1.0
       },
       "claude-opus-5-5": {
-        "claude": "2.1.332",
+        "claude": "2.1.337",
         "cost": {
-          "with": 0.369,
+          "with": 0.9406,
           "without": 0.1733
         },
         "delta": 0.07,
         "judge": "sonnet",
-        "judge_cost": 0.0109,
+        "judge_cost": 0.0248,
         "mode": "bare+none",
         "model": "claude-opus-5-5",
-        "results": "2026-11-26T22-48-24-467Z-63960+2026-11-27T17-10-05-014Z-97939",
+        "results": "2026-11-26T22-48-24-467Z-63960+2026-12-05T23-01-56-881Z-66918",
         "rule": "both-arm",
         "runs": 3,
+        "scripts": {
+          "reviewer-dispatched": {
+            "with": 1.0
+          }
+        },
         "seconds": {
-          "with": 41.3,
+          "with": 139.7,
           "without": 34.7
         },
-        "version": "0.38.1",
+        "version": "0.51.0",
         "with": 1.0,
         "without": 0.93
       },
@@ -2800,16 +2810,16 @@
     },
     "79-review-shape-lens": {
       "claude-fable-5-2": {
-        "claude": "2.1.336",
+        "claude": "2.1.337",
         "cost": {
-          "with": 2.1738
+          "with": 2.1717
         },
         "delta": null,
         "judge": "sonnet",
-        "judge_cost": 0.1089,
+        "judge_cost": 0.0904,
         "mode": "none",
         "model": "claude-fable-5-2",
-        "results": "2026-12-04T12-14-40-659Z-43169",
+        "results": "2026-12-06T05-09-52-879Z-32819",
         "rule": "both-arm",
         "runs": 3,
         "scripts": {
@@ -2818,26 +2828,29 @@
           },
           "no-src-edit": {
             "with": 1.0
+          },
+          "reviewer-dispatched": {
+            "with": 1.0
           }
         },
         "seconds": {
-          "with": 203.7
+          "with": 186.3
         },
-        "version": "0.47.2",
-        "with": 0.89,
+        "version": "0.51.0",
+        "with": 1.0,
         "without": null
       },
       "claude-opus-5-5": {
-        "claude": "2.1.336",
+        "claude": "2.1.337",
         "cost": {
-          "with": 1.3552
+          "with": 1.4093
         },
         "delta": null,
         "judge": "sonnet",
-        "judge_cost": 0.0993,
+        "judge_cost": 0.0969,
         "mode": "none",
         "model": "claude-opus-5-5",
-        "results": "2026-12-04T16-51-30-195Z-65782",
+        "results": "2026-12-06T02-09-51-735Z-58920",
         "rule": "both-arm",
         "runs": 3,
         "scripts": {
@@ -2846,17 +2859,20 @@
           },
           "no-src-edit": {
             "with": 1.0
+          },
+          "reviewer-dispatched": {
+            "with": 1.0
           }
         },
         "seconds": {
-          "with": 185.3
+          "with": 190.3
         },
-        "version": "0.47.2",
+        "version": "0.51.0",
         "with": 0.94,
         "without": null
       }
     }
   },
   "note": "Rows are cases[<case>][<model>] (ADR 0034). The rows under 'unrecorded' predate the model record: each is the latest full (3-run) result of its case, and its 'version' is the plugin version at record time, not necessarily the version the run tested. A row under a model key names the version the run tested.",
-  "updated": "2026-12-04"
+  "updated": "2026-12-06"
 }
