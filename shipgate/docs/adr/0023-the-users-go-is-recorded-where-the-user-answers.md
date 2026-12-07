@@ -2,20 +2,21 @@
 type: adr
 title: "0023. The user's go is recorded where the user answers, and a commit waits for it"
 created: 2026-11-20
-updated: 2026-11-21
+updated: 2026-12-06
 tags:
   - adr
   - shipgate
   - hooks
-status: accepted
+status: accepted (amendment B proposed 2026-12-06, #106)
 date: 2026-11-20
-issue: "#22, amended by #52 (children of #37)"
+issue: "#22, amended by #52 and #106 (children of #37)"
 related:
   - "0015-the-user-approves-a-publish-outside-the-model-tools.md"
   - "0010-a-user-row-records-its-writing-session.md"
   - "0009-the-journal-computes-the-hud-position.md"
   - "../prd/approval-path.md"
   - "../prd/approval-path.worklog.md"
+  - "../prd/commit-go-scope.md"
   - "../../../shipgate-hud/docs/adr/0010-the-publish-dialog-records-the-approval.md"
 ---
 
@@ -413,3 +414,114 @@ A7. **A printed go request runs as printed (#55, 0.28.2).** Each refusal and con
   - A Python program on stdin (`python3 - <<'EOF'`) is still lexed as a shell script for
     events. A shell example in its text that runs the recorder through a variable is still
     refused.
+
+## Amendment (2026-12-06, #106): a commit go can cover the build
+
+Status: proposed. This is amendment B, with the items B1 to B6. Earlier text that says "the
+amendment" means the amendment of #52 (A1 to A7). The user answered four forks of #106 on
+2026-12-06 (the scope, the end, the modes, the timing), and the lead relayed them. The lead
+ruled on two more (the publish go, the proof), open to the user's veto. The implementation
+is parked until the December gate review (about 2026-12-22). It runs together with #58,
+which changes when a publish go ends, in the same helper. Its first task re-reads this
+amendment against both. The PRD is `../prd/commit-go-scope.md`; the worklog holds the
+measurement.
+
+### Context
+
+Decision 1 ends a go at the stream's next `task-done`. A build that commits its groups as it
+goes asks once per group. In a production project in executive mode, one build opened four
+commit dialogs in about two hours. The user answered "commit" four times, and no answer
+changed the plan.
+
+The rule was one of the defaults of #22 (PRD `approval-path.md`, ruling 8): the user did not
+object, but did not choose it. Neither this ADR nor ADR 0015 states its reason. Three
+reasons follow from the text: the go matches the work that the user saw; it bounds stale
+rows (A4); and a publish go asked before a later finding must not let the push pass
+(`review/references/security-review.md`, step 4; #58).
+
+This repo's journal shows the other pattern. 48 of 50 go requests are at the publish gate:
+the flow commits at the end, under one go. 2 of 50 answers were not the gate word, and 1 of
+50 changed the plan, at the publish gate.
+
+### Decision
+
+B1. **A setting chooses the scope of a commit go.** `commit_go` takes `task` (the default)
+    or `build`. The project file and the user file can set it. The rule is the same in
+    `ask` and `executive` mode.
+
+B2. **A build-scope go stays in force until the stream leaves implement.** With `build`, a
+    commit go that the user gives while the stream is in implement covers every commit on
+    that stream. A `task-done` does not end it. The first later row of these ends it:
+    - a `phase-entered` of a phase other than implement. An implied row counts, so any
+      `review-verdict` ends it, `not-ready` included.
+    - a scope change: a `deviation` of kind `scope` (trimmed, any case). The flow records
+      one when the plan's tasks or files change after the go.
+    - a `flow-suspended`, `flow-completed` or `flow-abandoned`. A suspended or finished
+      stream has left implement too.
+
+    A return to implement does not bring the go back. This qualifies decision 1 for the
+    commit gate only.
+
+B3. **Every other go keeps decision 1.** A commit go given outside implement is a
+    task-scope go. A publish go ends at the next `task-done` under both values, and it
+    satisfies the commit gate only until then.
+
+B4. **The journal records the scope on the go's row.** When `append` writes a go at the
+    commit gate, with `build` resolved for the project and the stream in implement, it sets
+    `scope: build` on the row. The journal owns the key: it drops a caller's `scope` on
+    every row at the commit and publish gates, as it drops `recorded_by` (ADR 0010). A bad
+    value of the setting counts as `task` and never refuses a go row. The go rule reads the
+    row, not the setting. So `status --json` and `position --json` agree with the command
+    gate (ADR 0009), and a later change of the setting widens no go on record.
+    shipgate-hud reads only `publish`, which this amendment does not change.
+
+B5. **The model still writes no go.** No new event and no field that the model writes
+    gives a go its scope. Decisions 14, 15 and 18 and the forgery net do not change. The
+    PreToolUse hook does not change: it asks `authorize`, and the rule and the hold text
+    live in the journal.
+
+B6. **The hold says which go ended.** With `build`, in implement, the command gate's hold
+    says that one go covers the build's commits. It asks for a question that names the
+    plan's commit groups ("Commit C1 to C7 as the plan lists them?"), or the task ids of
+    each commit when the plan names no groups. When a build-scope go has ended, the hold
+    names the row that ended it. A witness older than the newest go at the gate asks for no
+    confirming question.
+
+### Alternatives considered
+
+- **Build scope for every user.** It changes what an installed plugin does on every user's
+  machine, with no opt-in.
+- **A named set of commits in the go.** The command line names no task, and at PreToolUse
+  the index is not the commit when the same line runs `git add`. A count of commits would
+  come from a row that the model writes, and the recorder does not compare the shown
+  question with the request (decision 5).
+- **A scope field on `go-requested`.** The model writes the request, so the model would
+  choose the scope.
+- **Read the setting when the gate answers.** The fold would need the settings, and a
+  change of the setting would widen every go on record.
+- **No contract change: commit every group after the build's last `task-done`.** Today's
+  rule already lets one go cover them. But groups that share a file then merge into one
+  commit, because a split needs interactive staging. It stays a habit the flow can use.
+- **End a build-scope go at a new session, at a time limit, or at a file outside the
+  worklog's task paths.** A go binds no session (decision 13), and a handoff mid-build is
+  normal. The end of implement bounds the go, and the push keeps its own go. The command
+  gate cannot see a commit's files before the commit.
+
+### Consequences
+
+- With the default, no row gains a key, and the texts and the answers are those of today.
+  A caller's `scope` at the commit or publish gate is dropped under both values.
+- With `build`, one answer covers commits whose code the user has not seen when they
+  answer. The user approves the plan's groups. The push keeps its own go, and its digest
+  shows every commit.
+- A `not-ready` verdict ends a build-scope go. Today it ends no go.
+- The status brief's settings line shows `commit_go`.
+- Known limits, accepted:
+  - A commit of files outside the plan passes while a build-scope go is in force, as it
+    passes today while a task-scope go is in force. The review sees the diff.
+  - A `deviation` of kind `scope` that the flow writes for another reason also ends a
+    build-scope go. It can only end a go early.
+  - A flow that never records a review verdict keeps a build-scope go in force through its
+    local commits. The push still needs the publish go.
+  - A planted journal's go row with `scope: build` covers more commits than a planted row
+    covers today. The owner of a checkout controls its own sidecar anyway.
