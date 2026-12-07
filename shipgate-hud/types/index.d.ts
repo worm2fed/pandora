@@ -142,9 +142,11 @@ export type Verify = {
  * The stream's last review verdict. `criteria` maps an SC id to its status (a criterion the
  * verdict did not judge has no key). `dispositions` is the verdict's own map, keyed by text,
  * `<path>:<line or ?>` (full or short path, no leading `./`); the cards read the folded
- * `Position.dispositions`, not this map. `note` is the verdict's note (null: none). `round` is
- * how many verdicts the stream holds up to and including this one (1 or more). A tick made
- * against another `seq` is ignored.
+ * `Position.dispositions`, not this map. `note` is the verdict's note (null: none).
+ * `verdictCount` is how many verdicts the stream holds up to and including this one (1 or
+ * more; `position --json` prints it as `round`). `reviewRound` is the verdict's own round
+ * (`ReviewRound`); only it is called a round, so the two cannot be read for each other. A tick made against another
+ * `seq` is ignored.
  */
 export type Verdict = {
   readonly seq: EventSeq
@@ -153,8 +155,20 @@ export type Verdict = {
   readonly criteria: Readonly<Partial<Record<CriterionId, CriterionStatus>>>
   readonly dispositions: Readonly<Record<string, Disposition>>
   readonly note: string | null
-  readonly round: number
+  readonly verdictCount: number
+  readonly reviewRound: ReviewRound
 }
+
+/**
+ * A verdict's own review round, as `position --json` prints its `review_round` (shipgate
+ * 0.52.0): `Own` holds the round the verdict recorded (an integer, 0 or more); `None` is a
+ * verdict that recorded none (null); `Unprinted` is a journal.py older than 0.52.0, which
+ * prints no such key.
+ */
+export type ReviewRound =
+  | { readonly kind: 'Own'; readonly round: number }
+  | { readonly kind: 'None' }
+  | { readonly kind: 'Unprinted' }
 
 /**
  * One finding key's current state, folded by journal.py from every `review-disposition` and

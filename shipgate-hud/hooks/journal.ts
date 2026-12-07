@@ -31,6 +31,7 @@ import type {
   Ranking,
   ReadFailure,
   RecordedRanking,
+  ReviewRound,
   RunFailure,
   ShapeError,
   SignalLabel,
@@ -706,10 +707,24 @@ const decodeDispositions: Decoder<Readonly<Record<string, Disposition>>> = (valu
   return entries.ok ? ok(Object.fromEntries(entries.value)) : entries
 }
 
-/** A verdict's round: how many verdicts the stream holds up to and including it, so 1 or more. */
+/** A verdict's `round`: how many verdicts the stream holds up to and including it, so 1 or more. */
 const decodeRound: Decoder<number> = (value, path) => {
   const round = numberOf(value)
   return round !== null && Number.isSafeInteger(round) && round >= 1 ? ok(round) : fail(path, 'a round (an integer, 1 or more)')
+}
+
+/**
+ * A verdict's own round, `review_round` (shipgate 0.52.0, #129): absent is a journal.py older
+ * than 0.52.0 (`Unprinted`), null is a verdict that recorded none (`None`), an integer 0 or
+ * more is the round (`Own`). Any other value is a shape error, as for the other strict keys.
+ * journal.py sets no upper bound, so an integer past 2^53 is still a round, not a failure of
+ * the whole position.
+ */
+const decodeReviewRound: Decoder<ReviewRound> = (value, path) => {
+  if (value === undefined) return ok({ kind: 'Unprinted' })
+  if (value === null) return ok({ kind: 'None' })
+  const round = numberOf(value)
+  return round !== null && Number.isInteger(round) && round >= 0 ? ok({ kind: 'Own', round }) : fail(path, 'a review round (an integer, 0 or more) or null')
 }
 
 const decodeVerdict: Decoder<Verdict> = (value, path) => {
@@ -729,6 +744,8 @@ const decodeVerdict: Decoder<Verdict> = (value, path) => {
   if (!note.ok) return note
   const round = fieldOf(raw.value, path, 'round', decodeRound)
   if (!round.ok) return round
+  const reviewRound = fieldOf(raw.value, path, 'review_round', decodeReviewRound)
+  if (!reviewRound.ok) return reviewRound
   return ok({
     seq: seq.value,
     at: at.value,
@@ -736,7 +753,8 @@ const decodeVerdict: Decoder<Verdict> = (value, path) => {
     criteria: criteria.value,
     dispositions: dispositions.value,
     note: note.value,
-    round: round.value,
+    verdictCount: round.value,
+    reviewRound: reviewRound.value,
   })
 }
 

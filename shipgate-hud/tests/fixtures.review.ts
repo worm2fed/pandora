@@ -5,7 +5,7 @@
 
 import type { WorkflowReturn } from '../hooks/review'
 import { EMPTY_TRACE, criterionId, eventSeq, isoTime, streamName } from '../hooks/journal'
-import type { FindingState, FoldedDisposition, Phase, PhaseMark, Position, Verdict } from '../types'
+import type { FindingState, FoldedDisposition, Phase, PhaseMark, Position, ReviewRound, Verdict } from '../types'
 
 /**
  * A finished run in `high-only` mode, internally consistent as review-workflow.js computes it
@@ -300,7 +300,7 @@ export const REVIEW_POSITION: Position = {
   reviewNotes: [],
 }
 
-/** The review position with a last verdict: `seq`, its time, its criteria and dispositions, its note (default none) and round (default 1). */
+/** The review position with a last verdict: `seq`, its time, its criteria and dispositions, its note (default none), count of verdicts (default 1) and own round (default `Unprinted`). */
 export const withVerdict = (
   position: Position,
   verdict: {
@@ -310,7 +310,8 @@ export const withVerdict = (
     readonly criteria?: Verdict['criteria']
     readonly dispositions?: Verdict['dispositions']
     readonly note?: string | null
-    readonly round?: number
+    readonly verdictCount?: number
+    readonly reviewRound?: ReviewRound
   },
 ): Position => ({
   ...position,
@@ -321,7 +322,8 @@ export const withVerdict = (
     criteria: verdict.criteria ?? {},
     dispositions: verdict.dispositions ?? {},
     note: verdict.note ?? null,
-    round: verdict.round ?? 1,
+    verdictCount: verdict.verdictCount ?? 1,
+    reviewRound: verdict.reviewRound ?? { kind: 'Unprinted' },
   },
 })
 

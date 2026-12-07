@@ -89,7 +89,9 @@ interface, from the journal shipgate already keeps.
     board. With no board for the stream and a verdict or a folded state, the tab draws the
     round from the journal: `round N · verdict <ready|not-ready> · <time>` (or `round 1 · in
     progress` before the first verdict), the verdict's note, one line per folded key with its
-    state, then the success criteria. The state is never cut: a key that is too wide loses its
+    state, then the success criteria. N is the verdict's own round, as `digest` prints it. A
+    verdict that recorded no round has no `round N ·`. With a shipgate older than 0.52.0,
+    which prints no own round, N is the count of the stream's verdicts. The state is never cut: a key that is too wide loses its
     head first (`…/hooks/register.tsx:12  fixing`). A card's state cell keeps its whole word
     too, and the card's meta text gives way. A board, when held, wins.
 
@@ -313,7 +315,8 @@ One refresh does these steps:
      carry a `ranking`, and every `deviation` of kind `signals-missing`. When the ranking
      comes from a verdict older than the last one, READ FIRST says `from an earlier
      verdict`;
-   - the folded finding states (`dispositions`), and the last verdict's note and round.
+   - the folded finding states (`dispositions`), and the last verdict's note, its count of
+     verdicts (`round`) and its own round (`review_round`, shipgate 0.52.0).
 
    The HUD runs no `log` command. A bound refresh runs `status` and `position` only.
 3. **Files.** The HUD reads only the worklog, the ADRs and the PRD that `position` names. It

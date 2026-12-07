@@ -1110,10 +1110,27 @@ function readFirstOf(ui: Ui, position: Position, width: number): El | null {
   return rankingBlockOf(ui, 'READ FIRST', recorded, isEarlier ? EARLIER_VERDICT_NOTE : null, width)
 }
 
-/** The header of a round drawn from the verdict: `round N · verdict <v> · <time>`, or `round 1 · in progress` before the first verdict. */
+/**
+ * The header of a round drawn from the verdict: `round N · verdict <v> · <time>`, or
+ * `round 1 · in progress` before the first verdict. N is the verdict's own round, as
+ * `digest` prints it (#129); a verdict that recorded none has no `round N ·`, as in `digest`;
+ * a journal.py older than shipgate 0.52.0 prints no own round, so N is the count of verdicts.
+ */
 export function verdictRoundTitle(position: Position): string {
   const verdict = position.lastVerdict
-  return verdict === null ? 'round 1 · in progress' : `round ${verdict.round} · verdict ${verdict.verdict} · ${clock(verdict.at)}`
+  if (verdict === null) return 'round 1 · in progress'
+  const body = `verdict ${verdict.verdict} · ${clock(verdict.at)}`
+  const own = verdict.reviewRound
+  switch (own.kind) {
+    case 'Own':
+      return `round ${own.round} · ${body}`
+    case 'None':
+      return body
+    case 'Unprinted':
+      return `round ${verdict.verdictCount} · ${body}`
+    default:
+      return absurd(own)
+  }
 }
 
 /** What sits between a key and its label on a verdict-only round. */

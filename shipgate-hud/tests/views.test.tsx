@@ -30,8 +30,9 @@ import {
   sidecarVersionText,
   summaryOf,
   summarySegments,
+  verdictRoundTitle,
 } from '../hooks/views'
-import type { Decision, FoldedDisposition, HudView, IsoTime, OpenRound, Phase, PhaseMark, Position, ReviewBoard, ReviewState, StreamName, Task } from '../types'
+import type { Decision, FoldedDisposition, HudView, IsoTime, OpenRound, Phase, PhaseMark, Position, ReviewBoard, ReviewRound, ReviewState, StreamName, Task } from '../types'
 import { type Gen, bool, forAll, int, listOf, orNull, pick, stringOf } from './arbitrary'
 import { ADR, WORKLOG, WORKLOG_WITH_DIAGRAMS } from './fixtures'
 import { POSITION_GOLDEN } from './fixtures.journal'
@@ -901,7 +902,8 @@ describe('review tab', () => {
 
   reviewTest('#5: no board, a verdict: the round the verdict gives, its note, each folded key with its state, then the criteria', VERDICT_ONLY, EMPTY_REVIEW, async $ => {
     const ui = await mountReview($)
-    const header = `round 1 · verdict ready · ${at('2026-10-01T11:20:00+00:00')}`
+    // the golden verdict recorded no round of its own (review_round null): no round number (#129)
+    const header = `verdict ready · ${at('2026-10-01T11:20:00+00:00')}`
     expect((await ui.find({ type: 'Text', text: header }))?.props.bold).toBe(true)
     expect(await ui.find({ type: 'Text', text: 'the round closes' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^No review captured/ })).toBeUndefined()
@@ -924,7 +926,7 @@ describe('review tab', () => {
     expect(await ui.find({ key: 'accept-0' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'SUCCESS CRITERIA' })).toBeDefined()
     expect(await ui.find({ key: 'sc-SC-001' })).toBeDefined()
-    const order = (await ui.findAll({ type: 'Text', text: /^(round 1 ·|the round closes|src\/other\.py:\?|SUCCESS CRITERIA)/ })).map(t => t.text)
+    const order = (await ui.findAll({ type: 'Text', text: /^(verdict ready ·|the round closes|src\/other\.py:\?|SUCCESS CRITERIA)/ })).map(t => t.text)
     expect(order).toEqual([header, 'the round closes', 'src/other.py:?', 'SUCCESS CRITERIA'])
     await ui.unmount()
   })
@@ -945,7 +947,7 @@ describe('review tab', () => {
 
   reviewTest(
     '#5: a verdict with a later round number and no note: its round, no note line',
-    withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'not-ready', round: 3 }),
+    withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'not-ready', verdictCount: 3 }),
     EMPTY_REVIEW,
     async $ => {
       const ui = await mountReview($)
@@ -954,13 +956,36 @@ describe('review tab', () => {
     },
   )
 
+  reviewTest(
+    '#129: a verdict with its own round prints that round, not the count of verdicts',
+    withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'not-ready', verdictCount: 3, reviewRound: { kind: 'Own', round: 1 } }),
+    EMPTY_REVIEW,
+    async $ => {
+      const ui = await mountReview($)
+      expect((await ui.find({ type: 'Text', text: `round 1 · verdict not-ready · ${at(VERDICT_AFTER)}` }))?.props.bold).toBe(true)
+      expect(await ui.find({ type: 'Text', text: /^round 3 ·/ })).toBeUndefined()
+      await ui.unmount()
+    },
+  )
+
+  test('#129: the round header prints the own round, no round for a verdict that recorded none, the count for an older shipgate', () => {
+    const titleOf = (reviewRound: ReviewRound): string =>
+      verdictRoundTitle(withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'ready', verdictCount: 3, reviewRound }))
+    expect(titleOf({ kind: 'Own', round: 1 })).toBe(`round 1 · verdict ready · ${at(VERDICT_AFTER)}`)
+    expect(titleOf({ kind: 'Own', round: 0 })).toBe(`round 0 · verdict ready · ${at(VERDICT_AFTER)}`)
+    expect(titleOf({ kind: 'None' })).toBe(`verdict ready · ${at(VERDICT_AFTER)}`)
+    expect(titleOf({ kind: 'Unprinted' })).toBe(`round 3 · verdict ready · ${at(VERDICT_AFTER)}`)
+    // before the first verdict the header is unchanged
+    expect(verdictRoundTitle(REVIEW_POSITION)).toBe('round 1 · in progress')
+  })
+
   /**
    * SC-001 (HUD ADR 0009): a verdict, folded keys and the worklog's review notes. One key is
    * exact, one is a path tail in another case, one is a free label, one carries a label that
    * names a note, one matches nothing.
    */
   const WITH_NOTES: Position = {
-    ...withDispositions(withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'not-ready', round: 2 }), {
+    ...withDispositions(withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'not-ready', verdictCount: 2 }), {
       'src/api/handler.ts:42': { state: 'fixed', seq: 55, at: VERDICT_BEFORE },
       'widget/Widget.test.ts:?': { state: 'deferred', seq: 56, at: VERDICT_BEFORE },
       'flush-older-sync': { state: 'fixing', seq: 57, at: VERDICT_BEFORE },
@@ -1102,7 +1127,7 @@ describe('review tab', () => {
   reviewTest('#5: a board, when held, wins over the round the verdict gives', { ...VERDICT_ONLY, stream: REVIEW_STREAM }, stateOf([boardOf()]), async $ => {
     const ui = await mountReview($)
     expect(await ui.find({ type: 'Text', text: COUNTS })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^round 1 · verdict/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^(round \d+ · )?verdict ready ·/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'the round closes' })).toBeUndefined()
     await ui.unmount()
   })
@@ -1434,10 +1459,13 @@ describe('the trace (HUD ADR 0007)', () => {
   reviewTest('Review tab: with no board yet, READ FIRST still shows, above the round the verdict gives', SIGNALS, EMPTY_REVIEW, async $ => {
     const ui = await mountReview($)
     expect(await ui.find({ type: 'Text', text: /^READ FIRST · graph/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^round 1 · verdict not-ready · \d\d:\d\d$/ })).toBeDefined()
+    // the golden signals verdict recorded no round of its own: no round number (#129)
+    expect(await ui.find({ type: 'Text', text: /^verdict not-ready · \d\d:\d\d$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^No review captured/ })).toBeUndefined()
-    const texts = (await ui.findAll({ type: 'Text', text: /^(READ FIRST|round 1)/ })).map(t => t.text)
+    const texts = (await ui.findAll({ type: 'Text', text: /^(READ FIRST|verdict not-ready ·)/ })).map(t => t.text)
+    expect(texts).toHaveLength(2)
     expect(texts[0]).toMatch(/^READ FIRST/)
+    expect(texts[1]).toMatch(/^verdict not-ready · /)
     await ui.unmount()
   })
 
@@ -1629,7 +1657,7 @@ describe('the trace (HUD ADR 0007)', () => {
 
 describe('a stale fixing (HUD ADR 0008, amended): before a ready verdict, drawn dim as fixing?, never open', () => {
   const READY = withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'ready' })
-  const NOT_READY = withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'not-ready', round: 2 })
+  const NOT_READY = withVerdict(REVIEW_POSITION, { seq: 60, at: VERDICT_AFTER, verdict: 'not-ready', verdictCount: 2 })
   /** A folded `fixing` recorded by the event at `seq`, after the boards' capture. */
   const fixingAt = (seq: number): { readonly state: 'fixing'; readonly seq: number; readonly at: string } => ({ state: 'fixing', seq, at: VERDICT_AFTER })
   const STALE_KEY = 'src/api/handler.ts:42'

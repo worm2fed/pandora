@@ -228,7 +228,9 @@ describe('journal: decodePosition', () => {
       criteria: { 'SC-001': 'met', 'SC-002': 'unmet' },
       dispositions: { 'src/golden.py:12': 'fixed', 'src/other.py:?': 'deferred' },
       note: null,
-      round: 1,
+      verdictCount: 1,
+      // #129: the verdict's own round (2) is not the count of verdicts (1)
+      reviewRound: { kind: 'Own', round: 2 },
     })
   })
 
@@ -276,7 +278,24 @@ describe('journal: decodePosition', () => {
       expect(doc.dispositions[key]?.label).toBe(labelOf(entry))
     }
     expect(Object.keys(doc.dispositions)).toHaveLength(3)
-    expect(doc.verdict).toMatchObject({ verdict: 'ready', note: 'the round closes', round: 1, dispositions: { 'src/golden.py:12': 'fixed' } })
+    expect(doc.verdict).toMatchObject({ verdict: 'ready', note: 'the round closes', verdictCount: 1, dispositions: { 'src/golden.py:12': 'fixed' } })
+    // a verdict that recorded no round of its own: review_round null
+    expect(doc.verdict?.reviewRound).toEqual({ kind: 'None' })
+  })
+
+  test('#129: the verdict\'s own round: absent (shipgate older than 0.52.0) is Unprinted, null is None, an integer is Own, 0 included', async () => {
+    const own = (reviewRound: unknown): unknown => {
+      const { review_round: _r, ...rest } = FLOW.verdict
+      return positionOf({ ...FLOW, verdict: reviewRound === undefined ? rest : { ...rest, review_round: reviewRound } }).verdict?.reviewRound
+    }
+    expect(own(undefined)).toEqual({ kind: 'Unprinted' })
+    expect(own(null)).toEqual({ kind: 'None' })
+    expect(own(3)).toEqual({ kind: 'Own', round: 3 })
+    expect(own(0)).toEqual({ kind: 'Own', round: 0 })
+    // journal.py sets no upper bound: a round past 2^53 is a round, not a failure of the whole position
+    expect(own(2 ** 60)).toEqual({ kind: 'Own', round: 2 ** 60 })
+    // the count stays as journal.py printed it, whatever the own round
+    expect(positionOf({ ...FLOW, verdict: { ...FLOW.verdict, review_round: 5 } }).verdict?.verdictCount).toBe(1)
   })
 
   test('a folded label: absent reads as null (shipgate 0.21.0 prints none), null is null, text is kept with its control characters out', async () => {
@@ -359,6 +378,11 @@ describe('journal: decodePosition', () => {
     ['a round of zero (a verdict counts itself)', { ...FLOW, verdict: { ...FLOW.verdict, round: 0 } }, '$.verdict.round'],
     ['a round as text', { ...FLOW, verdict: { ...FLOW.verdict, round: '2' } }, '$.verdict.round'],
     ['a round as a boolean', { ...FLOW, verdict: { ...FLOW.verdict, round: true } }, '$.verdict.round'],
+    ['a negative own round', { ...FLOW, verdict: { ...FLOW.verdict, review_round: -1 } }, '$.verdict.review_round'],
+    ['a non-integer own round', { ...FLOW, verdict: { ...FLOW.verdict, review_round: 1.5 } }, '$.verdict.review_round'],
+    ['an own round as text', { ...FLOW, verdict: { ...FLOW.verdict, review_round: '2' } }, '$.verdict.review_round'],
+    ['an own round as a boolean', { ...FLOW, verdict: { ...FLOW.verdict, review_round: true } }, '$.verdict.review_round'],
+    ['an own round as an object', { ...FLOW, verdict: { ...FLOW.verdict, review_round: { round: 1 } } }, '$.verdict.review_round'],
     ['dispositions missing', { ...FLOW, dispositions: undefined }, '$.dispositions'],
     ['dispositions as a list', { ...FLOW, dispositions: [] }, '$.dispositions'],
     ['a folded state outside the four', { ...FLOW, dispositions: { 'a.ts:1': { ...folded, state: 'done' } } }, '$.dispositions["a.ts:1"].state'],
