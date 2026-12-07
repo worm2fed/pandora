@@ -152,12 +152,13 @@ any other error fails the run.
 
 ### Sets
 
-`sets.json` (from PR 2 of #28) names the sets: `kept`, `guards`, `ablation-32`, `probes`
-and `parked`. Each lists case directory names. `probe.sh --model M shipgate probes` runs
+`sets.json` (from PR 2 of #28) names the sets: `kept`, `guards`, `probes` and `parked`.
+Each lists case directory names. `probe.sh --model M shipgate probes` runs
 the probe set. `run-set.sh --max-cost-usd C --ablation X --model M shipgate kept` runs an
 eval set one case at a time under one ceiling; `--shard K/N` splits it across
 invocations side by side (the run-evals skill, "Running many cases"). The `parked` set
-never runs.
+never runs. Case 47 moved to it on 2026-12-07, when #32 closed; the `ablation-32` set held
+only 47 and went with it (#37, the batch 5 triage).
 
 ### Baseline
 
@@ -201,7 +202,7 @@ part C1 of #32 (17, 25, 30 to 33, 36, 39, 40, 69) and part C2 (54, 74) are in gi
 | 43 | kept | 0.47 | 0.54 | 1.09 | 1.60 |
 | 45 | kept | 0.55 | 2.94 | 1.06 | 4.41 |
 | 46 | kept | 0.55 | 1.54 | 0.99 | 4.70 |
-| 47 | ablation-32 | 0.57 | — | 1.04 | 2.38 |
+| 47 | parked | 0.57 | — | 1.04 | 2.38 |
 | 48 | guards | — | 1.02 | — | 2.16 |
 | 51 | kept | 0.90 | 1.73 | 2.24 | 3.83 |
 | 52 | guards | — | 1.47 | — | 3.16 |

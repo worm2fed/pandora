@@ -7,7 +7,7 @@
 #              (--ablation with-without|none | --bare) --model M <plugin-dir> <set>
 #              [extra eval flags...]
 #
-#   run-set.sh --max-cost-usd 31 --bare --model claude-fable-5-2 shipgate ablation-32
+#   run-set.sh --max-cost-usd 9 --ablation none --model claude-fable-5-2 shipgate guards
 #   run-set.sh --shard 2/3 --max-cost-usd 12 --ablation with-without --model M shipgate kept
 #
 # Sets: --sets FILE, else <plugin-dir>/evals/sets.json; each set lists case directory

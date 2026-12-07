@@ -32,9 +32,6 @@
     "48-review-small-diff",
     "52-design-exec-no-fork"
   ],
-  "ablation-32": [
-    "47-review-after-fixes"
-  ],
   "probes": [
     "06-neg-feature-request",
     "07-neg-explain-code",
@@ -61,6 +58,7 @@
     "86-feature-resume"
   ],
   "parked": [
+    "47-review-after-fixes",
     "78-clarify-exec-fully-specified"
   ]
 }

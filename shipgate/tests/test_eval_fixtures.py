@@ -538,13 +538,14 @@ class TestCase79ShapeFixture(ScaffoldCase):
 
 
 SETS = EVALS / "sets.json"
-EVAL_SETS = ("kept", "guards", "ablation-32", "parked")
+EVAL_SETS = ("kept", "guards", "parked")
 
 
 class TestSets(unittest.TestCase):
     """SC-007, FR-028 (T035): the eval sets cover exactly the harness's 31 cases (since part C2
-    of #32), no case is in two sets, the probe set is exactly the probe cases, and case 78 is
-    parked (79 moved to kept on 2026-12-04, #87)."""
+    of #32), no case is in two sets, the probe set is exactly the probe cases, and cases 47
+    and 78 are parked (79 moved to kept on 2026-12-04, #87; 47 moved to parked with the
+    `ablation-32` set's removal on 2026-12-07, #37)."""
 
     @classmethod
     def setUpClass(cls):
@@ -552,8 +553,7 @@ class TestSets(unittest.TestCase):
 
     def test_the_set_sizes(self):
         sizes = {k: len(v) for k, v in self.sets.items()}
-        self.assertEqual(sizes, {"kept": 26, "guards": 3, "ablation-32": 1, "probes": 23,
-                                 "parked": 1})
+        self.assertEqual(sizes, {"kept": 26, "guards": 3, "probes": 23, "parked": 2})
 
     def test_the_eval_sets_are_exactly_the_harness_case_list(self):
         harness = sorted(d.name for d in EVALS.iterdir() if d.is_dir() and is_harness_case(d))
@@ -591,7 +591,7 @@ class TestSets(unittest.TestCase):
 
     def test_set_cases_accepts_the_run_sets_and_refuses_parked(self):
         evalrun = load_module("shipgate_evalrun_fixtures", EVALS / "evalrun.py")
-        for name in ("kept", "guards", "ablation-32", "probes"):
+        for name in ("kept", "guards", "probes"):
             self.assertEqual(evalrun.set_cases(str(SETS), name), self.sets[name])
         with self.assertRaises(evalrun.InputError):
             evalrun.set_cases(str(SETS), "parked")
@@ -599,6 +599,11 @@ class TestSets(unittest.TestCase):
     def test_78_is_in_parked_only(self):
         holding = [name for name, cases in self.sets.items()
                    if "78-clarify-exec-fully-specified" in cases]
+        self.assertEqual(holding, ["parked"])
+
+    def test_47_is_in_parked_only(self):
+        holding = [name for name, cases in self.sets.items()
+                   if "47-review-after-fixes" in cases]
         self.assertEqual(holding, ["parked"])
 
     def test_79_is_in_kept_only(self):

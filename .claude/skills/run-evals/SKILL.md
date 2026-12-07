@@ -34,7 +34,7 @@ $S/run-case.sh --ablation with-without --model claude-opus-5-5 shipgate 05   # b
 $S/run-case.sh --ablation none --model claude-fable-5-2 shipgate 48          # with arm only
 $S/run-case.sh --bare --model claude-fable-5-2 shipgate 24                   # bare arm only (ADR 0035)
 $S/run-case.sh --ablation none --model M shipgate 02 --runs 1 -j 3 --max-cost-usd 2   # extras pass through
-$S/run-set.sh --max-cost-usd 7 --bare --model claude-fable-5-2 shipgate ablation-32    # a set, one case at a time
+$S/run-set.sh --max-cost-usd 9 --ablation none --model claude-fable-5-2 shipgate guards    # a set, one case at a time
 $S/probe.sh --model claude-opus-5-5 shipgate 11        # one probe case, 3 runs
 $S/probe.sh --model claude-opus-5-5 shipgate probes    # the probes set
 python3 $S/summarize.py shipgate/evals/results/<timestamp>          # or the results/ root
