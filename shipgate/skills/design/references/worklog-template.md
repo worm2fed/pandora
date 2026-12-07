@@ -87,6 +87,9 @@ With `ui.globs` set, a task line names its files in backticks after `file(s):`, 
 ## Traceability
 - FR-001 → T010, T011
 - SC-001 → T011, manual walkthrough
+- SC-002 → no task: measured by the eval
+
+Uncovered ids: 1 listed, 0 new task, 0 linked to a planned task, 1 with a reason.
 
 ## Deviations & notes (filled during implementation)
 - <date> — diverged from design at T0NN because <...>; impact: <...>

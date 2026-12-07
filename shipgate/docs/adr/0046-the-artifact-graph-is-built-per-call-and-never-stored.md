@@ -2,13 +2,13 @@
 type: adr
 title: "0046. The artifact graph is built per call and never stored"
 created: 2026-12-04
-updated: 2026-12-05
+updated: 2026-12-07
 tags:
   - adr
   - shipgate
-status: accepted (decisions 1, 2, 3, 4 and 7 amended 2026-12-05: `bind` and `findings` removed by the stop rule)
+status: accepted (decisions 1, 2, 3, 4 and 7 amended 2026-12-05: `bind` and `findings` removed by the stop rule; decision 7 amended 2026-12-07: `design` calls `uncovered`)
 date: 2026-12-04
-issue: "#113 (shipgate); tracked in #37"
+issue: "#113 (shipgate), #133; tracked in #37"
 related:
   - "../prd/artifact-graph.md"
   - "../prd/artifact-graph.worklog.md"
@@ -147,3 +147,12 @@ and `findings` left the command. `uncovered` and `export` stay, experimental.
   on two copies of the plugin measured +3.2, -0.5 and +0.4 ms on the start of every
   `journal.py` call.
 
+## Amendment (2026-12-07, #133): `design` calls `uncovered`
+
+Decision 7 changes for one caller; this is the new decision that the last consequence asks
+for. Since shipgate 0.53.0, `design` Step 4 runs
+`links uncovered` on the stream's own PRD before `design-committed`, and the worklog gets
+one `Uncovered ids:` line. No other skill, agent or hook calls the command, and both actions
+stay experimental. The rule for the December gate review, decided in #133: `uncovered` stays
+if it named at least one real gap in a real flow that the design had missed; else it is
+removed. `export` stays if the user used an export; else it is removed.
