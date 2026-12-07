@@ -2,6 +2,24 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.12.1 — the Review tab prints the verdict's own round, as `digest` does.
+
+**The round header printed the count of verdicts (#129).** A round without a board starts
+with `round N · verdict <ready|not-ready> · <time>`. N was `position --json`'s
+`verdict.round`: the count of the stream's `review-verdict` events. Since shipgate 0.52.0,
+the verdict also carries `review_round`, the verdict's own round, and `digest`, `position`
+and `handoff` print that. On a stream with more than one verdict per review round, the HUD
+showed "round 2" where the digest showed "round 1".
+- An integer `review_round` (0 or more) prints `round N` from it.
+- A null `review_round` (a verdict that recorded no round) prints the header with no round
+  number: `verdict <ready|not-ready> · <time>`, as `digest` does.
+- An absent `review_round` (a shipgate older than 0.52.0) prints the count, as before.
+- Any other value is a shape error at `$.verdict.review_round`, as for the other strict
+  keys of the verdict. `round` stays required and unchanged.
+
+**The dependency stays `shipgate >=0.32.0`.** The absent key keeps the header for an older
+shipgate, so the range needs no raise.
+
 v0.12.0 — a sidecar with `"db": null` shows no journal, and the HUD knows sidecar version 2.
 
 **`"db": null` declares no journal (shipgate #60, shipgate ADR 0028, J2).** shipgate 0.32.0
