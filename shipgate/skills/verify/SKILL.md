@@ -126,17 +126,22 @@ code, no text and no output. At append, the journal looks up each `cmd` in that 
 stores `observed: true` when every command ran here with the `exit` the row names, and
 `observed: false` when one did not. So:
 
-- Copy `cmd` character for character from the command you ran: the same flags, pipes and
-  redirects. A shortened or retyped command does not match. A leading `cd <dir> && ` does
-  not count when `<dir>` holds no space and no shell operator: the journal leaves it out,
-  because Claude Code removes `cd <cwd> && ` before the hooks see the command.
-- A pipe ends with the exit code of its last command: `pytest | tail -5` exits 0 when the
-  tests fail. Run the command that proves the claim without such a pipe, or start it with
-  `set -o pipefail;`, so its exit code is the result.
+- Run each proving command alone and unpiped, in its own Bash call. This holds also where
+  other instructions say to batch commands into one call: it is the exception to them. A
+  batched call ends with the exit code of its last command, so the run log holds no exit
+  code for a gate inside it. A pipe also ends with the exit code of its last command:
+  `pytest | tail -5` exits 0 when the tests fail.
+- Copy `cmd` character for character from the Bash call that ran the proving command alone:
+  the whole call, and nothing from another call. A shortened or retyped command does not
+  match. The one exception: a leading `cd <dir> && ` does not count when `<dir>` holds no
+  space and no shell operator. The journal leaves it out, because Claude Code removes
+  `cd <cwd> && ` before the hooks see the command.
 - Run it in this session and in the foreground. A background run is never observed, because
   no hook sees its exit code. A run that must count runs in the foreground. A foreground run
   that passes the Bash tool's time limit moves to the background, so it is not observed
   either: give it a longer timeout, or run a narrower command in the foreground.
+- Append after the run has returned, in a later message. A run sent in the same message as
+  the append can start after the append, and it is then never observed.
 - You may leave out `outcome`. The journal derives it from the exit codes: `pass` when every
   one is 0, else `fail`. It refuses an `outcome` that disagrees with them.
 - A check that is no Bash command (a manual UI check, an MCP tool, a read of a file) sends an
@@ -148,9 +153,10 @@ stores `observed: true` when every command ran here with the `exit` the row name
   that exit code, and the cause: no session id in the shell, no log for this session under
   the runs root, no foreground Bash call of exactly that text in the log, or another exit
   code. The log holds each whole Bash call: a command cut out of a longer call does not
-  match. Run the command alone in the foreground and cite it as you typed it, or fix the
-  citation. The row is stored all the same, with the cause in `unobserved`, and it still
-  counts for `task-done`.
+  match. Run the proving command again, alone and in the foreground, and cite that call, or
+  fix the citation. The row is stored all the same, with the cause in `unobserved`, and it
+  still counts for `task-done`. Do not pipe or redirect the append's output, so that you see
+  these lines.
 
 Record failures too, with `"outcome":"fail"`. A gate that caught something is the most
 useful entry in the log. It is what lets a later session see that the fix was proven rather
