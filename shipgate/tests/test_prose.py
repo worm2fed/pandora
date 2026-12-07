@@ -1821,5 +1821,71 @@ class TestWorkflowScriptCopy(unittest.TestCase):
         self.assertNotIn("the call is refused", text)
 
 
+# #133: `design` runs `links uncovered` on the stream's PRD before `design-committed`, as a
+# real-flow test of the artifact graph (ADR 0046). The worklog line's anchor `Uncovered ids:`
+# is what the December gate review counts.
+class TestDesignRunsLinksUncovered(unittest.TestCase):
+    COMMAND = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" links uncovered <prd> --json'
+    LINE = "`Uncovered ids: <n> listed, <n> new task, <n> linked to a planned task, <n> with a reason.`"
+    SKIP = "`Uncovered ids: not checked (<why>).`"
+    RULE = ("Verify that every PRD requirement (FR-###) and success criterion (SC-###) maps to "
+            "at least one task. A requirement with no task is a requirement you'll forget to "
+            "build. An id that no task can build, such as a criterion an eval measures, gets a "
+            "Traceability line with the reason.")
+
+    def setUp(self):
+        self.design = (SHIPGATE / "skills/design/SKILL.md").read_text()
+        self.step4 = section(self.design, "## Step 4 — Write the worklog")
+
+    def test_step_4_runs_the_check_on_the_streams_prd_before_the_event(self):
+        self.assertIn(self.COMMAND, self.step4)
+        self.assertEqual(self.design.count("links uncovered"), 2)
+        body = flat(self.step4)
+        self.assertIn("**Check it with `links uncovered` (experimental).** Once the worklog is "
+                      "written, before `design-committed`, run the check on this stream's PRD "
+                      "only:", body)
+        self.assertLess(self.step4.index(self.COMMAND),
+                        self.step4.index("**Journaled: append `design-committed` as the worklog lands.**"))
+
+    def test_the_check_points_at_the_one_coverage_rule(self):
+        body = flat(self.step4)
+        self.assertIn(self.RULE, body)
+        self.assertIn("Its `ids` list holds each FR and SC id that no task covers, by the rule "
+                      "above, with its `class`.", body)
+        self.assertIn("The check tests the artifact graph of ADR 0046: it stays only if it finds "
+                      "a gap that a design missed.", body)
+        self.assertIn("For class `no-worklog`, set the worklog's `prd:` to the PRD and run it "
+                      "again.", body)
+        self.assertIn("Give each other listed id a task, or a Traceability line with the reason.", body)
+        self.assertIn("An id with a reason line stays listed: count it as with a reason.", body)
+        self.assertEqual(flat(self.design).count("maps to at least one task"), 1)
+
+    def test_the_worklog_line_and_the_no_op_path(self):
+        body = flat(self.step4)
+        self.assertIn("Then write one line under **Traceability**: " + self.LINE
+                      + " The last three add up to the first.", body)
+        self.assertIn("With no `python3`, no PRD or a non-zero exit (1: the settings file cannot "
+                      "be read), write " + self.SKIP + " The check never blocks "
+                      "`design-committed`.", body)
+
+    def test_the_worklog_template_carries_the_line_under_traceability(self):
+        template = (SHIPGATE / "skills/design/references/worklog-template.md").read_text()
+        trace = section(template, "## Traceability")
+        self.assertIn("- SC-002 → no task: measured by the eval", trace)
+        self.assertIn("\nUncovered ids: 1 listed, 0 new task, 0 linked to a planned task, "
+                      "1 with a reason.\n", trace)
+
+    def test_the_readme_and_the_adr_say_who_calls_the_command(self):
+        readme = flat((SHIPGATE / "README.md").read_text())
+        self.assertIn("Since 0.53.0 the `design` skill calls `uncovered` on the stream's PRD "
+                      "before `design-committed`; nothing else in the plugin calls the command, "
+                      "and both actions stay experimental.", readme)
+        self.assertNotIn("Nothing in the plugin calls the command.", readme)
+        adr = flat(next((SHIPGATE / "docs/adr").glob("0046-*.md")).read_text())
+        self.assertIn("## Amendment (2026-12-07, #133): `design` calls `uncovered`", adr)
+        self.assertIn("`uncovered` stays if it named at least one real gap in a real flow that "
+                      "the design had missed; else it is removed.", adr)
+
+
 if __name__ == "__main__":
     unittest.main()

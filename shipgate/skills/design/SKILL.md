@@ -179,7 +179,26 @@ project config declares. The worklog has two sections with different lifecycles:
 Order the build plan so dependencies are respected. Put setup/shared foundations first, then
 the feature slices, then polish. Verify that every PRD requirement (FR-###) and success
 criterion (SC-###) maps to at least one task. A requirement with no task is a requirement
-you'll forget to build.
+you'll forget to build. An id that no task can build, such as a criterion an eval measures,
+gets a Traceability line with the reason.
+
+**Check it with `links uncovered` (experimental).** Once the worklog is written, before
+`design-committed`, run the check on this stream's PRD only:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" links uncovered <prd> --json
+```
+
+Its `ids` list holds each FR and SC id that no task covers, by the rule above, with its
+`class`. The check tests the artifact graph of ADR 0046: it stays only if it finds a gap
+that a design missed. For class `no-worklog`, set the worklog's `prd:` to the PRD and run it
+again. Give each other listed id a task, or a Traceability line with the reason. An id with
+a reason line stays listed: count it as with a reason. Then write one line under
+**Traceability**:
+`Uncovered ids: <n> listed, <n> new task, <n> linked to a planned task, <n> with a reason.`
+The last three add up to the first. With no `python3`, no PRD or a non-zero exit (1: the
+settings file cannot be read), write `Uncovered ids: not checked (<why>).` The check never
+blocks `design-committed`.
 
 **Rank the plan's files by risk, and plan from the ranking.** Run the signals over the
 existing files the build plan changes:
@@ -219,7 +238,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
 ```
 
 `open` lists the ADRs still awaiting the user's answer. Omit it when there are none.
-`ranking` is the hotspots JSON's `ranking`, copied as it is. `journal.py vocab --shape
+`journal.py vocab --shape
 design-committed` prints the rules it must meet. The
 design is committed from your side the moment the worklog exists. If the status brief does not
 list the stream, open it in the same `--batch`. Put a `flow-started` line first (for the stdin

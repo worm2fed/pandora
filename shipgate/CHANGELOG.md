@@ -2,6 +2,28 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.53.0 — `design` checks its Build Plan with `links uncovered`, a real-flow test of the
+artifact graph (#133).
+
+**The check.** `design` Step 4, once the worklog is written and before `design-committed`,
+runs `journal.py links uncovered <prd> --json` on the stream's own PRD. Each FR or SC id in
+its `ids` list gets a task, or a Traceability line with the reason; for class `no-worklog`,
+the worklog's `prd:` is set and the check runs again. The coverage rule above it now names
+the reason form, so the check points at one rule. The worklog gets one line under
+**Traceability**, `Uncovered ids: <n> listed, <n> new task, <n> linked to a planned task,
+<n> with a reason.`, and the worklog template shows it. With no `python3`, no PRD or a
+non-zero exit (1: the settings file cannot be read), the line is
+`Uncovered ids: not checked (<why>).` The check never blocks `design-committed`.
+`design/SKILL.md` stays under its size limit: a second copy of the rule that `ranking` is
+copied unchanged into `design-committed` left **Record the commit**.
+
+**Why.** The spike of #113 left the command with no caller. The December gate review keeps
+`uncovered` only if it named a real gap in a real flow that the design had missed, and the
+`Uncovered ids:` lines are what it counts. On the 7 PRDs that reached `design-committed`
+since 2026-11-30, the command listed 3 ids of 138: all 3 had a reason line already, and
+none was a real gap. The README's `links` row and ADR 0046 say who calls the command; both
+actions stay experimental. No script changes.
+
 v0.52.2 — a proving command runs alone, the append follows the run, and its notice stays
 visible (#131).
 
