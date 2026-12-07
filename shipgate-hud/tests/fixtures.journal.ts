@@ -3144,6 +3144,7 @@ export const POSITION_GOLDEN = {
         "src/golden.py:12": "fixed"
       },
       "note": "the round closes",
+      "review_round": null,
       "round": 1,
       "seq": 7,
       "verdict": "ready"
@@ -3435,6 +3436,7 @@ export const POSITION_GOLDEN = {
         "src/other.py:?": "deferred"
       },
       "note": null,
+      "review_round": 2,
       "round": 1,
       "seq": 39,
       "verdict": "not-ready"
@@ -3649,6 +3651,7 @@ export const POSITION_GOLDEN = {
       "criteria": {},
       "dispositions": {},
       "note": null,
+      "review_round": null,
       "round": 1,
       "seq": 14,
       "verdict": "not-ready"

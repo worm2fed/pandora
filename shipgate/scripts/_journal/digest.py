@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Set, TypedDict
 from .vocab import (
     BRIEF_LINE_CHARS, GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND, ReviewVerdict,
 )
-from .text import _one_line, _string_list
+from .text import _one_line, _round_label, _string_list
 from .store import Event, read_events
 from .artifacts import _safe_ref
 from .screens import (
@@ -58,10 +58,12 @@ _REPLACEMENT = chr(0xFFFD)
 
 
 class DigestVerdict(TypedDict):
-    """``round`` is the newest verdict's own ``data.round`` (#109), None without one."""
+    """``review_round`` is the newest verdict's own ``data.round`` (#109), None without
+    one: the name ``position --json`` gives it, where ``round`` is the count of verdicts
+    (#124)."""
 
     verdict: ReviewVerdict
-    round: Optional[int]
+    review_round: Optional[int]
 
 
 class DigestWhatChanged(TypedDict):
@@ -289,16 +291,6 @@ def _look_here(position: PositionDoc) -> DigestLookHere:
     return {"files": [], "from": None, "unavailable": None}
 
 
-def _verdict_round(events: List[Event], seq: int) -> Optional[int]:
-    """The ``round`` the verdict at ``seq`` carries: a non-negative integer, else None.
-    Not ``position``'s round, which counts the verdicts (ADR 0014): a stream with several
-    deliverables, or a built-in security-review verdict, holds more verdicts than rounds."""
-    value = next((e.data.get("round") for e in events if e.seq == seq), None)
-    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-        return value
-    return None
-
-
 def build_digest(conn: sqlite3.Connection, stream: str, project_dir: Path,
                  homes: Dict[str, str]) -> DigestDoc:
     """The digest of ``stream``: ``build_position``, the stream's events, the worklog
@@ -313,7 +305,7 @@ def build_digest(conn: sqlite3.Connection, stream: str, project_dir: Path,
     return {
         "stream": stream,
         "verdict": ({"verdict": verdict["verdict"],
-                     "round": _verdict_round(events, verdict["seq"])}
+                     "review_round": verdict["review_round"]}
                     if verdict else None),
         # The user's publish go, not `publish`: a ready verdict opens the journal's
         # publish gate, but the digest is shown at the question that asks for the go.
@@ -443,8 +435,8 @@ def render_digest(doc: DigestDoc, show_all: bool = False) -> str:
     with ``show_all``. Every line is printable, at most ``BRIEF_LINE_CHARS`` long, and
     every value from a journal row or a file is an inert cell."""
     verdict = doc["verdict"]
-    round_part = (f" (round {verdict['round']})"
-                  if verdict and verdict["round"] is not None else "")
+    label = _round_label(verdict["review_round"]) if verdict else None
+    round_part = f" ({label})" if label else ""
     state = ("verdict "
              + (f"{verdict['verdict']}{round_part}" if verdict else "—")
              + f" · publish {doc['publish']}")

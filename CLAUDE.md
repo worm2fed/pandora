@@ -58,6 +58,16 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   nested one. With one directory as both the settings directory and the repository root,
   a test cannot tell them apart (#102; `TestTheStreamRepository` in
   `shipgate/tests/test_closeout.py`).
+- A module of `shipgate/scripts/_journal/` imports at top level only what an earlier
+  module of the package already imports, and loads the rest on first use: every
+  `journal.py` call, the hooks' calls included, imports every module.
+  `TestLinksImportCost` in `shipgate/tests/test_journal_links.py` pins this for `links.py`.
+  Measure a start-time change as an A/B of two copies of the plugin.
+- A read-only open of a WAL database opens with `mode=ro` and falls back to `immutable=1`
+  when the open or its first read fails (`_open_ro` in `shipgate/scripts/_codegraph.py`,
+  `_links_open_ro` in `_journal/links.py`). With no `-wal` and `-shm` file, `mode=ro`
+  fails on the SQLite that macOS ships with `/usr/bin/python3`, and leaves both files
+  behind on other builds. Run its test on `/usr/bin/python3` too.
 - A move of skill text into `references/` keeps every word: compare word counts against
   `main` after each move. Only cross-references may change; the worklog names each one.
 - Plugins are independent: read the plugin's own `README.md` / `CHANGELOG.md` before

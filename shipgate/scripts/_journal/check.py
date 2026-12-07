@@ -11,7 +11,7 @@ from typing import (
 
 from .vocab import GATE_WAIVED
 from .plugin import _suggest, NO_COMMAND
-from .text import _one_line, _string_list, _string_or_none, _waiver_reason
+from .text import _count_or_none, _one_line, _string_list, _string_or_none, _waiver_reason
 from .store import _set_meta, _table_exists, Event, get_meta, read_events, utc_now
 from .sessions import _actor_role, event_session
 from .fold import is_work_stream
@@ -275,8 +275,8 @@ def stop_gate_trace(conn: sqlite3.Connection) -> Dict[str, Any]:
         if (isinstance(stored, dict)
                 and isinstance(stored.get("at"), str)
                 and isinstance(stored.get("session"), str)
-                and _is_count(stored.get("findings"))
-                and _is_count(stored.get("skipped"))):
+                and _count_or_none(stored.get("findings")) is not None
+                and _count_or_none(stored.get("skipped")) is not None):
             last_check = {key: stored[key] for key in
                           ("at", "session", "findings", "skipped")}
     last_block = None
@@ -293,13 +293,9 @@ def stop_gate_trace(conn: sqlite3.Connection) -> Dict[str, Any]:
         last_block = {
             "at": row["ts"],
             "session": _string_or_none(data.get("session")),
-            "findings": data.get("findings") if _is_count(data.get("findings")) else None,
+            "findings": _count_or_none(data.get("findings")),
         }
     return {"last_check": last_check, "last_block": last_block}
-
-
-def _is_count(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def render_skipped(skipped: Sequence[CheckSkip]) -> str:

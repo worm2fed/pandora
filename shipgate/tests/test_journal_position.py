@@ -419,7 +419,7 @@ class TestPosition(JournalTestCase):
             "seq": event["seq"], "at": event["ts"], "verdict": "ready",
             "criteria": {"SC-001": "met", "SC-002": "unmet"},
             "dispositions": {"src/a.py:12": "fixed", "src/b.py:?": "deferred"},
-            "note": None, "round": 2,
+            "note": None, "round": 2, "review_round": None,
         })
 
     def test_verdict_values_outside_the_vocabularies_are_dropped(self):
@@ -469,6 +469,46 @@ class TestPosition(JournalTestCase):
         self.import_row(self.S, "review-verdict", {"verdict": "ready", "note": ["x"]})
         verdict = self.position()["verdict"]
         self.assertEqual((verdict["note"], verdict["round"]), (None, 1))
+
+    # -- shipgate 0.52.0: the verdict's own round (#124) ------------------------------
+
+    def test_review_round_is_the_verdicts_own_round_and_round_stays_the_count(self):
+        """`review_round` is the verdict's `data.round`; `round` still counts the verdicts,
+        because the HUD reads it as a count."""
+        self.verify("pass", "T001")
+        self.append_event(self.S, "review-verdict", {"verdict": "not-ready", "round": 1})
+        self.verify("pass", "T001")
+        self.append_event(self.S, "review-verdict", {"verdict": "ready", "round": 1})
+        verdict = self.position()["verdict"]
+        self.assertEqual((verdict["round"], verdict["review_round"]), (2, 1))
+        self.append_event(self.S, "review-verdict", {"verdict": "ready", "round": 0})
+        self.assertEqual(self.position()["verdict"]["review_round"], 0)
+
+    def test_review_round_is_null_without_a_non_negative_integer(self):
+        for value in (None, True, -1, 1.5, "2"):
+            with self.subTest(value=value):
+                data = {"verdict": "ready"}
+                if value is not None:
+                    data["round"] = value
+                self.import_row(self.S, "review-verdict", data)
+                self.assertIsNone(self.position()["verdict"]["review_round"])
+
+    def test_the_human_form_prints_the_verdicts_own_round(self):
+        self.verify("pass", "T001")
+        self.append_event(self.S, "review-verdict", {"verdict": "not-ready", "round": 1})
+        self.verify("pass", "T001")
+        self.append_event(self.S, "review-verdict", {"verdict": "ready", "round": 1})
+        seq = self.last()["seq"]
+        proc = self.journal("--db", self.db, "position", "--stream", self.S, rc=OK)
+        self.assertIn(f"verdict      : ready (seq {seq}, round 1)", proc.stdout)
+        self.append_event(self.S, "review-verdict", {"verdict": "ready"})
+        seq = self.last()["seq"]
+        proc = self.journal("--db", self.db, "position", "--stream", self.S, rc=OK)
+        self.assertIn(f"verdict      : ready (seq {seq})\n", proc.stdout)
+        self.append_event(self.S, "review-verdict", {"verdict": "ready", "round": 0})
+        seq = self.last()["seq"]
+        proc = self.journal("--db", self.db, "position", "--stream", self.S, rc=OK)
+        self.assertIn(f"verdict      : ready (seq {seq}, round 0)", proc.stdout)
 
     def test_the_trace_is_empty_without_rankings_or_deviations(self):
         self.append_event(self.S, "flow-started", {"request": "x"})

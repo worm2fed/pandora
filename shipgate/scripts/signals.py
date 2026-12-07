@@ -1759,6 +1759,11 @@ def surface_family(path: str) -> Family:
     return "unknown"
 
 
+def _is_python_cache(path: str) -> bool:
+    """PATH is under a `__pycache__/` directory or names a `.pyc` file."""
+    return "__pycache__" in path.split("/")[:-1] or path.endswith(".pyc")
+
+
 def type_surface(repo: Repo, changed: Iterable[str],
                  exclude: Sequence[str]) -> Dict[str, Any]:
     """`hotspots --diff --json`'s `type_surface`: `{value, files: [{path, family,
@@ -1766,10 +1771,13 @@ def type_surface(repo: Repo, changed: Iterable[str],
     paths EXCLUDE leaves out of the population. `surface` is true for a code or interface
     family, false for `none`, null for `unknown`. `value` is true when any file has
     surface, null when none has and one is unknown, false otherwise. It tells the review
-    whether to run the shape lens."""
+    whether to run the shape lens. An untracked Python cache (a `__pycache__/` directory
+    at any depth, a `.pyc` file) is not listed: a tree with no `.gitignore` holds one
+    after its tests ran (#122)."""
     out = git_out(repo.root, "ls-files", "--others", "--exclude-standard", "-z")
     # A trailing slash is an untracked nested repository, not a file.
-    untracked = {p for p in out.split("\0") if p and not p.endswith("/")}
+    untracked = {p for p in out.split("\0")
+                 if p and not p.endswith("/") and not _is_python_cache(p)}
     files: List[Dict[str, Any]] = []
     for path in sorted(p for p in set(changed) | untracked if not is_excluded(p, exclude)):
         family = surface_family(path)

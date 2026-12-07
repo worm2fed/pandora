@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Sequence, TypedDict
 
 from .vocab import BRIEF_DECISION_LIMIT, PHASE_ORDER
 from .plugin import _config, closeout_command, NO_COMMAND
-from .text import _clip, _one_line, _short_ts, _string_list, _string_or_none
+from .text import _clip, _one_line, _round_label, _short_ts, _string_list, _string_or_none
 from .project import (
     _config_files, _config_label, project_settings, require_setting, setting_source,
 )
@@ -153,8 +153,10 @@ def _open_gates(events: Sequence[Event], position: PositionDoc,
         )
     verdict = position["verdict"]
     if verdict is not None and verdict["verdict"] == "not-ready":
+        label = _round_label(verdict["review_round"])
+        round_part = f" ({label})" if label else ""
         gates.append(
-            f"the last review verdict is not-ready (round {verdict['round']}): fix the "
+            f"the last review verdict is not-ready{round_part}: fix the "
             "blockers, then review again"
         )
     fixing = sorted(

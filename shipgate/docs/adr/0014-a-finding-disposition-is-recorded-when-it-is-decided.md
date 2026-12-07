@@ -2,11 +2,11 @@
 type: adr
 title: "0014. A finding's disposition is recorded when it is decided, and position folds it"
 created: 2026-11-02
-updated: 2026-11-06
+updated: 2026-12-06
 tags:
   - adr
   - shipgate
-status: accepted (amended 2026-11-04, shipgate 0.22.0; amended 2026-11-06, shipgate 0.23.0)
+status: accepted (amended 2026-11-04, shipgate 0.22.0; amended 2026-11-06, shipgate 0.23.0; amended 2026-12-06, shipgate 0.52.0)
 date: 2026-11-02
 issue: "#5, HUD ADR 0007 follow-up"
 related:
@@ -38,6 +38,12 @@ related:
 > them, and `--force` overrides it only with `--force-reason`. Measured on a production
 > journal: 5 of 10 streams ended with 37 of about 200 keys at `fixing`, from a closure
 > never recorded and from free labels on one side of the fold.
+
+> **Amended 2026-12-06 (shipgate 0.52.0, #124):** `position --json`'s `verdict` adds
+> `review_round`: the verdict's own `data.round` when it is a non-negative integer, else
+> null. `round` (item 5) stays the count of verdicts, because the HUD decodes it. The
+> `position` text and `handoff` print `review_round`, and no round when it is null, as
+> `digest` does since 0.48.1.
 
 ## Context
 

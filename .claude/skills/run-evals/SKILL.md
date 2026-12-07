@@ -154,9 +154,12 @@ out of the score, under `none` it counts it.
 - `compare.py` prints one row per case and model against `baseline.json` (ADR 0034): the
   scores under the both-arm rule, ΔΔ (◀ above 0.10), `~` for a row from another harness
   or judge, and `$` for an efficiency regression (with arm above 1.5 times the bare arm's
-  cost per run at |Δ| ≤ 0.10). It refuses (exit 3) a compare across models (`--against`),
-  modes or rules, a result with no recorded model, and a shadowed run. A results dir with
-  no `shadow.json` gets a warning, and `--record` refuses it. A dir with no `shadow.json`
+  cost per run at |Δ| ≤ 0.10). The row score leaves out the with-only graders, so a `none`
+  row can read below the harness score (case 79 on Opus at 0.51.0: 0.96 in the harness,
+  0.94 in its row): read a success criterion against the row. It refuses (exit 3) a
+  compare across models (`--against`), modes or rules, a result with no recorded model,
+  and a shadowed run. A results dir with no `shadow.json` gets a warning, and `--record`
+  refuses it. A dir with no `shadow.json`
   or a shadowed run only counts in one "skipped N older results dirs" line when compare
   uses a newer result of the same case and model. A dir with no recorded model counts
   only in that line when it is older than the newest pick of its case, any model; else

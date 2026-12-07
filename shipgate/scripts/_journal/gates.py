@@ -19,7 +19,7 @@ from .plugin import (
     _db_file, _journal_command, _request_command, _suggest,
     CONFIRMING_QUESTION_PLACEHOLDER, GATE_QUESTION_PLACEHOLDER, NO_COMMAND,
 )
-from .text import _in_backticks, _vocabulary_map, _waiver_reason
+from .text import _count_or_none, _in_backticks, _vocabulary_map, _waiver_reason
 from .store import Event, read_events
 from .sessions import _actor_session, RETIRED_READ_MARKER
 from .approval import publish_authorization
@@ -267,7 +267,8 @@ def open_fixing_keys(
     its verdicts in the vocabulary); this verdict's own ``dispositions`` then apply on
     top, each key as ``_finding_key`` leaves it. The keys come in fold order. The round
     is the highest ``round`` of the ``review-disposition`` events that set the first
-    ``_OPEN_KEYS_SHOWN`` of them to ``fixing``, or 1 when none of those carries one.
+    ``_OPEN_KEYS_SHOWN`` of them to ``fixing``, or 1 when none of those carries a
+    non-negative integer one.
     """
     events = read_events(conn, stream=stream)
     verdicts = [
@@ -282,13 +283,9 @@ def open_fixing_keys(
         states[_finding_key(key)] = state
     open_keys = [key for key, state in states.items() if state == "fixing"]
     setters = {folded[key]["seq"] for key in open_keys[:_OPEN_KEYS_SHOWN]}
-    rounds = [
-        e.data["round"] for e in events
-        if e.seq in setters
-        and isinstance(e.data.get("round"), int)
-        and not isinstance(e.data.get("round"), bool)
-    ]
-    return open_keys, max(rounds, default=1)
+    # An older release could store any round; a read never fails on one (#124).
+    rounds = [_count_or_none(e.data.get("round")) for e in events if e.seq in setters]
+    return open_keys, max((r for r in rounds if r is not None), default=1)
 
 
 def _open_fixing_message(stream: str, open_keys: List[str], round_number: int) -> str:

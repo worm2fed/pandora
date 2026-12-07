@@ -2,6 +2,34 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.52.0 — `position` and `handoff` print the verdict's own round, `digest --json` names it
+`review_round`, and `signals.py --diff` leaves untracked Python caches out of
+`type_surface` (#124, #122).
+
+**The verdict's own round.** `position` and `handoff` printed the count of the stream's
+`review-verdict` events as "round", while `digest` prints the verdict's own `round` since
+0.48.1. One verdict could read round 1 in `digest` and round 2 in `handoff`. Now
+`position --json`'s `verdict` adds `review_round`: the verdict's `data.round` when it is a
+non-negative integer, else null. The `position` text and the `handoff` gate print it, and no
+round when it is null, as `digest` does. `round` stays the count, because the shipgate HUD
+decodes it; the HUD's golden file `shipgate-hud/tests/fixtures.journal.ts` gains the new
+key, and no HUD code changes (ADR 0014, amended).
+
+**A renamed `digest --json` key.** `digest --json`'s `verdict.round` is now
+`verdict.review_round`, the name `position --json` gives the verdict's own round. The
+table does not change. A script that reads the old key reads nothing (ADR 0030, amended).
+
+**An old negative round.** `append` already refuses a `round` that is not a non-negative
+integer. A row an older release stored with a negative round no longer reaches the closing
+row that the ready-verdict refusal prints: the row skips it and names the highest valid
+round of the other open findings, or round 1 when none has one.
+
+**Untracked Python caches.** `signals.py hotspots --diff --json` listed the untracked files
+of a `__pycache__/` directory and `.pyc` files with the family `unknown`, so on a tree with
+no `.gitignore` the `type_surface` value turned null after the tests ran. Now an untracked
+path under a `__pycache__/` directory at any depth, or with a `.pyc` name, is not listed. A
+changed tracked `.pyc` still counts (#122).
+
 v0.51.0 — the leftovers of the shape lens measurement: two eval graders stop failing true
 findings, the clean-list rule matches its grader, Step 2 loses a sentence that did not bind,
 and the verdict recipe names its `round` (#117).
