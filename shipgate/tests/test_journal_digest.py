@@ -601,15 +601,15 @@ class TestDeviations(DigestCase):
 
     def test_the_window_the_bookkeeping_rows_and_the_aliases(self):
         self.batch([("flow-started", {"request": "#1234"}),
-                    ("deviation", {"note": "before the design"}),
+                    ("deviation", {"kind": "scope", "note": "before the design"}),
                     ("clarify-passed", {"prd": PRD}),
                     ("design-committed", {"worklog": WORKLOG}),
-                    ("deviation", {"note": "after the design"}),
+                    ("deviation", {"kind": "scope", "note": "after the design"}),
                     ("deviation", {"note": "no signals", "kind": "signals-missing"}),
                     ("deviation", {"note": "no style", "kind": "style-missing"}),
                     ("deviation", {"note": "waived", "kind": "gate-waived",
                                    "task_ids": ["T001"]}),
-                    ("deviation", {"note": "the lead moved", "report_to": "t9"}),
+                    ("deviation", {"kind": "report-to", "note": "the lead moved", "report_to": "t9"}),
                     ("deviation", {"note": "a kind of its own", "kind": "scope"})])
         self.legacy("deviation", {"what": "an old row"})
         self.legacy("deviation", {"correction": 5, "what": "the string wins"})
@@ -631,7 +631,7 @@ class TestDeviations(DigestCase):
     def test_no_design_committed_counts_every_deviation(self):
         (self.root / WORKLOG).unlink()
         self.batch([("flow-started", {"request": "#1234"}),
-                    ("deviation", {"note": "one"})])
+                    ("deviation", {"kind": "scope", "note": "one"})])
         self.assertEqual(self.part("Deviations"), ("**Deviations**", ["one"]))
 
     def test_none(self):
@@ -750,7 +750,7 @@ class TestSlots(DigestCase):
                       for n in range(6)]
                    + [("design-committed", {"worklog": WORKLOG,
                                             "ranking": ranking("a.py", "b.py", "c.py")})]
-                   + [("deviation", {"note": f"note {n}"}) for n in range(7)])
+                   + [("deviation", {"kind": "scope", "note": f"note {n}"}) for n in range(7)])
         lines = self.lines()
         self.assertEqual(len(lines), 10, "\n".join(lines))
         # No UI task: the Screens part is absent, and so are its rows.
@@ -815,7 +815,7 @@ class TestHostilePayloads(DigestCase):
                     ("design-committed", {"worklog": WORKLOG, "ranking": {
                         "source": "graph", "files": [{"path": "a|b`c*.py"},
                                                      {"path": "ok.py"}]}}),
-                    ("deviation", {"note": HOSTILE})])
+                    ("deviation", {"kind": "scope", "note": HOSTILE})])
         for flags in ((), ("--all",)):
             with self.subTest(flags=flags):
                 out = self.digest(*flags)
@@ -894,7 +894,7 @@ class TestPinNoUiDigest(DigestCase):
 
     def test_the_table_word_for_word(self):
         self.designed()
-        self.batch([("deviation", {"note": "a note"})])
+        self.batch([("deviation", {"kind": "scope", "note": "a note"})])
         self.assertEqual(self.lines(), [
             "| `feature/demo` | verdict — · publish held |",
             "|---|---|",
@@ -1060,7 +1060,7 @@ class TestScreensPart(DigestCase):
 
     def test_a_waiver_shows_in_screens_not_in_deviations(self):
         self.three_tasks()
-        self.batch([("deviation", {"note": "a note"})])
+        self.batch([("deviation", {"kind": "scope", "note": "a note"})])
         self.assertEqual(self.part("Deviations"), ("**Deviations**", ["a note"]))
         self.assertEqual([i["text"] for i in self.doc()["deviations"]["items"]],
                          ["a note"])
@@ -1121,7 +1121,7 @@ class TestScreensPart(DigestCase):
                       for n in range(6)]
                    + [("design-committed", {"worklog": WORKLOG,
                                             "ranking": ranking("a.py", "b.py", "c.py")})]
-                   + [("deviation", {"note": f"note {n}"}) for n in range(7)])
+                   + [("deviation", {"kind": "scope", "note": f"note {n}"}) for n in range(7)])
         self.register("T003", 780, 1280)
         self.waive("T004")
         lines = self.lines()

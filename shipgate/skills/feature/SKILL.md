@@ -102,11 +102,11 @@ ones.
     is no stream yet" is never a reason to skip an event. A session that a lead's brief started
     reports to that lead, not to the user. Put the lead and the command the brief gives to
     reach it in `flow-started`'s `report_to`. On a stream that exists already, a `deviation`
-    with `report_to` records it. `handoff` prints the newest one as `report to`, so the
-    session still knows its lead after a `/clear`.
+    with `kind: report-to` and `report_to` records it. `handoff` prints the newest one as
+    `report to`, so the session still knows its lead after a `/clear`.
   - **Pointer, not prose.** The worklog / PRD / ADR holds the text. The event holds `refs`
-    (paths, section anchors, seq numbers) and one sentence. For exactly this reason, the
-    journal refuses a payload over 1 KB on a work stream.
+    (paths, section anchors, seq numbers) and one sentence. So the journal refuses a payload
+    over 1 KB on a work stream.
   - **A phase-owning event records its own phase.** `clarify-passed`, `design-committed`,
     `verify-run`, `task-done`, `review-verdict` and `capture-done` imply their
     `phase-entered`, so don't type it around them. You still append `phase-entered` for the
@@ -114,7 +114,7 @@ ones.
     skip a phase, and name the skipped ones in `skipped`.
   - **One batch per phase boundary.** `append --batch` takes JSONL on stdin. So a boundary
     that produces two or three events (verify-run + task-done, phase-entered +
-    gate-decision) costs one Bash call rather than three (stdin form: see `verify`). When you
+    gate-decision) costs one Bash call (stdin form: see `verify`). When you
     chain `--expect <version>` across separate appends, read the new `version` back from each
     append's output. Don't assume +1: a phase-owning event may write its implied
     `phase-entered` too, and that transition moves the version as well.
@@ -262,9 +262,9 @@ Three rules follow because the journal is the position of record:
   and verdict would then describe no single deliverable.
 - **A missing event is a stuck flow, not a fallback.** Suppose the journal says `design` and the
   worklog is clearly further along. Do NOT quietly route to the later phase. Say what the
-  journal says and what the artifacts show. Record the resolution as an event (`deviation`,
-  or the phase event that was missed) before you move on. Silent reinterpretation is the
-  failure mode the journal removes.
+  journal says and what the artifacts show. Record the resolution as an event (a `deviation`
+  with `kind: record-correction`, or the phase event that was missed) before you move on.
+  Silent reinterpretation is the failure mode the journal removes.
 - **Journal unavailable ≠ journal empty.** The `db` setting may name a database that is
   missing or unreadable. That is an infrastructure problem. Surface it and offer
   `journal.py doctor`.

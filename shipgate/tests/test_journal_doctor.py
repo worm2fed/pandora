@@ -410,16 +410,16 @@ class TestStats(JournalTestCase):
 
     def test_counts_events_per_stream(self):
         self.append_event("feature/x", "flow-started", {"request": "build it"})
-        self.append_event("feature/x", "deviation", {"note": "a"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
         self.append_event("feature/y", "flow-started", {"request": "build it"})
         self.assertEqual(self.row("feature/x")["events"], 2)
         self.assertEqual(self.row("feature/y")["events"], 1)
 
     def test_events_are_counted_by_actor_role(self):
-        self.append_event("feature/x", "deviation", {"note": "a"})
-        self.append_event("feature/x", "deviation", {"note": "b"},
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "b"},
                           "--actor", "user@alice")
-        self.append_event("feature/x", "deviation", {"note": "c"},
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "c"},
                           "--actor", "worker@opus")
         self.assertEqual(
             self.row()["by_role"],
@@ -436,7 +436,7 @@ class TestStats(JournalTestCase):
         )
 
     def test_counts_deviations_verify_runs_and_tasks(self):
-        self.append_event("feature/x", "deviation", {"note": "a"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
         self.append_event("feature/x", "verify-run",
                           {"commands": [{"cmd": "make test", "exit": 0}],
                            "outcome": "pass", "task_ids": ["T001", "T002"]})
@@ -485,11 +485,11 @@ class TestStats(JournalTestCase):
     def deviate_in(self, session, note, *args):
         """A deviation appended from a shell whose CLAUDE_CODE_SESSION_ID is `session`."""
         self.journal("--db", self.db, "append", "--stream", "feature/x",
-                     "--type", "deviation", "--data", json.dumps({"note": note}), *args,
+                     "--type", "deviation", "--data", json.dumps({"kind": "scope", "note": note}), *args,
                      rc=OK, session_env=session)
 
     def test_sessions_touching_the_stream_are_counted(self):
-        self.append_event("feature/x", "deviation", {"note": "a"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
         self.assertEqual(self.row()["sessions"], 0)
         self.deviate_in("session-1", "b")
         self.deviate_in("session-1", "c")
@@ -499,14 +499,14 @@ class TestStats(JournalTestCase):
     def test_the_stored_session_is_not_counted(self):
         """Issue #46: a sessionless append does not borrow the stored session."""
         self.store_legacy_session("session-1")
-        self.append_event("feature/x", "deviation", {"note": "a"})
-        self.append_event("feature/x", "deviation", {"note": "b"}, "--actor", "user")
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "b"}, "--actor", "user")
         self.assertEqual(self.row()["sessions"], 0)
 
     def test_a_user_label_is_a_name_not_a_session(self):
         """`user@alice` names a person; counting it would inflate the session count."""
         self.deviate_in("session-1", "a")
-        self.append_event("feature/x", "deviation", {"note": "b"},
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "b"},
                           "--actor", "user@alice")
         self.assertEqual(self.row()["sessions"], 1)
         self.assertEqual(self.stats()["totals"]["sessions"], 1)
@@ -514,15 +514,15 @@ class TestStats(JournalTestCase):
     def test_a_bare_user_actor_is_not_a_session(self):
         """A `user` role takes no session label, so it cannot land in this count."""
         self.deviate_in("session-1", "a")
-        self.append_event("feature/x", "deviation", {"note": "b"},
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "b"},
                           "--actor", "user")
-        self.append_event("feature/x", "deviation", {"note": "c"},
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "c"},
                           "--actor", "worker")
         self.assertEqual(self.row()["sessions"], 1)
         self.assertEqual(self.stats()["totals"]["sessions"], 1)
 
     def test_a_watcher_label_is_not_a_session(self):
-        self.append_event("feature/x", "deviation", {"note": "a"},
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"},
                           "--actor", "watcher@babysit")
         self.assertEqual(self.row()["sessions"], 0)
 
@@ -530,7 +530,7 @@ class TestStats(JournalTestCase):
         """Issue #9: `recorded_by` is a session id, unlike the `user@` label."""
         self.journal(
             "--db", self.db, "append", "--stream", "feature/x", "--type", "deviation",
-            "--data", json.dumps({"note": "a"}), "--actor", "user@alice",
+            "--data", json.dumps({"kind": "scope", "note": "a"}), "--actor", "user@alice",
             rc=OK, session_env="session-9",
         )
         self.assertEqual(self.row()["sessions"], 1)
@@ -589,9 +589,9 @@ class TestStats(JournalTestCase):
         self.assertIn("brief_bytes", json.loads(proc.stdout)["totals"])
 
     def test_since_drops_older_events(self):
-        self.append_event("feature/x", "deviation", {"note": "old"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "old"})
         self.backdate(days=2)
-        self.append_event("feature/x", "deviation", {"note": "new"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "new"})
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         self.assertEqual(self.row("feature/x", "--since", cutoff)["events"], 1)
 
@@ -599,15 +599,15 @@ class TestStats(JournalTestCase):
         self.journal("--db", self.db, "stats", "--since", "yesterday", rc=USAGE)
 
     def test_the_stream_filter_narrows_the_report(self):
-        self.append_event("feature/x", "deviation", {"note": "a"})
-        self.append_event("feature/y", "deviation", {"note": "b"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
+        self.append_event("feature/y", "deviation", {"kind": "scope", "note": "b"})
         streams = [r["stream"] for r in self.stats("--stream", "feature/y")["streams"]]
         self.assertEqual(streams, ["feature/y"])
 
     def test_totals_sum_the_streams(self):
-        self.append_event("feature/x", "deviation", {"note": "a"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
         self.decide(mode="ask", raised_by="user")
-        self.append_event("feature/y", "deviation", {"note": "b"})
+        self.append_event("feature/y", "deviation", {"kind": "scope", "note": "b"})
         self.decide(mode="ask", raised_by="user", stream="feature/y")
         totals = self.stats()["totals"]
         self.assertEqual(totals["events"], 4)
@@ -621,7 +621,7 @@ class TestStats(JournalTestCase):
         self.assertEqual(self.stats()["totals"]["events"], 0)
 
     def test_human_output_is_a_table_with_a_totals_row(self):
-        self.append_event("feature/x", "deviation", {"note": "a"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "a"})
         self.decide(mode="ask", raised_by="user")
         proc = self.journal("--db", self.db, "stats", rc=OK)
         self.assertIn("feature/x", proc.stdout)

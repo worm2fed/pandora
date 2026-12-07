@@ -169,7 +169,7 @@ class TestPosition(JournalTestCase):
             "request": "x", "refs": ["docs/prd/old.worklog.md", "docs/adr/0009-old.md"],
         })
         self.append_event(self.S, "deviation", {
-            "note": "x", "worklog": "docs/prd/old.worklog.md",
+            "kind": "scope", "note": "x", "worklog": "docs/prd/old.worklog.md",
         })
         artifacts = self.position()["artifacts"]
         self.assertIsNone(artifacts["worklog"])
@@ -512,7 +512,7 @@ class TestPosition(JournalTestCase):
 
     def test_the_trace_is_empty_without_rankings_or_deviations(self):
         self.append_event(self.S, "flow-started", {"request": "x"})
-        self.append_event(self.S, "deviation", {"note": "a plain deviation"})
+        self.append_event(self.S, "deviation", {"kind": "scope", "note": "a plain deviation"})
         self.assertEqual(self.position()["trace"], {
             "review_ranking": None, "design_ranking": None, "signals_missing": [],
         })

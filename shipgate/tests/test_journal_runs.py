@@ -682,7 +682,7 @@ class TestPruneAtAppend(PruneCase):
     def test_another_append_prunes_nothing(self):
         self.append("feature/a", "flow-started", {"request": "r"})
         self.plant("s1.jsonl", mtime=OLD)
-        self.append("feature/a", "deviation", {"note": "n"})
+        self.append("feature/a", "deviation", {"kind": "scope", "note": "n"})
         self.assertTrue((self.runs / "s1.jsonl").is_file())
 
     def test_no_root_is_nothing_and_no_error(self):

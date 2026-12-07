@@ -219,8 +219,8 @@ the journal shows which ranking the design used. When the signals are unavailabl
 commit**. The event records that the design and build plan exist at a path. It does not
 record that every fork is closed. An escalated one-way door stays `proposed` in its ADR, and
 the event's `open` list names it. The user's answer lands later as
-`gate-decision {gate: design, raised_by:
-user}` (a `deviation` if the user vetoes the design). Do not hold the event back until the
+`gate-decision {gate: design, raised_by: user}` (a `deviation` with
+`kind: design-change` on a veto). Do not hold the event back until the
 answer. That leaves the status brief at the previous phase with a worklog on disk: the stuck
 flow the journal exists to prevent.
 

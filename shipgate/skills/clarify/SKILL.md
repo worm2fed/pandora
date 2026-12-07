@@ -189,8 +189,8 @@ lines first, then the candidates.
 After the answers, end each asked line with `[kept by the user]`, `[changed by the user,
 was: <old answer>]`, or `[unconfirmed]` for a dismissed dialog, and record them (**Record
 the gate**). A confirm item is not a `[NEEDS CLARIFICATION]` marker: a marker would block
-`clarify-passed` where nobody can answer. A change after `design-committed` is a `deviation`;
-re-check the design parts that depend on it.
+`clarify-passed` where nobody can answer. A change after `design-committed` is a `deviation`
+with `kind: scope`; re-check the design parts that depend on it.
 
 In this mode, `[NEEDS CLARIFICATION]` markers are for escalations only. Still ask when a
 question hits a case that `feature`'s executive contract escalates. The config's **Extra

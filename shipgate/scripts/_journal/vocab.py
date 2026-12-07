@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Literal, Optional, TypedDict, get_args
+from typing import Any, Dict, List, Literal, Optional, Tuple, TypedDict, get_args
 
 
 # --------------------------------------------------------------------------
@@ -122,6 +122,11 @@ EVENT_VOCABULARY: Dict[str, str] = {
 #   string_maps   keys whose value must be a JSON object, each of its values a
 #                 non-empty string
 #   max_chars     key -> the most characters a string value may hold
+#   open_values   key -> the values the plugin itself writes, for a free-string key. The
+#                 key is required: its value must be a string that is not blank, and it is
+#                 stored trimmed (`check_open_values`). Any such string is accepted; the
+#                 listed values are advice, which `vocab --shape` and the refusal print
+#                 (ADR 0047). List the key in `required` and `strings` too.
 # A sub-shape takes the validating kinds above (required, enums, lists, strings,
 # string_lists, integers, booleans, string_maps, max_chars, map_enums, objects,
 # list_objects);
@@ -229,6 +234,30 @@ class EventShape(TypedDict, total=False):
     map_enums: Dict[str, List[str]]
     objects: Dict[str, Dict[str, Any]]
     list_objects: Dict[str, Dict[str, Any]]
+    open_values: Dict[str, Tuple[str, ...]]
+
+
+# ADR 0011: a `route-and-map` entry without `signals` is a recorded deviation, not a
+# silent pass. `append` writes it right after the entry, in the same transaction.
+SIGNALS_MISSING_KIND = "signals-missing"
+SIGNALS_MISSING_NOTE = (
+    "route-and-map entered without a signals block: the map's risk signals were not "
+    "recorded (route-and-map step 2)"
+)
+# The `deviation` kind of a worker brief with no Style line (`model-tiers`).
+STYLE_MISSING_KIND = "style-missing"
+# The `deviation` kind that waives a Stop gate finding (ADR 0020).
+GATE_WAIVED = "gate-waived"
+# ADR 0031: a UI task's screenshots that could not be taken.
+SCREENS_WAIVED = "screens-waived"
+
+# ADR 0047: the `deviation` kinds the plugin itself writes or names in its texts. The set
+# stays open: any other short slug is accepted.
+DEVIATION_KINDS: Tuple[str, ...] = (
+    "scope", "plan-change", "design-change", "record-correction", "report-to",
+    "branch-moved", "workflow-fallback", "workflow-script-inline", STYLE_MISSING_KIND,
+    GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND,
+)
 
 
 EVENT_SHAPES: Dict[str, EventShape] = {
@@ -255,14 +284,16 @@ EVENT_SHAPES: Dict[str, EventShape] = {
         "booleans": ["ui"],
     },
     "deviation": {
-        "required": ["note"],
+        "required": ["note", "kind"],
         "aliases": {"correction": "note", "what": "note"},
         # `kind` groups deviations in `stats` (`signals-missing`, `style-missing`); `auto`
         # marks the one `append` writes itself (ADR 0011). `gate-waived` with `task_ids`
         # waives those boxes at the Stop gate (ADR 0020). `report_to` moves the target
-        # `handoff` prints (ADR 0021).
+        # `handoff` prints (ADR 0021). Since ADR 0047 every new row names its kind: a
+        # non-empty slug, stored trimmed, from the open set below or any other.
         "strings": ["kind", "report_to"],
         "lists": ["task_ids"],
+        "open_values": {"kind": DEVIATION_KINDS},
     },
     "gate-decision": {
         "required": ["gate", "question", "decision", "mode"],
@@ -583,21 +614,10 @@ class VersionConflict(JournalError):
         self.current = current
 
 
-# ADR 0011: a `route-and-map` entry without `signals` is a recorded deviation, not a
-# silent pass. `append` writes it right after the entry, in the same transaction.
-SIGNALS_MISSING_KIND = "signals-missing"
-SIGNALS_MISSING_NOTE = (
-    "route-and-map entered without a signals block: the map's risk signals were not "
-    "recorded (route-and-map step 2)"
-)
-
-
-# The `deviation` kind that waives a Stop gate finding, and the meta key that holds the
-# last recorded check (ADR 0020).
-GATE_WAIVED = "gate-waived"
+# ADR 0011, ADR 0020 and ADR 0031: `SIGNALS_MISSING_KIND`, `GATE_WAIVED` and
+# `SCREENS_WAIVED` are declared with `DEVIATION_KINDS`, above `EVENT_SHAPES`.
 
 # ADR 0031: the evidence store of UI tasks.
-SCREENS_WAIVED = "screens-waived"
 # Beside DORMANT_DAYS: a constant, not a setting, because one root holds every project.
 EVIDENCE_KEEP_DAYS = 30
 EVIDENCE_PARTS = ("shipgate", "evidence")

@@ -2,7 +2,8 @@
 
 Experimental: the stop rule of the artifact-graph PRD removed ``bind`` and ``findings``.
 Two actions stay: ``uncovered`` and ``export``. A later release may remove the whole
-command. Nothing in the plugin calls it.
+command. Since 0.53.0 the ``design`` skill calls ``uncovered``; nothing else in the plugin
+calls the command.
 
 ``uncovered`` reads only the PRDs and the worklogs. It reads no git and no journal. It
 loads the nodes and the links into ``sqlite3.connect(":memory:")`` and answers from there.

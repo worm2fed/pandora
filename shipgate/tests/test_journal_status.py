@@ -233,7 +233,7 @@ class TestTerminalAndDormant(JournalTestCase):
         self.seed()
         self.append_event("feature/x", "capture-done",
                           {"promoted": ["a"], "dropped": []})
-        self.append_event("feature/x", "deviation", {"note": "one more thing"})
+        self.append_event("feature/x", "deviation", {"kind": "scope", "note": "one more thing"})
         self.backdate("feature/x", days=3)
         self.assertFalse(self.one()["terminal"])
 
@@ -441,7 +441,7 @@ class TestPhaseMarks(unittest.TestCase):
 
     def test_other_events_do_not_mark_a_phase(self):
         events = self.entered("clarify") + [
-            self.event("deviation", {"note": "x", "phase": "design"}),
+            self.event("deviation", {"kind": "scope", "note": "x", "phase": "design"}),
         ]
         self.expect(events, workspace="skipped", route_and_map="skipped",
                     explore="skipped", clarify="current")
@@ -1415,7 +1415,7 @@ class TestOwnershipMark(JournalTestCase):
         self.row("flow-started", {"request": "x"}, "orchestrator@me", 20)
         self.row("gate-decision", {"gate": "scope", "question": "q", "decision": "d",
                                    "mode": "ask", "raised_by": "user"}, "user", 3)
-        self.row("deviation", {"note": "seen"}, "watcher@mr-bot", 2)
+        self.row("deviation", {"kind": "scope", "note": "seen"}, "watcher@mr-bot", 2)
         entry = self.status()["feat/1-x"]
         self.assertIsNone(entry["other_session"])
         self.assertEqual(entry["last_writer"]["session"], "me")

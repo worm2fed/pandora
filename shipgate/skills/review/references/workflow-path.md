@@ -111,5 +111,5 @@ structure, dedupe and context hygiene, not fewer tokens. Full adversarial verifi
 not confuse a clean review with a dead run. Treat it as the degradation case below.
 
 **Degradation.** If `Workflow` is unavailable in this harness, or the user refuses the call,
-run the `agents` path of `SKILL.md` Step 1. Record a `deviation` event (journaled projects)
-that notes the fallback. The fan is not optional; the mechanism is.
+run the `agents` path of `SKILL.md` Step 1. Record a `deviation` with `kind: workflow-fallback`
+(journaled projects) that notes the fallback. The fan is not optional; the mechanism is.

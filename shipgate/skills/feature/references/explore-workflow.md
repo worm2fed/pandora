@@ -37,4 +37,5 @@ Treat it as the degradation case, not as "there was nothing to find".
 Step 2 of the explorer fan in `SKILL.md` is unchanged and non-negotiable: **you still read
 those files yourself**. The workflow locates; you build the understanding. A lens prompt that
 reads another ref follows the fetch-first rule in `SKILL.md`. If `Workflow` is unavailable or
-the user refuses the call, run the explorer fan of `SKILL.md` and record a `deviation`.
+the user refuses the call, run the explorer fan of `SKILL.md` and record a `deviation` with
+`kind: workflow-fallback`.

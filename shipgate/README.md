@@ -310,7 +310,10 @@ must read each new version back from the output instead of assuming +1 — refus
 `kind: signals-missing` beside a `route-and-map` entry that carries no `signals` (ADR 0011),
 and refuses `mr-opened` until the stream holds, after its last `task-done`, either a
 `review-verdict` with `verdict=ready` that was not forced and is the newest verdict, or the
-user's publish go (see **The user's go** below; ADR 0015, ADR 0023). `--force` does not waive this. A
+user's publish go (see **The user's go** below; ADR 0015, ADR 0023). `--force` does not waive this.
+`append` refuses a `deviation` with no `kind` (ADR 0047), with `--force` too, and writes
+nothing. The kind is a short slug: `vocab --shape deviation` lists the plugin's own kinds
+under `open_values`, and any other slug is accepted. A
 `gate-decision`'s `decision` must be a string, and its optional `source` is `question`,
 `prompt`, `dialog` or `shell`; `read` is refused, with `--force` too. A `review-verdict`'s optional
 `criteria` map takes `met` or `unmet`, and its optional `dispositions` map takes `fixed`,
@@ -429,7 +432,9 @@ another machine keeps its own evidence root.
 `raised_by=user` and a `source` marker. A publish go also covers the commit, and one
 publish go covers the push and the MR/PR creation. A go lasts until the stream's next
 `task-done`. The flow records a `go-requested` event, then asks with `AskUserQuestion`
-under the header `Commit` or `Publish`, the gate word as the first option.
+under the header `Commit` or `Publish`, the gate word as the first option. While a commit
+go is in force, the flow asks no new one: it commits the next group until the stream's next
+`task-done`. Inside that window you no longer see each later commit group before it lands.
 
 - **The recorder hook** (UserPromptSubmit, and PostToolUse on `AskUserQuestion`) writes
   the go as yours when you answer with the gate word, select a stream in a multi-select

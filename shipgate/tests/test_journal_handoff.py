@@ -339,7 +339,7 @@ class TestHandoff(JournalTestCase):
         self.designed(report_to="the lead, terminal t1")
         self.assertIn("the lead, terminal t1", self.line(self.handoff(), "report to"))
         self.append_event(self.S, "deviation", {
-            "note": "the lead moved", "report_to": "the lead, terminal t9",
+            "kind": "report-to", "note": "the lead moved", "report_to": "the lead, terminal t9",
         })
         self.assertIn("terminal t9", self.line(self.handoff(), "report to"))
 

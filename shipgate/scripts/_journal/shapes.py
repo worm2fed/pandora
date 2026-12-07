@@ -75,10 +75,48 @@ def normalize_payload(event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
     for key, value in shape.get("defaults", {}).items():
         payload.setdefault(key, value)
 
+    check_open_values(event_type, payload, shape)
     _validate_shape(event_type, payload, shape, "data")
     check_location_keys(event_type, payload)
     check_security_review(event_type, payload)
     return payload
+
+
+def check_open_values(
+    event_type: str, payload: Dict[str, Any], shape: Dict[str, Any]
+) -> None:
+    """Refuse an ``open_values`` key that holds no string, and trim the one it holds.
+
+    A ``deviation`` names its kind (ADR 0047, #34). An ``open_values`` key is required,
+    whether or not ``required`` lists it: the value is a string that is not empty after
+    trimming, and the journal stores it trimmed. The set stays open: the refusal names
+    the values the plugin writes and accepts any other short slug. It also names every
+    other required key that is missing, so a session recovers in one retry. A payload
+    check, like the shape: ``--force`` does not waive it. Runs before ``_validate_shape``,
+    so its text replaces the generic one for a missing key. A stored row is never checked
+    again: every read path reads a row with no kind.
+    """
+    open_values = shape.get("open_values", {})
+    for key, known in open_values.items():
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            payload[key] = value.strip()
+            continue
+        problem = (
+            f"data.{key} is required" if value is None
+            else f"data.{key} must be a non-empty string, got {json.dumps(value)}"
+        )
+        others = [
+            other for other in shape.get("required", [])
+            if other not in open_values and payload.get(other) in (None, "")
+        ]
+        also = "".join(f" data.{other} is missing too." for other in others)
+        raise GateViolation(
+            f"{event_type}: {problem} — a short slug that says what kind of "
+            f"{event_type} this is. The plugin's own kinds: {', '.join(known)}; any other "
+            f"short slug is accepted.{also} This event was not written: send it again "
+            f"with data.{key}" + _shape_hint(event_type)
+        )
 
 
 def check_security_review(event_type: str, payload: Dict[str, Any]) -> None:

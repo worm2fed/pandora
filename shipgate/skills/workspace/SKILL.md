@@ -123,10 +123,10 @@ config and no nested repos, the working dir is the repo, and this section doesn'
    worktree, out of one, or to another checkout. It moves only with the same proposal and
    confirmation as a new branch. On a journaled project, it also needs a `deviation` event
    naming the new path
-   (`{"note":"branch moved into a worktree .worktrees/<slug>: <why>"}`). That way the next
-   session and the HUD find the work where the journal says. The usual trigger is a second
-   issue wanting the same checkout. Then **stop and ask**. Either finish or park the first
-   issue, or put the *second* in a worktree. Do the worktree only on the user's explicit
+   (`{"note":"branch moved into a worktree .worktrees/<slug>: <why>","kind":"branch-moved"}`).
+   That way the next session and the HUD find the work where the journal says. The usual
+   trigger is a second issue wanting the same checkout. Then **stop and ask**. Either
+   finish or park the first issue, or put the *second* in a worktree. Do the worktree only on the user's explicit
    say-so, and never inside epic mode's one-issue-at-a-time loop.
 
 ## Output

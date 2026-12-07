@@ -116,7 +116,7 @@ A review run through the `Workflow` tool sets `review-verdict.data.workflow_run_
 tool result's `runId`. Then the run's agent transcripts stay reachable from the record. Report
 its `counts` (`found`, `deduped`, `candidates`, `refuters`, `unverified`, `survivors`,
 `killed`) as the finding counts; don't recount by hand. A run that returned `aborted` earns no
-verdict at all. Record the fallback `deviation` and review again.
+verdict at all. Record the fallback `deviation` (`kind: workflow-fallback`) and review again.
 `journal.py vocab --shape <type>` prints the payload for this and the next two events.
 
 Then append `mr-opened` {ref, url} once the MR/PR exists. The event name is historical and
@@ -129,7 +129,14 @@ A go is the user's approval of one gate on one stream: `commit`, or `publish` (a
 MR/PR creation). A publish go also covers the commit. A go lasts until the stream's next
 `task-done`. On a journaled project the command gate holds a model's `git commit` until the
 stream holds a commit go, and a `git push`, `gh pr create` or `glab mr create` until it holds
-a publish go. A ready verdict is no go. Get the go in one form, every time:
+a publish go. A ready verdict is no go.
+
+**While a commit go is in force, ask no new one.** This is the exception to the steps
+below. Commit the next group with no new go request and no question. The go is in force
+when `journal.py position --json` shows `go.commit.kind` as `authorized` on this stream. A
+pass of the command gate alone is no go: the gate also passes where it does not run. The
+next `task-done` ends it, so the first commit after it asks again. The publish go does not
+change. Every other time the flow needs a go, it gets it in one form:
 
 1. **Record the go request** on the stream whose work the user approves, then ask:
 

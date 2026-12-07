@@ -150,8 +150,8 @@ When the build plan carries one, the slice runs "type, define, refine":
    workflow with `lenses: ['shape']`, or one `code-reviewer` on that lens.
 4. **Reviewed signatures are frozen.** A body task that needs a reviewed signature to change
    escalates back to the orchestrator/design. It does not silently reshape the signature.
-   The change lands as a worklog deviation (journaled projects: a `deviation` event). The
-   freeze is what makes this a gate rather than a decoration.
+   The change lands as a worklog deviation (journaled projects: a `deviation` with
+   `kind: design-change`). The freeze is what makes this a gate rather than a decoration.
 
 Skip this round for slices that only use existing shapes and change no exported signature.
 The round exists for new domain vocabulary and changed signatures, not for every task.
@@ -184,11 +184,14 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
 `task-done` is gate-validated. The journal refuses it unless a passing `verify-run` that
 names that task already exists. So the order is: verify, record the verify (see `verify`),
 then record the task done. Put both in one `append --batch`, because they close the same
-boundary (for the stdin form, see `verify`). A divergence gets its own `deviation` {note}
-event beside the worklog line. The event is a pointer and a sentence; the prose stays in
-the worklog. The journal refuses a payload over 1 KB to keep it that way. A missing or
-unreadable database is an infrastructure failure, not a reason to skip the append. Surface
-it loudly. Continue un-journaled only with the user's acknowledgement.
+boundary (for the stdin form, see `verify`). A divergence gets its own `deviation`
+{note, kind} event beside the worklog line. The kind is a short slug such as `scope`,
+`plan-change`, `design-change` or `record-correction`; `journal.py vocab --shape deviation`
+lists the plugin's kinds. `append` refuses a `deviation` with no `kind`, and any other slug
+passes. The event is a pointer and a sentence; the prose stays in the worklog. The journal
+refuses a payload over 1 KB to keep it that way. A missing or unreadable database is an
+infrastructure failure, not a reason to skip the append. Surface it loudly. Continue
+un-journaled only with the user's acknowledgement.
 
 ## When to stop and reconsider
 
@@ -213,6 +216,13 @@ it loudly. Continue un-journaled only with the user's acknowledgement.
   happens. On a journaled project, record a `go-requested` for the commit gate and ask with
   the header `Commit` (form: `review`, **The user's go**). The command gate holds
   `git commit` until the go is recorded.
+- **While a commit go is in force, ask no new one.** This is the exception to the go
+  request above. A commit go lasts until the stream's next `task-done`. While it is in
+  force, commit the next group with no new go request and no question. It is in force when
+  `journal.py position --json` shows `go.commit.kind` as `authorized` on this stream. A pass
+  of the command gate alone is no go: the gate also passes where it does not run. The next
+  `task-done` ends it, so the first commit after it asks again. The publish go does not
+  change.
 - **Stage only the files you actually changed.** Never use `git add -A` / `git add .` here,
   because you'll sweep up someone else's in-flight work. Add explicit paths.
 - **Keep commits atomic.** Each commit is one complete, self-contained change that builds

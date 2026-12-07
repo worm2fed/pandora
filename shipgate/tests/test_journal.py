@@ -943,7 +943,7 @@ class TestAppendBatch(JournalTestCase):
         self.batch([
             self.line("phase-entered", {"phase": "workspace"}),
             self.line("flow-started", {"request": "build it"}),
-            self.line("deviation", {"note": "took the long way"}),
+            self.line("deviation", {"kind": "scope", "note": "took the long way"}),
         ])
         self.assertEqual(
             self.types(), ["phase-entered", "flow-started", "deviation"]
@@ -952,7 +952,7 @@ class TestAppendBatch(JournalTestCase):
     def test_versions_stay_contiguous(self):
         self.batch([
             self.line("flow-started", {"request": "build it"}),
-            self.line("deviation", {"note": "a"}),
+            self.line("deviation", {"kind": "scope", "note": "a"}),
         ])
         self.assertEqual([e["version"] for e in self.events("feature/x")], [1, 2])
 
@@ -965,11 +965,11 @@ class TestAppendBatch(JournalTestCase):
         self.assertEqual(self.types("shipgate"), ["setup-completed"])
 
     def test_a_per_line_actor_is_honored(self):
-        self.batch([self.line("deviation", {"note": "a"}, actor="user@alice")])
+        self.batch([self.line("deviation", {"kind": "scope", "note": "a"}, actor="user@alice")])
         self.assertEqual(self.events("feature/x")[0]["actor"], "user@alice")
 
     def test_blank_lines_are_skipped(self):
-        self.batch(["", self.line("deviation", {"note": "a"}), "  "])
+        self.batch(["", self.line("deviation", {"kind": "scope", "note": "a"}), "  "])
         self.assertEqual(len(self.events("feature/x")), 1)
 
     def test_gates_still_apply_inside_a_batch(self):
@@ -978,22 +978,22 @@ class TestAppendBatch(JournalTestCase):
 
     def test_a_failing_line_stops_the_batch(self):
         proc = self.batch([
-            self.line("deviation", {"note": "first"}),
+            self.line("deviation", {"kind": "scope", "note": "first"}),
             self.line("task-done", {"task_id": "T001"}),
-            self.line("deviation", {"note": "third"}),
+            self.line("deviation", {"kind": "scope", "note": "third"}),
         ], rc=GATE)
         self.assertIn("line 2:", proc.stderr)
         self.assertEqual(self.types(), ["deviation"])
 
     def test_a_malformed_line_names_the_line(self):
         proc = self.batch([
-            self.line("deviation", {"note": "first"}),
+            self.line("deviation", {"kind": "scope", "note": "first"}),
             "{not json",
         ], rc=USAGE)
         self.assertIn("line 2", proc.stdout + proc.stderr)
 
     def test_a_byte_order_mark_on_stdin_is_not_part_of_the_json(self):
-        self.batch(["﻿" + self.line("deviation", {"note": "a"})])
+        self.batch(["﻿" + self.line("deviation", {"kind": "scope", "note": "a"})])
         self.assertEqual(self.types(), ["deviation"])
 
     def test_a_nan_literal_in_a_batch_line_is_a_usage_error(self):
@@ -1015,21 +1015,21 @@ class TestAppendBatch(JournalTestCase):
 
     def test_a_malformed_line_is_caught_before_anything_is_written(self):
         self.batch([
-            self.line("deviation", {"note": "first"}),
+            self.line("deviation", {"kind": "scope", "note": "first"}),
             "{not json",
         ], rc=USAGE)
         self.assertEqual(self.events("feature/x"), [])
 
     def test_type_with_batch_is_a_usage_error(self):
-        self.batch([self.line("deviation", {"note": "a"})],
+        self.batch([self.line("deviation", {"kind": "scope", "note": "a"})],
                    "--type", "deviation", rc=USAGE)
 
     def test_data_with_batch_is_a_usage_error(self):
-        self.batch([self.line("deviation", {"note": "a"})],
+        self.batch([self.line("deviation", {"kind": "scope", "note": "a"})],
                    "--data", "{}", rc=USAGE)
 
     def test_expect_with_batch_is_a_usage_error(self):
-        self.batch([self.line("deviation", {"note": "a"})], "--expect", 0, rc=USAGE)
+        self.batch([self.line("deviation", {"kind": "scope", "note": "a"})], "--expect", 0, rc=USAGE)
 
     def test_an_empty_batch_is_a_usage_error(self):
         self.batch([""], rc=USAGE)
@@ -1040,7 +1040,7 @@ class TestAppendBatch(JournalTestCase):
     def test_human_output_names_every_event(self):
         proc = self.batch([
             self.line("flow-started", {"request": "build it"}),
-            self.line("deviation", {"note": "a"}),
+            self.line("deviation", {"kind": "scope", "note": "a"}),
         ])
         self.assertIn("appended flow-started to feature/x", proc.stdout)
         self.assertIn("appended deviation to feature/x", proc.stdout)
@@ -1048,7 +1048,7 @@ class TestAppendBatch(JournalTestCase):
     def test_json_lists_one_result_per_line(self):
         proc = self.batch([
             self.line("flow-started", {"request": "build it"}),
-            self.line("deviation", {"note": "a"}),
+            self.line("deviation", {"kind": "scope", "note": "a"}),
         ], "--json")
         results = json.loads(proc.stdout)
         self.assertEqual([r["line"] for r in results], [1, 2])
@@ -1066,7 +1066,7 @@ class TestAppendBatch(JournalTestCase):
 
     def test_json_ends_with_the_failing_line_after_the_partial_list(self):
         proc = self.batch([
-            self.line("deviation", {"note": "first"}),
+            self.line("deviation", {"kind": "scope", "note": "first"}),
             self.line("task-done", {"task_id": "T001"}),
         ], "--json", rc=GATE)
         results = json.loads(proc.stdout)
@@ -1089,8 +1089,8 @@ class TestPayloadCap(JournalTestCase):
 
     def payload_of(self, size):
         """A deviation payload whose canonical JSON is exactly ``size`` bytes."""
-        overhead = len(json.dumps({"note": ""}, sort_keys=True).encode())
-        return {"note": "x" * (size - overhead)}
+        overhead = len(json.dumps({"kind": "scope", "note": ""}, sort_keys=True).encode())
+        return {"kind": "scope", "note": "x" * (size - overhead)}
 
     def test_a_payload_at_the_cap_is_accepted(self):
         self.append_event("feature/x", "deviation", self.payload_of(1024))
@@ -1122,7 +1122,7 @@ class TestPayloadCap(JournalTestCase):
     def test_force_waives_the_cap_and_stores_the_payload(self):
         note = self.payload_of(2000)["note"]
         self.append_event(
-            "feature/x", "deviation", {"note": note},
+            "feature/x", "deviation", {"kind": "scope", "note": note},
             "--force", "--force-reason", "the note is the evidence",
         )
         stored = self.events("feature/x")[0]["data"]
@@ -2033,7 +2033,7 @@ class TestTerminalPrune(JournalTestCase):
         with stack:
             for etype, data, kwargs in (
                     ("phase-entered", {"phase": "workspace"}, {}),
-                    ("deviation", {"note": "n"}, {}),
+                    ("deviation", {"kind": "scope", "note": "n"}, {}),
                     ("design-committed", {"worklog": "docs/w.worklog.md"},
                      {"force": True, "force_reason": "a test"}),
                     ("verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
