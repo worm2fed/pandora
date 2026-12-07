@@ -38,8 +38,11 @@ tasks directly. Either way, the loop below is what "done" means for each task, w
 executes it.
 
 A worker's report names each command it ran, exactly as it typed it, with its exit code.
-Cite those in your own `verify-run` (see `verify`). The worker's foreground runs are in this
-session's run log, so the journal sees them. Do not run a command again only to cite it.
+Cite those in your own `verify-run` (see `verify`). Cite each one exactly as the worker
+reported it. The worker's foreground runs are in this session's run log, so the journal sees
+them. Do not run a command again only to cite it. The one exception: when the report does not
+give a command as typed, run the command yourself, alone and in the foreground, and cite your
+own run.
 
 ## The loop (per task)
 

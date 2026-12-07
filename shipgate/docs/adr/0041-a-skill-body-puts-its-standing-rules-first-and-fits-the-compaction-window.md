@@ -2,7 +2,7 @@
 type: adr
 title: "0041. A skill body puts its standing rules first and fits the compaction window"
 created: 2026-11-28
-updated: 2026-11-30
+updated: 2026-12-07
 tags:
   - adr
   - shipgate
@@ -54,6 +54,13 @@ Accepted as an executive decision: each move is reversible, and the guards are c
    characters) until #29, `feature` (360 lines, 22,343 characters) and `review` (412 lines,
    25,310 characters), which #87 lowered in 0.45.0 and in D5, #95 in 0.50.0, and #117 in
    0.51.0. Their standing rules sit in the first 16,000 characters (SC-004).
+   *Amended 2026-12-07 (the lead's executive decision, open for the user's veto):* #29 did
+   not redesign `model-tiers`. It shrank to two rules, and the skill gained two sentences.
+   `model-tiers` keeps its exemption for good, held at its budget by the size test:
+   `model-tiers` (260 lines, 18,647 characters).
+   Two facts decide it. No eval case judges a cut of this skill, so a cut of 647 characters
+   would go out unmeasured (ADR 0042). And one stream dispatched workers since 0.45.0, so a
+   cut would help few flows.
 3. **Moves.** `review`: the Workflow path, the security review, the MR/PR with the feedback
    cycle, and the record forms with the go move to four files under
    `skills/review/references/`. The worklog's review-round grammar for the HUD moves into the

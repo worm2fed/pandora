@@ -2,6 +2,29 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.52.1 — a worker runs each proving command alone and reports it as typed, and the
+orchestrator cites it as reported (#29, shrunk).
+
+**The worker's runs.** Rule 8 of the built-in worker discipline in `model-tiers` adds one
+sentence: for each command that proves its work, the worker runs it alone, unpiped and in
+the foreground, and reports it exactly as typed, with its exit code. A compound command (a
+loop with redirected output, then a pipe) cannot be cited as one plain command per file, so
+its `verify-run` was stored not observed.
+
+**The orchestrator's citation.** `implement`'s citing paragraph adds two sentences. The
+orchestrator cites each command exactly as the worker reported it. The one exception to "do
+not run a command again only to cite it": when the report does not give a command as typed,
+the orchestrator runs the command itself, alone and in the foreground, and cites its own
+run. `model-tiers`' own citing rule points to that exception. A live check confirmed what
+both skills say: a worker subagent's foreground run is in the session's run log, and a
+`verify-run` that cites it is stored observed.
+
+**The size of `model-tiers`.** The skill keeps its exemption from the 18,000-character
+limit for good, held at 260 lines and 18,647 characters (ADR 0041, amended). No eval case
+judges a cut of it, and one stream dispatched workers since 0.45.0. The rest of #29 (a
+shipped worker agent, a turn budget, a status at the end of a report, an eval of the Opus
+floor) is not built.
+
 v0.52.0 — `position` and `handoff` print the verdict's own round, `digest --json` names it
 `review_round`, and `signals.py --diff` leaves untracked Python caches out of
 `type_surface` (#124, #122).
