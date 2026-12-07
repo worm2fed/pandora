@@ -2,6 +2,25 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.52.2 — a proving command runs alone, the append follows the run, and its notice stays
+visible (#131).
+
+**The citing rules of `verify`.** Four rules in **Record the evidence**. A proving
+command runs alone and unpiped, in its own Bash call, also where other instructions say to
+batch commands into one call: a batched call ends with the exit code of its last command,
+so the run log holds no exit code for a gate inside it. The `set -o pipefail;` form is
+gone, so "alone" means what rule 8 of the worker discipline in `model-tiers` says. The
+citing sentence no longer says "the same flags, pipes and redirects": `cmd` is the whole
+Bash call that ran the proving command alone, and nothing from another call. The append goes in a later message, after the run has returned: a run
+sent in the same message can start after the append and is then never observed. The
+append's output is not piped or redirected, so the `not observed:` lines stay visible.
+
+In a production project, 84 of 118 `verify-run` rows since 2026-11-26 are stored not
+observed. 46 of them cite a gate that ran inside a batched call, 5 append before the cited
+run started, and 32 of the 84 appends hid their own notice. No plugin code changes: the
+code fix for a compound cited call that matches with the exit code of its last stage waits
+for the December gate review (#42).
+
 v0.52.1 — a worker runs each proving command alone and reports it as typed, and the
 orchestrator cites it as reported (#29, shrunk).
 

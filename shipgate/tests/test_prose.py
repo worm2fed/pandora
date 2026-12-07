@@ -1016,15 +1016,16 @@ class TestObservedVerifyRunText(unittest.TestCase):
             "no output.",
             "It stores `observed: true` when every command ran here with the `exit` the row "
             "names, and `observed: false` when one did not.",
-            "Copy `cmd` character for character from the command you ran: the same flags, "
-            "pipes and redirects.",
+            # #131: the cited text is the call that ran the proving command alone.
+            "Copy `cmd` character for character from the Bash call that ran the proving "
+            "command alone: the whole call, and nothing from another call.",
             "A shortened or retyped command does not match.",
-            "A leading `cd <dir> && ` does not count when `<dir>` holds no space and no shell "
-            "operator: the journal leaves it out, because Claude Code removes `cd <cwd> && ` "
-            "before the hooks see the command.",
-            "A pipe ends with the exit code of its last command: `pytest | tail -5` exits 0 "
-            "when the tests fail. Run the command that proves the claim without such a pipe, "
-            "or start it with `set -o pipefail;`, so its exit code is the result.",
+            "The one exception: a leading `cd <dir> && ` does not count when `<dir>` holds no "
+            "space and no shell operator. The journal leaves it out, because Claude Code "
+            "removes `cd <cwd> && ` before the hooks see the command.",
+            # #131: the pipe sentence is the reason a proving command runs unpiped.
+            "A pipe also ends with the exit code of its last command: `pytest | tail -5` "
+            "exits 0 when the tests fail.",
             "Run it in this session and in the foreground.",
             "A background run is never observed, because no hook sees its exit code.",
             "A run that must count runs in the foreground.",
@@ -1046,13 +1047,40 @@ class TestObservedVerifyRunText(unittest.TestCase):
             "text in the log, or another exit code.",
             "The log holds each whole Bash call: a command cut out of a longer call does not "
             "match.",
-            "Run the command alone in the foreground and cite it as you typed it, or fix the "
-            "citation.",
+            "Run the proving command again, alone and in the foreground, and cite that call, "
+            "or fix the citation.",
             "The row is stored all the same, with the cause in `unobserved`, and it still "
             "counts for `task-done`.",
         ):
             with self.subTest(sentence=sentence[:40]):
                 self.assertIn(sentence, record)
+
+    def test_verify_runs_a_proving_command_alone_and_appends_after_it(self):
+        # #131: a batched call, an append in the same message as the run, and a piped
+        # append left most rows of a production project not observed.
+        record = self.record()
+        for sentence in (
+            "Run each proving command alone and unpiped, in its own Bash call. This holds "
+            "also where other instructions say to batch commands into one call: it is the "
+            "exception to them. A batched call ends with the exit code of its last command, "
+            "so the run log holds no exit code for a gate inside it.",
+            "Append after the run has returned, in a later message. A run sent in the same "
+            "message as the append can start after the append, and it is then never observed.",
+            "Do not pipe or redirect the append's output, so that you see these lines.",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, record)
+        self.assertNotIn("the same flags, pipes and redirects", record)
+        # One definition of "alone": no `pipefail` form beside it (review round 1).
+        self.assertNotIn("pipefail", record)
+        # The order: run alone, cite that call, then the append; the notice rule closes the
+        # bullet that describes the notice.
+        self.assertLess(record.index("Run each proving command alone"),
+                        record.index("Copy `cmd` character for character"))
+        self.assertLess(record.index("Run it in this session and in the foreground."),
+                        record.index("Append after the run has returned"))
+        self.assertLess(record.index("A `not observed:` line after `appended`"),
+                        record.index("Do not pipe or redirect the append's output"))
 
     def test_verify_keeps_commands_in_its_examples_and_records_failures(self):
         record = self.record()
