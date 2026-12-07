@@ -1486,6 +1486,24 @@ class TestTypeSurface(SignalsCase):
             "src/scratch.py": ("python", True),
             "notes/todo.md": ("none", False)}, True)
 
+    def test_untracked_python_caches_are_left_out(self):
+        """#122: a tree with no `.gitignore` after its tests ran. The untracked
+        `__pycache__/` files and a stray `.pyc` are not listed, so they cannot turn the
+        value null; a tracked `.pyc` that changed still counts."""
+        repo = self.fixture(
+            base={"README.md": "# Library\n", "legacy/loans.pyc": "one\n"},
+            changes={"README.md": "# Library\n\nBooks and loans.\n",
+                     "legacy/loans.pyc": "two\n"})
+        for path in ("__pycache__/books.cpython-312.pyc",
+                     "library/__pycache__/loans.cpython-39.opt-1.pyc",
+                     "library/__pycache__/notes.txt", "scratch/old.pyc"):
+            (repo.path / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo.path / path).write_bytes(b"\x00\x01")
+        self.assert_surface(repo, {"README.md": ("none", False),
+                                   "legacy/loans.pyc": ("unknown", None)}, None)
+        repo.write("legacy/loans.pyc", "one\n")
+        self.assert_surface(repo, {"README.md": ("none", False)}, False)
+
     def test_a_removed_file_counts(self):
         """A deleted code file has surface: the family decides, not the lines left."""
         repo = self.fixture(

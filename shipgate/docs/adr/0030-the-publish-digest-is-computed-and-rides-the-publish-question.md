@@ -2,7 +2,7 @@
 type: adr
 title: "0030. The publish digest is computed and rides the publish question"
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-07
 tags:
   - adr
   - shipgate
@@ -208,6 +208,8 @@ gate-decisions.
   line in its row. No ANSI colour. The old line form is gone, so there is one renderer.
   *Amended 2026-12-04 (shipgate 0.48.1, #109):* `<n>` is the newest verdict's own
   `round`, not the count of verdicts; with no such field the header has no `(round <n>)`.
+  *Amended 2026-12-07 (shipgate 0.52.0, #124):* in `--json` the verdict's key is
+  `review_round`, the name `position --json` gives it; the table does not change.
 - **The length (F6).** The slots are 3, 2 and 2 rows for What changed, Decided alone and
   Deviations, plus the Look first row: at most 10 lines. `--all` prints every item in the
   same table. The worklog section still takes 1 to 5 items; the table shows the first 3.

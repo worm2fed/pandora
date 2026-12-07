@@ -10,6 +10,7 @@ from .vocab import (
     EVENT_SHAPES, EVENT_VOCABULARY, GateViolation, PAYLOAD_CAP_BYTES, UsageError,
 )
 from .fold import _finding_key, is_work_stream
+from .text import _count_or_none
 
 
 def suggest_event_types(event_type: str) -> List[str]:
@@ -257,8 +258,8 @@ def _validate_shape(
         if key not in payload:
             continue
         value = payload[key]
-        # `bool` is an `int` in Python, and `true` is no round number.
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        # `_count_or_none` refuses a boolean: `true` is an `int` in Python.
+        if _count_or_none(value) is None:
             raise GateViolation(
                 f"{event_type}: {where}.{key} must be a non-negative integer, got "
                 f"{json.dumps(value, sort_keys=True)}" + _shape_hint(event_type)

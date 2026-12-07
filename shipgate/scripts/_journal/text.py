@@ -52,6 +52,19 @@ def _string_or_none(value: Any) -> Optional[str]:
     return value if isinstance(value, str) else None
 
 
+def _count_or_none(value: Any) -> Optional[int]:
+    """VALUE when it is a non-negative integer that is not a boolean, else None."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _round_label(review_round: Optional[int]) -> Optional[str]:
+    """``round <n>`` for a verdict's own round; None when it has none. ``position``,
+    ``handoff`` and ``digest`` print it (#124)."""
+    return None if review_round is None else f"round {review_round}"
+
+
 def _vocabulary_map(value: Any, allowed: Sequence[str]) -> Dict[str, Any]:
     """The entries of a JSON object whose value is in ``allowed``; {} for a non-object."""
     if not isinstance(value, dict):

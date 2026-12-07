@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import get_args
 
 from test_journal import (
-    CONFLICT, GATE, JOURNAL, JournalTestCase, load_journal_module, OK, run_journal,
-    SESSION_ENV, USAGE,
+    CONFLICT, GATE, insert_legacy_row, JOURNAL, JournalTestCase, load_journal_module, OK,
+    run_journal, SESSION_ENV, USAGE,
 )
 from test_journal_runs import end, start
 from test_ui import png_bytes
@@ -407,6 +407,24 @@ class TestGateReviewVerdict(JournalTestCase):
         self.assertNotIn("src/f11.ts:11", proc.stderr)
         self.assertIn('{"round": 4, "dispositions": {"src/f01.ts:1": "fixed"',
                       proc.stderr)
+
+    def test_an_old_row_with_a_negative_round_never_names_it(self):
+        """#124 F8: `append` refuses a round that is not a non-negative integer, but an
+        older release could store one. The read never fails on it, and the closing row
+        falls back to round 1; a stored 0 is a round and stays."""
+        for stored, named in ((-2, 1), (True, 1), (1.5, 1), ("2", 1), (0, 0)):
+            with self.subTest(round=stored):
+                stream = f"feature/old-{stored}"
+                insert_legacy_row(self.db, stream, "review-disposition",
+                                  {"dispositions": {"src/a.ts:3": "fixing"},
+                                   "round": stored}, "orchestrator")
+                self.append_event(stream, "verify-run", {
+                    "commands": [{"cmd": "make test", "exit": 0}],
+                    "outcome": "pass", "task_ids": ["T001"]})
+                proc = self.append_event(stream, "review-verdict", {"verdict": "ready"},
+                                         rc=GATE)
+                self.assertIn(f'{{"round": {named}, "dispositions": '
+                              '{"src/a.ts:3": "fixed"}}', proc.stderr)
 
     def test_the_verify_refusal_comes_first(self):
         self.disposition({"src/a.ts:3": "fixing"})

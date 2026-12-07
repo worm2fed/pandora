@@ -211,8 +211,9 @@ SCRIPT = [
     (FLOW, "task-done", {"task_id": "T001"}, None),
     (FLOW, "verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
                           "outcome": "pass", "task_ids": ["T001", "T002"]}, None),
+    # shipgate 0.52.0 (#124): the verdict's own round differs from the count of verdicts.
     (FLOW, "review-verdict", {
-        "verdict": "not-ready",
+        "verdict": "not-ready", "round": 2,
         "criteria": {"SC-001": "met", "SC-002": "unmet"},
         "dispositions": {"./src/golden.py:12": "fixed", "src/other.py:?": "deferred"},
     }, None),
@@ -453,6 +454,9 @@ class TestHudContract(unittest.TestCase):
         self.assertEqual({d["raised_by"] for d in flow["decisions"]},
                          {"user", "orchestrator"})
         self.assertEqual(flow["verdict"]["verdict"], "not-ready")
+        # shipgate 0.52.0 (#124): `review_round` is an additive key, the verdict's own
+        # round; `round`, which the HUD decodes, stays the count of verdicts.
+        self.assertEqual((flow["verdict"]["round"], flow["verdict"]["review_round"]), (1, 2))
         self.assertTrue(flow["verdict"]["criteria"])
         self.assertTrue(flow["verdict"]["dispositions"])
         started = self.position["started"]
@@ -491,8 +495,9 @@ class TestHudContract(unittest.TestCase):
         stream has a verdict and no board: the HUD's verdict-only round (#5)."""
         position = self.position["dispositions"]
         verdict = position["verdict"]
-        self.assertEqual((verdict["verdict"], verdict["note"], verdict["round"]),
-                         ("ready", "the round closes", 1))
+        self.assertEqual((verdict["verdict"], verdict["note"], verdict["round"],
+                          verdict["review_round"]),
+                         ("ready", "the round closes", 1, None))
         # shipgate 0.28.0 (ADR 0023 §17): this verdict is forced, so it opens no publish.
         self.assertEqual(position["publish"], {"kind": "held"})
         states = {key: d["state"] for key, d in position["dispositions"].items()}

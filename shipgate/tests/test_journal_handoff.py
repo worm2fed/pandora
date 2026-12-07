@@ -198,6 +198,18 @@ class TestHandoff(JournalTestCase):
         self.assertIn("src/a.py:12", gates)
         self.assertIn("last verify failed", gates)
 
+    def test_a_not_ready_verdict_names_its_own_round(self):
+        """#124: the gate prints the verdict's `data.round`, not the count of verdicts, and
+        no round when the verdict has none, as `digest` does."""
+        self.designed()
+        self.append_event(self.S, "review-verdict", {"verdict": "not-ready", "round": 1})
+        self.append_event(self.S, "review-verdict", {"verdict": "not-ready", "round": 1})
+        gates = self.handoff().split("open gates", 1)[1].split("decisions", 1)[0]
+        self.assertIn("the last review verdict is not-ready (round 1): fix", gates)
+        self.append_event(self.S, "review-verdict", {"verdict": "not-ready"})
+        gates = self.handoff().split("open gates", 1)[1].split("decisions", 1)[0]
+        self.assertIn("the last review verdict is not-ready: fix", gates)
+
     def test_a_ticked_task_with_no_task_done_is_an_open_gate(self):
         self.designed()
         gates = self.handoff().split("open gates", 1)[1].split("decisions", 1)[0]

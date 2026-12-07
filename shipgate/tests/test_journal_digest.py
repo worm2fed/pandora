@@ -268,7 +268,7 @@ class TestHeader(DigestCase):
         header, _ = self.table()
         self.assertEqual(header[1], "verdict ready (round 2) · publish held")
         doc = self.doc()
-        self.assertEqual(doc["verdict"], {"verdict": "ready", "round": 2})
+        self.assertEqual(doc["verdict"], {"verdict": "ready", "review_round": 2})
         self.assertEqual(doc["publish"], "held")
 
     def test_the_round_is_the_newest_verdicts_own_field(self):
@@ -282,7 +282,17 @@ class TestHeader(DigestCase):
                     ("review-verdict", {"verdict": "ready", "round": 2}),
                     ("review-verdict", {"verdict": "ready", "round": 2})])
         self.assertEqual(self.table()[0][1], "verdict ready (round 2) · publish held")
-        self.assertEqual(self.doc()["verdict"], {"verdict": "ready", "round": 2})
+        self.assertEqual(self.doc()["verdict"], {"verdict": "ready", "review_round": 2})
+
+    def test_a_round_of_zero_prints(self):
+        """#124: 0 is a round, so the header prints it; a label that tests the round for
+        truthiness would drop it."""
+        self.designed()
+        self.batch([("verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
+                                    "outcome": "pass", "task_ids": ["T001"]}),
+                    ("review-verdict", {"verdict": "ready", "round": 0})])
+        self.assertEqual(self.table()[0][1], "verdict ready (round 0) · publish held")
+        self.assertEqual(self.doc()["verdict"], {"verdict": "ready", "review_round": 0})
 
     def test_a_verdict_without_a_usable_round_prints_none(self):
         """#109: with no integer ``round`` on the newest verdict, the header names no round
@@ -295,7 +305,8 @@ class TestHeader(DigestCase):
                                                                    "round": value}
                 self.legacy("review-verdict", data)
                 self.assertEqual(self.table()[0][1], "verdict ready · publish held")
-                self.assertEqual(self.doc()["verdict"], {"verdict": "ready", "round": None})
+                self.assertEqual(self.doc()["verdict"],
+                                 {"verdict": "ready", "review_round": None})
 
     def test_the_users_publish_go_authorizes(self):
         self.designed()

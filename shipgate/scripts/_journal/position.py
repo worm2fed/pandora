@@ -11,7 +11,10 @@ from .vocab import (
     CriterionStatus, Disposition, EVENT_SHAPES, GateMode, InfraError, Phase, RaisedBy,
     ReviewVerdict, SIGNALS_MISSING_KIND, VerifyOutcome,
 )
-from .text import _one_line, _short_ts, _string_list, _string_or_none, _vocabulary_map
+from .text import (
+    _count_or_none, _one_line, _round_label, _short_ts, _string_list, _string_or_none,
+    _vocabulary_map,
+)
 from .store import Event, read_events
 from .approval import PublishAuthorization
 from .fold import (
@@ -96,12 +99,15 @@ class PositionDecision(TypedDict):
 
 
 class PositionVerdict(TypedDict):
-    """The stream's last ``review-verdict``: when, which, its two maps, its note and
-    its round.
+    """The stream's last ``review-verdict``: when, which, its two maps, its note, its
+    count and its own round.
 
     ``note`` is the verdict's ``data.note`` when it is a string, else None. ``round``
     counts the verdicts in the vocabulary up to and including this one, from 1
-    (ADR 0014).
+    (ADR 0014); the HUD reads it. ``review_round`` is the verdict's ``data.round`` when
+    it is a non-negative integer that is not a boolean, else None (#124). A stream with
+    several deliverables, or a built-in security-review verdict, holds more verdicts
+    than review rounds, so the people-facing forms print ``review_round``.
     """
 
     seq: int
@@ -111,6 +117,7 @@ class PositionVerdict(TypedDict):
     dispositions: Dict[str, Disposition]
     note: Optional[str]
     round: int
+    review_round: Optional[int]
 
 
 class PositionRanking(TypedDict):
@@ -201,7 +208,8 @@ def build_position(
       prints null.
     - ``verdict``: the last ``review-verdict``, or None. A disposition key loses a
       leading ``./``. ``note`` is its text or None; ``round`` is how many verdicts the
-      stream holds up to and including it.
+      stream holds up to and including it; ``review_round`` is its own ``data.round``
+      (a non-negative integer) or None.
     - ``trace``: the newest ``review-verdict`` and ``design-committed`` that carry
       ``ranking`` (``PositionRanking``, the ranking verbatim), or None each, and every
       ``signals-missing`` deviation, oldest first (``PositionTrace``).
@@ -348,6 +356,7 @@ def _position_verdict(event: Event, round_number: int) -> PositionVerdict:
         },
         "note": _string_or_none(event.data.get("note")),
         "round": round_number,
+        "review_round": _count_or_none(event.data.get("round")),
     }
 
 
@@ -382,6 +391,7 @@ def _render_position(position: PositionDoc) -> str:
     trace = position["trace"]
     dispositions = position["dispositions"]
     open_findings = sum(1 for d in dispositions.values() if d["state"] == "fixing")
+    round_label = _round_label(verdict["review_round"]) if verdict else None
     phase = "—"
     if current is not None:
         phase = current["phase"] + ("  (implied)" if current["implied"] else "")
@@ -415,7 +425,8 @@ def _render_position(position: PositionDoc) -> str:
         ),
         f"  decisions    : {len(position['decisions'])}",
         "  verdict      : " + (
-            f"{verdict['verdict']} (seq {verdict['seq']}, round {verdict['round']})"
+            f"{verdict['verdict']} (seq {verdict['seq']}"
+            + (f", {round_label}" if round_label else "") + ")"
             if verdict else "—"
         ),
         f"  dispositions : {len(dispositions)} ({open_findings} open)",
