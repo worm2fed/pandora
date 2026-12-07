@@ -1068,6 +1068,11 @@ class TestObservedVerifyRunText(unittest.TestCase):
                       text)
         self.assertIn("The worker's foreground runs are in this session's run log, so the "
                       "journal sees them. Do not run a command again only to cite it.", text)
+        # #29: a compound command cannot be cited as plain ones.
+        self.assertIn("Cite each one exactly as the worker reported it.", text)
+        self.assertIn("Do not run a command again only to cite it. The one exception: when the "
+                      "report does not give a command as typed, run the command yourself, alone "
+                      "and in the foreground, and cite your own run.", text)
 
     def test_model_tiers_asks_for_the_commands_and_cites_them(self):
         text = flat(self.read["skills/model-tiers/SKILL.md"])
@@ -1078,7 +1083,16 @@ class TestObservedVerifyRunText(unittest.TestCase):
                       item)
         self.assertIn("Cite the worker's commands and exit codes in your own `verify-run`, "
                       "character for character. A worker's foreground runs are in this "
-                      "session's run log, so you do not run them again to cite them.", text)
+                      "session's run log, so you do not run them again to cite them. The "
+                      "`implement` skill names the one exception.", text)
+
+    def test_the_worker_discipline_runs_each_proving_command_alone(self):
+        # #29: rule 8 of the block every brief pastes word for word.
+        block = flat(blockquotes(self.read["skills/model-tiers/SKILL.md"], DISCIPLINE_LEAD)[0])
+        rule8 = block[block.index("8. Report with evidence"):]
+        self.assertIn("For each command that proves your work, run it alone, unpiped and in "
+                      "the foreground, and report it exactly as you typed it, with its exit code.",
+                      rule8)
 
 
 # #28 (FR-022, decision D2): no eval grades a phase skill's journal event any more, so the
@@ -1433,8 +1447,9 @@ SKILL_MAX_CHARS = 18000
 # `feature` after part B1; `review` after part B2 moved its sections, with #87's report rule
 # (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
 # removal of the no-reviewer path (0.50.0) and #117's removal of the shape-text sentence
-# (0.51.0); `model-tiers` until #29.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (412, 25310), "model-tiers": (258, 18446)}
+# (0.51.0); `model-tiers` for good after #29 (0.52.1): no eval case judges a cut of it, and one
+# stream dispatched workers since 0.45.0.
+SIZE_BUDGETS = {"feature": (360, 22343), "review": (412, 25310), "model-tiers": (260, 18647)}
 ANCHOR_WINDOW = 16000
 # `feature`'s standing rules: the executive contract and the always-on disciplines.
 FEATURE_STANDING_RULES = (

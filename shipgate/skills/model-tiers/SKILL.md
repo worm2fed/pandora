@@ -92,8 +92,8 @@ skip it when it doesn't. The sink-to-Sonnet rule still applies either way.
   delegation: acceptance-check, and don't re-derive the worker's findings or redo its work.
   Cite the worker's commands and exit codes in your own `verify-run`, character for
   character. A worker's foreground runs are in this session's run log, so you do not run
-  them again to cite them. Staging and committing need the user's go (form: `review`,
-  **The user's go**).
+  them again to cite them. The `implement` skill names the one exception. Staging and
+  committing need the user's go (form: `review`, **The user's go**).
 
 ## The worker brief — every dispatch includes
 
@@ -119,7 +119,9 @@ config's Worker guardrails section keeps the repo-specific rules only.
 > 7. Comments only for what the code cannot say and that is local to the file. No narration.
 >    Decisions go to the worklog.
 > 8. Report with evidence: real command output, not "tests pass"; deviations from the brief
->    with reasons; blockers quoted verbatim.
+>    with reasons; blockers quoted verbatim. For each command that proves your work, run it
+>    alone, unpiped and in the foreground, and report it exactly as you typed it, with its
+>    exit code.
 
 Item 8 pastes this callout into the brief when the `writing_style` setting is `ste-80`:
 

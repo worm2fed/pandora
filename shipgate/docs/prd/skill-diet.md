@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: A diet for skill bodies and descriptions"
 created: 2026-11-28
-updated: 2026-11-30
+updated: 2026-12-07
 tags:
   - prd
   - shipgate
@@ -108,6 +108,7 @@ every session of every project that enables the plugin. The numbers, counts only
   binds the whole phase: an event that is owed, a gate, a cap, a "never".
 - **FR-006** — Each `SKILL.md` is at most 500 lines and at most 18,000 characters, so the whole
   skill fits the 5,000-token re-attach window. `model-tiers` keeps its size until #29.
+  *Amended 2026-12-07:* `model-tiers` is exempt for good (SC-003).
 - **FR-007** — A section that only some runs need lives in `references/`, one level deep: the
   Workflow path, the security review, the MR/PR and the feedback cycle, the record forms and
   the go, the close-out, epic mode, setup's update mode. `SKILL.md` keeps one pointer line per
@@ -150,6 +151,11 @@ every session of every project that enables the plugin. The numbers, counts only
   (412 lines, 25,310 characters), which #87 lowered in 0.45.0 and in D5, #95 in 0.50.0, and
   #117 in 0.51.0.
   Their standing rules sit in the first 16,000 characters (SC-004).
+  *Amended 2026-12-07 (the lead's executive decision, open for the user's veto):*
+  `model-tiers` keeps its exemption for good, held at its budget by the size test:
+  `model-tiers` (260 lines, 18,647 characters). #29 shrank to two rules, and the skill
+  gained two sentences. No eval case judges a cut of this skill, and one stream dispatched workers since
+  0.45.0 (ADR 0041 §2).
 - **SC-004** — In `feature` and `review`, each standing rule the worklog lists appears in the
   first 16,000 characters. A prose test pins the anchors.
 - **SC-005** — After each part, the with arm of each kept case of a changed skill scores within
