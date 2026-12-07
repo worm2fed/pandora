@@ -218,7 +218,7 @@ class TestRankingShape(TraceCase):
 class TestDeviationShape(TraceCase):
     def test_kind_is_a_string(self):
         proc = self.append_event(STREAM, "deviation", {"note": "n", "kind": 3}, rc=GATE)
-        self.assertIn("data.kind must be a string", proc.stderr)
+        self.assertIn("data.kind must be a non-empty string, got 3", proc.stderr)
 
     def test_vocab_prints_kind(self):
         # `report_to` joined in 0.27.0: the target `handoff` prints (ADR 0021).
@@ -364,10 +364,10 @@ class TestStatsTrace(TraceCase):
     def test_deviations_are_counted_by_kind(self):
         self.enter("route-and-map", skipped=["workspace"])
         self.append_event(STREAM, "deviation", {"note": "brief", "kind": "style-missing"})
-        self.append_event(STREAM, "deviation", {"note": "plain"})
+        self.append_event(STREAM, "deviation", {"kind": "scope", "note": "plain"})
         row = [r for r in self.stats()["streams"] if r["stream"] == STREAM][0]
         self.assertEqual(row["deviation_kinds"],
-                         {"signals-missing": 1, "style-missing": 1, "-": 1})
+                         {"signals-missing": 1, "style-missing": 1, "scope": 1})
         self.assertEqual(row["deviations"], 3)
 
     def test_totals_answer_how_often_the_graph_fed_design_and_review(self):

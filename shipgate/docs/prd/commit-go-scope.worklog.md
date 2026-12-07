@@ -324,6 +324,12 @@ behaviour that changes is the question text, and T016 shows it. 0 USD.
   20 findings fixed in the docs; none changed a decision of amendment B. The orchestrator ran
   the fix pass alone: the fix diff is wording in three docs files.
 
+- 2026-12-07 — The text rule of FR-002 shipped in 0.54.0 (#34's PR, Refs #106), ahead of
+  the build: while a commit go is in force, the flow asks no new one. In three production
+  journals, 55 of 96 commit gos were asked while an earlier go was still in force. The cost:
+  inside one `task-done` window, the user no longer sees each later commit group before it
+  lands. No code of this design was built.
+
 ## Rejected findings
 
 ### Review round 1

@@ -82,7 +82,8 @@ its own `task-done` batch, and that `task-done` ended the previous go.
   project file and the user file can set it. `journal.py config` reports a value outside
   the set as it reports any bad setting.
 - **FR-002** — With `task`, a commit go lasts as today: until the stream's next `task-done`.
-  No row gains a key, and the texts and the answers do not change.
+  While it is in force, the flow asks no new commit go (the text rule, shipped in 0.54.0).
+  No row gains a key, and the answers do not change.
 - **FR-003** — With `build`, a commit go that the user gives while the stream is in
   implement is a build-scope go. It covers every commit on that stream until an end of
   FR-004. A `task-done` does not end it.
@@ -110,7 +111,8 @@ its own `task-done` batch, and that `task-done` ended the previous go.
   it. A witness older than the newest go at the gate asks for no confirming question.
 - **FR-010** — On a live stream, `status --json` and `position --json` give the same commit
   answer as the command gate. shipgate-hud reads only `publish` and needs no change.
-- **FR-011** — With `build`, the flow asks the commit go once, at the build's first commit.
+- **FR-011** — With `build`, the flow asks the commit go once, at the build's first commit:
+  the build-scope form of the text rule of FR-002.
   The question names the plan's commit groups ("Commit C1 to C7 as the plan lists them?"),
   or the task ids of each commit when the plan names no groups. The flow records a scope
   change when the plan's tasks or files change after the go. The flow texts state when a
@@ -200,6 +202,14 @@ made two rulings, which the user can veto. The journal records each as a `gate-d
   text of an ended build-scope go? → No: a witness counts only when it is newer than the
   newest go at its gate. — Under `task` this changes nothing, because such a go is in force
   until the next `task-done`.
+
+## Notes
+
+- 2026-12-07 — The text rule of FR-002 shipped in 0.54.0, ahead of the build. In three
+  production journals, 55 of 96 commit gos (57%) were asked while an earlier go was still in
+  force, with no `task-done` between; the text rule removes those asks, with no change to the
+  contract. The build-scope go would remove at most 21 more (22%). It waits for the December
+  gate review, which decides on two weeks of counts after the text rule.
 
 ## Open questions
 

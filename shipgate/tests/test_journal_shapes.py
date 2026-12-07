@@ -9,9 +9,13 @@ from __future__ import annotations
 import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
+import subprocess
+import sys
 import unittest
 
-from test_journal import GATE, JournalTestCase, load_journal_module, OK
+from test_journal import (
+    GATE, JOURNAL, JournalTestCase, journal_env, load_journal_module, OK,
+)
 
 
 class TestShapeValidation(JournalTestCase):
@@ -702,6 +706,160 @@ class TestVerifyRunShape(JournalTestCase):
                              "integers": ["exit"]},
             },
         })
+
+
+
+# #34 (shrunk), ADR 0047: a deviation names its kind. The plugin's own kinds, as
+# `vocab --shape deviation` prints them; the set stays open.
+PLUGIN_KINDS = (
+    "scope", "plan-change", "design-change", "record-correction", "report-to",
+    "branch-moved", "workflow-fallback", "workflow-script-inline", "style-missing",
+    "gate-waived", "screens-waived", "signals-missing",
+)
+
+
+class TestDeviationKind(JournalTestCase):
+    """`append` refuses a `deviation` with no `kind`, writes nothing, and names the kinds."""
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+
+    def assert_refusal(self, proc):
+        self.assertIn("data.kind", proc.stderr)
+        for kind in ("scope", "plan-change", "report-to", "gate-waived"):
+            self.assertIn(kind, proc.stderr)
+        self.assertIn("any other short slug is accepted", proc.stderr)
+        self.assertIn("This event was not written", proc.stderr)
+        self.assertIn("vocab --shape deviation", proc.stderr)
+
+    def test_a_deviation_with_no_kind_is_refused_and_writes_nothing(self):
+        proc = self.append_event("feature/x", "deviation", {"note": "n"}, rc=GATE)
+        self.assert_refusal(proc)
+        self.assertEqual(self.events(), [])
+
+    def test_a_blank_or_non_string_kind_is_refused(self):
+        for kind in ("", "   ", 7, None, ["scope"]):
+            with self.subTest(kind=kind):
+                proc = self.append_event(
+                    "feature/x", "deviation", {"note": "n", "kind": kind}, rc=GATE
+                )
+                self.assert_refusal(proc)
+        self.assertEqual(self.events(), [])
+
+    def test_one_refusal_names_every_missing_key(self):
+        """Review round 1: a deviation with neither note nor kind recovers in one retry."""
+        proc = self.append_event("feature/x", "deviation", {}, rc=GATE)
+        self.assert_refusal(proc)
+        self.assertIn("data.note is missing too", proc.stderr)
+
+    def test_every_open_values_key_is_required_and_a_string(self):
+        """Review round 1: `open_values` implies a required string key, in every shape."""
+        shapes = load_journal_module().EVENT_SHAPES
+        for event_type, shape in shapes.items():
+            for key in shape.get("open_values", {}):
+                with self.subTest(event_type=event_type, key=key):
+                    self.assertIn(key, shape.get("required", []))
+                    self.assertIn(key, shape.get("strings", []))
+                    self.assertIsInstance(shape["open_values"][key], tuple)
+                    self.assertTrue(shape["open_values"][key])
+
+    def test_an_open_values_key_is_checked_even_when_not_listed_as_required(self):
+        j = load_journal_module()
+        shape = {"open_values": {"kind": ("a",)}, "strings": ["kind"]}
+        with self.assertRaises(j.GateViolation):
+            j.check_open_values("deviation", {"note": "n"}, shape)
+
+    def test_the_plugin_kinds_reuse_the_named_constants(self):
+        j = load_journal_module()
+        for name in ("GATE_WAIVED", "SCREENS_WAIVED", "SIGNALS_MISSING_KIND",
+                     "STYLE_MISSING_KIND"):
+            with self.subTest(name=name):
+                self.assertIn(getattr(j, name), j.DEVIATION_KINDS)
+
+    def test_force_does_not_waive_the_kind(self):
+        proc = self.append_event("feature/x", "deviation", {"note": "n"}, "--force",
+                                 "--force-reason", "testing", rc=GATE)
+        self.assert_refusal(proc)
+        self.assertEqual(self.events(), [])
+
+    def test_any_short_slug_is_accepted_and_stored_trimmed(self):
+        self.append_event("feature/x", "deviation", {"note": "n", "kind": " my-own-kind "})
+        self.assertEqual(self.events()[-1]["data"]["kind"], "my-own-kind")
+
+    def test_each_plugin_kind_is_accepted(self):
+        for kind in PLUGIN_KINDS:
+            with self.subTest(kind=kind):
+                data = {"note": "a reason", "kind": kind}
+                if kind in ("gate-waived", "screens-waived"):
+                    data["task_ids"] = ["T001"]
+                self.append_event("feature/x", "deviation", data)
+
+    def test_vocab_names_kind_as_required_and_lists_the_plugin_kinds(self):
+        proc = self.journal("--db", self.db, "vocab", "--shape", "deviation", rc=OK)
+        shape = json.loads(proc.stdout)
+        self.assertIn("kind", shape["required"])
+        self.assertEqual(tuple(shape["open_values"]["kind"]), PLUGIN_KINDS)
+
+    def test_a_refused_batch_line_stops_the_batch_and_names_the_line(self):
+        lines = [
+            json.dumps({"type": "deviation", "data": {"note": "one", "kind": "scope"}}),
+            json.dumps({"type": "deviation", "data": {"note": "two"}}),
+            json.dumps({"type": "deviation", "data": {"note": "three", "kind": "scope"}}),
+        ]
+        proc = subprocess.run(
+            [sys.executable, str(JOURNAL), "--db", str(self.db), "append",
+             "--stream", "feature/x", "--batch"],
+            input="".join(line + "\n" for line in lines),
+            capture_output=True, text=True, cwd=str(self.root), env=journal_env(),
+        )
+        self.assertEqual(proc.returncode, GATE, proc.stderr)
+        self.assertIn("line 2: deviation: data.kind", proc.stderr)
+        self.assertIn("This event was not written", proc.stderr)
+        self.assertNotIn("Nothing was written", proc.stderr)
+        self.assertEqual([e["data"]["note"] for e in self.events()], ["one"])
+
+
+class TestLegacyDeviationWithNoKind(JournalTestCase):
+    """A row written before ADR 0047 with no kind stays readable everywhere."""
+
+    S = "feature/x"
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.append_event(self.S, "flow-started", {"request": "build it"})
+        self.append_event(self.S, "design-committed", {"worklog": "docs/prd/x.worklog.md"})
+        from test_journal import insert_legacy_row
+        insert_legacy_row(self.db, self.S, "deviation", {"note": "an old row"},
+                          "orchestrator")
+
+    def test_every_read_path_reads_the_row(self):
+        for argv in (
+            ("status",), ("status", "--json"), ("status", "--all"),
+            ("position", "--stream", self.S, "--json"), ("position", "--stream", self.S),
+            ("digest", "--stream", self.S), ("digest", "--stream", self.S, "--json"),
+            ("handoff", "--stream", self.S), ("stats",), ("stats", "--json"),
+            ("log", "--json"), ("streams", "--open"),
+        ):
+            with self.subTest(argv=argv):
+                self.journal("--db", self.db, *argv, rc=OK)
+
+    def test_the_digest_and_stats_show_the_row(self):
+        digest = json.loads(self.journal("--db", self.db, "digest", "--stream", self.S,
+                                         "--json", rc=OK).stdout)
+        self.assertIn("an old row", [i["text"] for i in digest["deviations"]["items"]])
+        stats = json.loads(self.journal("--db", self.db, "stats", "--json", rc=OK).stdout)
+        self.assertEqual(stats["totals"]["deviation_kinds"], {"-": 1})
+
+    def test_the_hud_trace_leaves_the_row_out(self):
+        position = json.loads(self.journal("--db", self.db, "position", "--stream", self.S,
+                                           "--json", rc=OK).stdout)
+        self.assertEqual(position["trace"]["signals_missing"], [])
+
+    def test_a_new_row_on_the_same_stream_still_needs_a_kind(self):
+        self.append_event(self.S, "deviation", {"note": "new"}, rc=GATE)
+        self.append_event(self.S, "deviation", {"note": "new", "kind": "scope"})
 
 
 if __name__ == "__main__":

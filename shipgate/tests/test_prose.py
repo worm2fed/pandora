@@ -392,7 +392,7 @@ class TestHandoffText(unittest.TestCase):
                             "## Always-on disciplines"))
         for phrase in ("a lead's brief started", "`flow-started`'s `report_to`",
                        "the command the brief gives to reach it",
-                       "a `deviation` with `report_to`", "`report to`"):
+                       "a `deviation` with `kind: report-to` and `report_to`", "`report to`"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
 
@@ -1885,6 +1885,134 @@ class TestDesignRunsLinksUncovered(unittest.TestCase):
         self.assertIn("## Amendment (2026-12-07, #133): `design` calls `uncovered`", adr)
         self.assertIn("`uncovered` stays if it named at least one real gap in a real flow that "
                       "the design had missed; else it is removed.", adr)
+
+
+
+# #34 (shrunk), ADR 0047: every text that tells a session to record a `deviation` names its
+# kind, and each kind the journal lists is named in a text.
+DEVIATION_KIND_TEXTS = {
+    "skills/feature/SKILL.md": (
+        "On a stream that exists already, a `deviation` with `kind: report-to` and "
+        "`report_to` records it.",
+        "Record the resolution as an event (a `deviation` with `kind: record-correction`, "
+        "or the phase event that was missed) before you move on.",
+    ),
+    "skills/implement/SKILL.md": (
+        "The change lands as a worklog deviation (journaled projects: a `deviation` with "
+        "`kind: design-change`).",
+        "A divergence gets its own `deviation` {note, kind} event beside the worklog line.",
+        "`append` refuses a `deviation` with no `kind`",
+    ),
+    "skills/workspace/SKILL.md": (
+        '`{"note":"branch moved into a worktree .worktrees/<slug>: <why>",'
+        '"kind":"branch-moved"}`',
+    ),
+    "skills/design/SKILL.md": ("(a `deviation` with `kind: design-change` on a veto)",),
+    "skills/clarify/SKILL.md": (
+        "A change after `design-committed` is a `deviation` with `kind: scope`;",
+    ),
+    "skills/review/references/workflow-path.md": (
+        "Record a `deviation` with `kind: workflow-fallback` (journaled projects) that notes "
+        "the fallback.",
+    ),
+    "skills/review/references/record.md": (
+        "Record the fallback `deviation` (`kind: workflow-fallback`) and review again.",
+    ),
+    "skills/feature/references/explore-workflow.md": (
+        "run the explorer fan of `SKILL.md` and record a `deviation` with "
+        "`kind: workflow-fallback`.",
+    ),
+    "README.md": (
+        "`append` refuses a `deviation` with no `kind` (ADR 0047), with `--force` too, and "
+        "writes nothing.",
+    ),
+    "docs/glossary.md": (
+        "| **deviation** | The record that the flow diverged from the plan or corrected an "
+        "earlier record. It names its `kind`, a short slug (ADR 0047).",
+    ),
+}
+# The texts a session reads for the kinds: the skills, their references and the README.
+KIND_SURFACES = ("skills", "README.md", "docs/glossary.md")
+
+
+class TestDeviationKindText(unittest.TestCase):
+    def test_each_deviation_sentence_names_its_kind(self):
+        for rel, sentences in DEVIATION_KIND_TEXTS.items():
+            text = flat((SHIPGATE / rel).read_text())
+            for sentence in sentences:
+                with self.subTest(file=rel, sentence=sentence[:50]):
+                    self.assertIn(sentence, text)
+
+    def test_each_listed_kind_is_named_in_a_text(self):
+        from test_journal import load_journal_module
+        kinds = load_journal_module().EVENT_SHAPES["deviation"]["open_values"]["kind"]
+        texts = []
+        for rel in KIND_SURFACES:
+            path = SHIPGATE / rel
+            files = sorted(path.rglob("*.md")) if path.is_dir() else [path]
+            texts += [f.read_text() for f in files]
+        corpus = "\n".join(texts)
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                self.assertRegex(corpus, r"kind: ?`?%s\b|\"kind\":\"%s\"|`%s`" % ((kind,) * 3))
+
+    def test_the_adr_names_the_rule(self):
+        adr = flat(next((SHIPGATE / "docs/adr").glob("0047-*.md")).read_text())
+        self.assertIn("# 0047. A deviation names its kind", adr)
+        self.assertIn("`--force` does not waive it", adr)
+        self.assertIn("Any other short slug is accepted.", adr)
+
+
+# #106, the text rule: while a commit go is in force, the flow asks no new one.
+COMMIT_GO_RULE = "**While a commit go is in force, ask no new one.**"
+
+
+class TestCommitGoInForceText(unittest.TestCase):
+    def test_implement_and_record_state_the_rule(self):
+        homes = {
+            "implement": flat(section(skill_text("implement"), "## Committing")),
+            "record": review_go(),
+        }
+        for home, text in homes.items():
+            with self.subTest(home=home):
+                self.assertIn(COMMIT_GO_RULE, text)
+                self.assertIn("the next group with no new go request and no question",
+                              text)
+                self.assertIn("`journal.py position --json` shows `go.commit.kind` as "
+                              "`authorized` on this stream", text)
+                self.assertIn("A pass of the command gate alone is no go", text)
+                self.assertNotIn("or when the command gate passes the commit", text)
+                self.assertIn("The next `task-done` ends it, so the first commit after it "
+                              "asks again.", text)
+                self.assertIn("The publish go does not change.", text)
+
+    def test_every_new_question_still_needs_a_request(self):
+        self.assertIn("Every new question needs a new go request.", review_go())
+
+    def test_the_other_texts_agree(self):
+        texts = {
+            "skills/feature/references/epic-mode.md":
+                "**The user's go**). While a commit go is in force, ask no new one. After a reply",
+            "README.md":
+                "While a commit go is in force, the flow asks no new one: it commits the next "
+                "group until the stream's next `task-done`.",
+            "docs/glossary.md":
+                "While it is in force, the flow asks no new commit go.",
+        }
+        for rel, sentence in texts.items():
+            with self.subTest(file=rel):
+                self.assertIn(sentence, flat((SHIPGATE / rel).read_text()))
+
+    def test_the_prd_carries_the_text_rule(self):
+        prd = flat((SHIPGATE / "docs/prd/commit-go-scope.md").read_text())
+        self.assertIn("- **FR-002** — With `task`, a commit go lasts as today: until the "
+                      "stream's next `task-done`. While it is in force, the flow asks no new "
+                      "commit go (the text rule, shipped in 0.54.0).", prd)
+        self.assertIn("- **FR-011** — With `build`, the flow asks the commit go once, at the "
+                      "build's first commit: the build-scope form of the text rule of FR-002.",
+                      prd)
+        self.assertIn("2026-12-07 — The text rule of FR-002 shipped in 0.54.0, ahead of the "
+                      "build.", prd)
 
 
 if __name__ == "__main__":

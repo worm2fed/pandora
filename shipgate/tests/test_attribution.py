@@ -423,7 +423,7 @@ class TestStatsCountsAuthorsFromTheFold(JournalCase):
         self.append(tool("writer", mtime=MTIME + 2), stream=self.STREAM)
         self.append(bash("window", "tie-a", mtime=MTIME + 3), stream=self.STREAM)
         self.append(bash("window", "tie-b", mtime=MTIME + 3), stream=self.STREAM)
-        self.append({"note": "n"}, stream=self.STREAM, event_type="deviation",
+        self.append({"kind": "scope", "note": "n"}, stream=self.STREAM, event_type="deviation",
                     actor="orchestrator@driver")
         self.assertEqual(self.sessions(), (2, 2))  # writer, driver
 

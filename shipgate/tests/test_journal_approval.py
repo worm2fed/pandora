@@ -808,7 +808,7 @@ class TestReplyPlan(JournalTestCase):
         self.assertEqual(commit["kind"], "authorized")
 
     def test_other_text_with_no_request_plans_nothing(self):
-        self.append_event("feat/3-c", "deviation", {"note": "n"}, "--actor",
+        self.append_event("feat/3-c", "deviation", {"kind": "scope", "note": "n"}, "--actor",
                           "orchestrator@A")
         for text in ("yes", "all", "it can go", None, "ok"):
             with self.subTest(text=text):

@@ -1830,7 +1830,7 @@ class TestSweep(CloseoutCase):
         self.dormant("feat/1-a")
         self.load()
         d = self.evidence([self.pr("feat/1-a", "MERGED", 1)])
-        self.append("feat/1-a", "deviation", {"note": "touched after the observation"})
+        self.append("feat/1-a", "deviation", {"kind": "scope", "note": "touched after the observation"})
         out = self.sweep("--observed", d, "--apply")
         self.assertIn("skipped feat/1-a", out)
         self.assertNotIn("flow-completed", [e["type"] for e in self.events()

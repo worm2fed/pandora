@@ -2,6 +2,42 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.54.0 — a deviation names its kind (#34, shrunk), and the flow asks no new commit go
+while one is in force (Refs #106).
+
+**A deviation names its kind.** `journal.py append` refuses a `deviation` with no `kind`, or
+with a blank one, and writes nothing (ADR 0047). The refusal also names every other required
+key that is missing. The refusal names the kinds the plugin
+itself uses (`scope`, `plan-change`, `design-change`, `record-correction`, `report-to`,
+`branch-moved`, `workflow-fallback`, `workflow-script-inline`, `style-missing`,
+`gate-waived`, `screens-waived`, `signals-missing`) and says that any other short slug is
+accepted, so a session recovers in one retry. The set stays open: `vocab --shape deviation`
+lists the plugin's kinds under a new key, `open_values`. The journal stores the kind
+trimmed. `--force` does not waive the rule, like the other payload checks. A stored row with
+no kind stays readable by `status`, `digest`, `handoff`, `stats`, `position` and the HUD.
+In `append --batch`, a refused line stops the batch as before and the error names the line.
+Every skill and reference sentence that shows a deviation now shows its kind. Since
+2026-11-22, deviations with no kind were 26% in this repository's journal and 17%, 67% and
+0% in three production journals. No hook and no journal code wrote one. The shipgate-hud
+veto prompt still asks for a deviation with no kind: the session is refused once and sends
+it again; a later HUD release names a kind.
+
+**No new commit go while one is in force.** A commit go lasts until the stream's next
+`task-done`, and the command gate already passes every commit in that window. `implement`
+(**Committing**) and `review` (**The user's go**) now say so: while a commit go is in force,
+the flow commits the next group with no new go request and no question. It is in force when
+`journal.py position --json` shows `go.commit.kind` as `authorized` on the stream; a pass of
+the command gate alone is no go, because the gate also passes where it does not run. The
+next `task-done` ends it, so the first commit after it asks again.
+The publish go does not change. In three production journals, 55 of 96 commit gos were
+asked while an earlier go was still in force. The cost: inside one `task-done` window, you
+no longer see each later commit group before it lands. Skill text only: no change to the
+hook contract or to `approval.py`. The build-scope go of #106 is not built; its PRD notes
+that the text rule shipped first.
+
+The `links.py` docstring now says that `design` calls `uncovered` since 0.53.0, and that
+nothing else in the plugin calls the command.
+
 v0.53.0 — `design` checks its Build Plan with `links uncovered`, a real-flow test of the
 artifact graph (#133).
 

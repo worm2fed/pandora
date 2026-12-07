@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, TypedDict
 
 from .vocab import (
-    BRIEF_LINE_CHARS, GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND, ReviewVerdict,
+    BRIEF_LINE_CHARS, GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND, STYLE_MISSING_KIND,
+    ReviewVerdict,
 )
 from .text import _one_line, _round_label, _string_list
 from .store import Event, read_events
@@ -49,7 +50,7 @@ LOOK_HERE_FILES = 3
 # HTML and autolinks, entities, math. Each one gets a backslash, in every cell value.
 MARKDOWN_SPECIAL = "\\`*_[]<>|~&$"
 # Deviations that record bookkeeping, not a divergence from the design.
-BOOKKEEPING_KINDS = (SIGNALS_MISSING_KIND, "style-missing", GATE_WAIVED)
+BOOKKEEPING_KINDS = (SIGNALS_MISSING_KIND, STYLE_MISSING_KIND, GATE_WAIVED)
 
 _WHAT_CHANGED_HEADING = re.compile(r"^## What changed\s*$")
 # A character that is no printable text, after `_one_line`: a control character (ESC

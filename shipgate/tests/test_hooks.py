@@ -2533,7 +2533,7 @@ class TestStopGateProbes(HookTestCase):
         self.flow(self.BRANCH)
         self.tick()
         self.record(self.BRANCH, ("deviation", {
-            "note": "T001 needs no task-done", "task_ids": ["T001"],
+            "kind": "scope", "note": "T001 needs no task-done", "task_ids": ["T001"],
         }))
         self.assertIsNotNone(self.blocked())
 

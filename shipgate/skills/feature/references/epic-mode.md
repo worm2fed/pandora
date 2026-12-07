@@ -30,11 +30,12 @@ deliverable**: its own branch, its own MR/PR, its own review. Work them one at a
   - **"Start the next item" is never a go for this one.** A commit needs the user's commit
     go, and a push or an MR/PR needs the user's publish go: record a `go-requested`, then ask
     with the gate as the header and the gate word as the first option (form: `review`,
-    **The user's go**). After a reply that is no exact go, record a new `go-requested`
-    and ask one confirming question with the same header; the recorder records the
-    click. Never record a go as the user's yourself, in any form: a PreToolUse hook and
-    the journal refuse it. Journaled projects refuse `mr-opened` unless the newest
-    verdict is an unforced ready one, or the publish go is recorded.
+    **The user's go**). While a commit go is in force, ask no new one. After a reply that
+    is no exact go, record a new `go-requested` and ask one confirming question with the
+    same header; the recorder records the click. Never record a go as the user's
+    yourself, in any form: a PreToolUse hook and the journal refuse it. Journaled
+    projects refuse `mr-opened` unless the newest verdict is an unforced ready one, or
+    the publish go is recorded.
   - Design-ahead work on upcoming issues is explicitly allowed (and encouraged) during that
     wait. The gate exists so the user controls what gets built, not to park the orchestrator.
 - **Shared vs per-issue artifacts.** The epic-level PRD and design are shared context, written

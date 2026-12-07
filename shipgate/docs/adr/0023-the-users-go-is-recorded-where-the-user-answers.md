@@ -2,7 +2,7 @@
 type: adr
 title: "0023. The user's go is recorded where the user answers, and a commit waits for it"
 created: 2026-11-20
-updated: 2026-12-06
+updated: 2026-12-07
 tags:
   - adr
   - shipgate
@@ -432,6 +432,9 @@ Decision 1 ends a go at the stream's next `task-done`. A build that commits its 
 goes asks once per group. In a production project in executive mode, one build opened four
 commit dialogs in about two hours. The user answered "commit" four times, and no answer
 changed the plan.
+
+Note (2026-12-07): since 0.54.0 the flow texts ask no new commit go while one is in force, so
+a build asks once per `task-done` window, not once per commit group (PRD FR-002).
 
 The rule was one of the defaults of #22 (PRD `approval-path.md`, ruling 8): the user did not
 object, but did not choose it. Neither this ADR nor ADR 0015 states its reason. Three
