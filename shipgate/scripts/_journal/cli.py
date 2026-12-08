@@ -41,6 +41,7 @@ from .assumptions import (
 )
 from .digest import build_digest, render_digest
 from .links import links_add_parser, links_command
+from .retro import build_retro, render_retro
 
 
 # --------------------------------------------------------------------------
@@ -351,6 +352,22 @@ def build_parser() -> argparse.ArgumentParser:
                          help="restrict to one stream (the tool's own included)")
     p_stats.add_argument("--json", action="store_true",
                          help="machine-readable output")
+
+    p_retro = subparsers.add_parser(
+        "retro",
+        help="counts of a window of whole UTC days and of the window before it, per "
+             "journal; counts, labels and dates only, read-only",
+    )
+    _add_db_flag(p_retro)
+    p_retro.add_argument("--since", default=None, metavar="YYYY-MM-DD",
+                         help="the window's first day (default: 29 days before --until)")
+    p_retro.add_argument("--until", default=None, metavar="YYYY-MM-DD",
+                         help="the window's last day, included (default: today, UTC)")
+    p_retro.add_argument("--journal", action="append", default=None, metavar="PATH",
+                         help="another journal to count, read-only; repeat for more. "
+                              "The project's journal is J1, these are J2, J3 in order")
+    p_retro.add_argument("--json", action="store_true",
+                         help="machine-readable output, one line")
 
     p_check = subparsers.add_parser(
         "check", help="Stop hook gate: find semantic events missing for a session"
@@ -927,6 +944,29 @@ def cmd_stats(args, resolution: Resolution) -> int:
     return EXIT_OK
 
 
+def cmd_retro(args, resolution: Optional[Resolution]) -> int:
+    """J1 is the journal the usual resolution names; a resolution that fails, however it
+    fails (a symlink loop in ``--db`` raises ``RuntimeError`` on Python 3.9), is J1 with
+    no journal file. Every error names a label and a fixed reason, never a path."""
+    project_db: Optional[Path] = None
+    try:
+        project_db = resolve_db(getattr(args, "db", None), Path.cwd()).db_path
+    except Exception:
+        pass
+    others: List[Path] = []
+    for path in args.journal or []:
+        try:
+            others.append(Path(path).expanduser())
+        except RuntimeError:  # an unknown `~user`: the path stays as given
+            others.append(Path(path))
+    report = build_retro(project_db, others, args.since, args.until)
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+    else:
+        print(render_retro(report))
+    return EXIT_OK
+
+
 def cmd_check(args, resolution: Resolution) -> int:
     conn = connect(resolution.db_path)
     try:
@@ -1148,6 +1188,7 @@ COMMANDS = {
     "screens": cmd_screens,
     "nudge": cmd_nudge,
     "stats": cmd_stats,
+    "retro": cmd_retro,
     "check": cmd_check,
     "reply": cmd_reply,
     "authorize": cmd_authorize,
@@ -1171,7 +1212,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # `config` reads the settings files and the config, never the journal.
         # `assumptions` reads one PRD file, never the journal.
         # `links` finds its project itself and opens the journal only when it reads it.
-        if args.command in ("vocab", "session", "config", "assumptions", "links"):
+        # `retro` resolves its J1 itself, so a failure names a label, never a path.
+        if args.command in ("vocab", "session", "config", "assumptions", "links",
+                            "retro"):
             return COMMANDS[args.command](args, None)
         resolution = resolve_db(getattr(args, "db", None), Path.cwd())
         return COMMANDS[args.command](args, resolution)

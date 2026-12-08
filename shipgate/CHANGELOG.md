@@ -2,6 +2,43 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.55.0 — `journal.py retro` counts the journals, and the user-only skill `/shipgate:retro`
+turns the counts into proposals (#35, ADR 0048 to ADR 0050).
+
+**One command prints the counts of a retro.** `journal.py retro` counts one window of whole
+UTC days and the previous window of the same length. By default the window is the 30 days
+that end today; `--since` and `--until` set it. J1 is the project's journal, and each
+`--journal PATH` adds J2, J3 and so on, in the order given. Each journal prints as its own
+block, with no sum. The sections: events, work streams and sessions; forced events; deviations
+by kind; verify runs with the observed share; user decisions after implement in three gate
+sets; review cycles, findings and the precision; the gates that fired; repeated gos; PR
+streams by security verdict; streams by lifecycle. The output holds counts, labels and dates
+only, for every journal: no path, stream name, session id, actor label or row text. So you
+can paste it into a public issue. `--json` prints one line with stable keys. Three of its
+lines give measures 1 to 3 of #37's definition of done, and the README's **The retro's
+counts** names them, with the definitions of a review cycle, the gate sets, the precision
+and a go. It replaces the counts scripts that a gate review needed so far: 798 lines written
+in one day for 17 decisions.
+
+**The command is read-only.** It opens each journal with `mode=ro` and falls back to
+`immutable=1`. A journal file that cannot be read, or that is not a shipgate journal, makes
+it exit 1 with the journal's label and a fixed reason, never a path or a traceback. That
+open moved from `links.py` to `store.py`, and `links` calls it there
+with no change to what `links` does for a readable journal; a file whose rows `int()` cannot read now gives `links` its "no journal" error instead of a traceback. The retro appends nothing and records no new event
+(ADR 0050): the trend is a recount of the previous window. So when a later release changes
+how a count is computed, a recount of an old window changes too, and that release's entry
+says so.
+
+**A skill that only you start proposes from the counts.** `/shipgate:retro [--since
+YYYY-MM-DD] [--until YYYY-MM-DD] [--journal PATH …]` runs the command, maps each count to a
+kind of proposal by a fixed table, and gives each proposal its count and previous value, its
+kind, a verdict against the follow-up bar, the reason and a home: a new issue, an existing
+issue, the wait list, closed unbuilt, or `sweep`. It acts on nothing: no file edit, no issue,
+no closed stream, no journal append, no network call. It ends with its report and asks no
+question. It carries `disable-model-invocation: true`, as `setup` does, so the model's skill
+listing does not change: 11 descriptions, 4,814 characters. The `feature` skill does not
+route to it. No hook changes.
+
 v0.54.0 — a deviation names its kind (#34, shrunk), and the flow asks no new commit go
 while one is in force (Refs #106).
 

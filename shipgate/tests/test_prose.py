@@ -35,6 +35,7 @@ SURFACES = [
     "skills/feature/SKILL.md",
     "skills/knowledge-base/SKILL.md",
     "skills/model-tiers/SKILL.md",
+    "skills/retro/SKILL.md",
 ]
 
 READERS = {
@@ -1419,6 +1420,8 @@ TRIGGER_OWNERS = {
 # Phrases a skill gave up (ADR 0039), with the skill that held them: no description holds
 # them now. Review owns the ask in its own words, "before a push or an MR/PR" above.
 MOVED = {"before opening a PR": "route-and-map"}
+# ADR 0040 and ADR 0048: the skills only the user starts. None of them is in the listing.
+USER_ONLY = ("retro", "setup")
 
 
 def norm(text: str) -> str:
@@ -1434,10 +1437,13 @@ class TestSkillDescriptions(unittest.TestCase):
         cls.visible = {s: m["description"] for s, m in cls.meta.items()
                        if m.get("disable-model-invocation") != "true"}
 
-    def test_setup_is_invoked_by_the_user_only(self):
-        self.assertEqual(self.meta["setup"].get("disable-model-invocation"), "true")
-        self.assertNotIn("setup", self.visible)
-        self.assertEqual(sorted(self.visible), sorted(s for s in SKILLS if s != "setup"))
+    def test_setup_and_retro_are_invoked_by_the_user_only(self):
+        for skill in USER_ONLY:
+            with self.subTest(skill=skill):
+                self.assertIn(skill, SKILLS)
+                self.assertEqual(self.meta[skill].get("disable-model-invocation"), "true")
+                self.assertNotIn(skill, self.visible)
+        self.assertEqual(sorted(self.visible), sorted(s for s in SKILLS if s not in USER_ONLY))
 
     def test_each_description_is_at_most_600_characters(self):
         for skill, desc in self.visible.items():
@@ -1465,6 +1471,23 @@ class TestSkillDescriptions(unittest.TestCase):
         self.assertIn("ask the user to run `/shipgate:setup`", feature)
         readme = flat((SHIPGATE / "README.md").read_text())
         self.assertIn("runs only when you invoke it", readme)
+
+    def test_the_readme_lists_retro_as_a_skill_the_user_starts(self):
+        inside = flat(section((SHIPGATE / "README.md").read_text(), "## What's inside"))
+        self.assertIn("- `retro` — ", inside)
+        self.assertIn("It runs only when you invoke it as `/shipgate:retro", inside)
+        self.assertIn("The `feature` skill does not route to it.", inside)
+
+    def test_the_glossary_defines_the_retro_terms(self):
+        rows = {l.split("|")[1].strip(): l for l in (SHIPGATE / "docs/glossary.md").read_text().splitlines()
+                if l.startswith("| **")}
+        for term in ("**retro**", "**review cycle**", "**precision**", "**follow-up bar**",
+                     "**wait list**"):
+            with self.subTest(term=term):
+                self.assertIn(term, rows)
+        self.assertIn("ADR 0048", rows["**retro**"])
+        self.assertIn("*round*", rows["**review cycle**"])
+        self.assertIn("*review-feedback cycle*", rows["**review cycle**"])
 
 
 # ADR 0041 (FR-005 to FR-007, SC-003, SC-004): a SKILL.md fits the compaction window. After a
@@ -1497,6 +1520,12 @@ REVIEW_STANDING_RULES = (
     "${CLAUDE_PLUGIN_ROOT}/" + REVIEW_RECORD,
     "> **Journaled project — name the stream before you start.**",
     "When the `writing_style` setting is `ste-80`",
+)
+# `retro`'s standing rules (ADR 0048, FR-022): it acts on nothing, it reads counts only, and
+# each proposal meets the follow-up bar or says where it waits.
+RETRO_STANDING_RULES = (
+    "**It acts on nothing.**", "**Counts only.**",
+    "**Every proposal passes the follow-up bar or says where it waits.**",
 )
 
 
@@ -1533,6 +1562,15 @@ class TestSkillSize(unittest.TestCase):
             for skill, (lines, chars) in SIZE_BUDGETS.items():
                 with self.subTest(home=home, skill=skill):
                     self.assertIn(f"`{skill}` ({lines} lines, {chars:,} characters)", flat(text))
+
+    def test_retro_states_its_standing_rules_first(self):
+        text = (SHIPGATE / "skills/retro/SKILL.md").read_text()
+        body = section(text, "## Standing rules")
+        for anchor in RETRO_STANDING_RULES:
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, body)
+        self.assertLess(text.index("## Standing rules"), text.index("## Steps"),
+                        "the standing rules come before the steps")
 
     def test_feature_states_its_standing_rules_first(self):
         text = (SHIPGATE / "skills/feature/SKILL.md").read_text()
