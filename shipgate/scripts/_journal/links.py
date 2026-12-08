@@ -48,7 +48,7 @@ from .vocab import (
     _BUILD_PLAN_RE, _PLAN_TASK_RE, EXIT_OK, FindingState, InfraError, ReviewVerdict,
 )
 from .project import Resolution, artifact_homes, find_sidecar, resolve_db
-from .store import Event, read_events
+from .store import Event, read_events_read_only
 from .fold import _position_dispositions
 from .artifacts import _build_plan_span, classify_artifact
 
@@ -538,51 +538,13 @@ def links_head(project_dir: Path) -> Optional[str]:
     return head or None
 
 
-def _links_open_ro(path: Path) -> sqlite3.Connection:
-    """``mode=ro``, then ``mode=ro&immutable=1`` when the first open or its first read
-    raises ``OperationalError``. Never read-write."""
-    base = path.resolve().as_uri()
-    try:
-        conn = sqlite3.connect(base + "?mode=ro", uri=True)
-    except sqlite3.OperationalError:
-        return sqlite3.connect(base + "?mode=ro&immutable=1", uri=True)
-    try:
-        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
-    except sqlite3.OperationalError:
-        conn.close()
-        return sqlite3.connect(base + "?mode=ro&immutable=1", uri=True)
-    except BaseException:
-        conn.close()
-        raise
-    return conn
-
-
 def links_read_events(db_path: Path,
                       types: Sequence[str]) -> Tuple[List[Event], Optional[int]]:
-    """The events of these types in ``seq`` order (``store.read_events``) and the
-    highest ``seq`` of the whole journal, read through a ``mode=ro`` connection that is
-    closed before the function returns. When that open or its first read fails, as on
-    a WAL journal with no ``-shm`` file under the SQLite that macOS ships, it opens the
-    journal again with ``immutable=1`` (``_open_ro`` in ``_codegraph.py``). An
-    ``immutable=1`` read takes no lock, so a write that lands during the read can make
-    the read fail; it never writes. Raises ``InfraError`` when the database is missing
-    or cannot be read."""
-    path = Path(db_path)
-    if not path.is_file():
-        raise InfraError("no journal database at %s" % path)
-    try:
-        conn = _links_open_ro(path)
-    except sqlite3.Error as exc:
-        raise InfraError("cannot open the journal %s read-only: %s" % (path, exc)) from exc
-    try:
-        conn.row_factory = sqlite3.Row
-        events = read_events(conn, types=tuple(types))
-        top = conn.execute("SELECT MAX(seq) FROM events").fetchone()[0]
-    except sqlite3.Error as exc:
-        raise InfraError("cannot read the journal %s: %s" % (path, exc)) from exc
-    finally:
-        conn.close()
-    return events, (int(top) if top is not None else None)
+    """The events of these types in ``seq`` order and the highest ``seq`` of the whole
+    journal, read read-only (``store.read_events_read_only``: ``mode=ro``, then
+    ``immutable=1``). Raises ``InfraError`` when the database is missing or cannot be
+    read."""
+    return read_events_read_only(db_path, types)
 
 
 # --------------------------------------------------------------------------
