@@ -110,8 +110,8 @@ sources, epic workflow and the rest later by editing the config.
 **Then offer the user files, once per setup run, on a machine with no user settings file.**
 Check that the user settings file exists; this check needs existence only, not its content.
 The existence check is the only memory of the offer: a declined offer leaves no file, so a
-later `setup` run offers again. When there is no user settings file, offer once in this run
-to write the answers that are personal:
+later `setup` run offers again. When there is no user settings file, offer once in this run,
+with `AskUserQuestion`, to write the answers that are personal:
 
 - to the user settings file: `autonomy`, `writing_style`, `orchestration`, and `code_graph`
   and `handoff` when the user set them;
@@ -193,7 +193,7 @@ Order matters. Never leave a settings file pointing at a database that was not c
    convention and the db path is repo-relative. Then it is reproducible for every teammate.
    Ignore it when the db path is absolute or the homes are your personal layout. A
    machine-specific path in git is a bug waiting for someone else's clone. Recommend
-   accordingly, and let the user choose.
+   accordingly, and let the user choose with `AskUserQuestion`.
 5. **Record it** — append the meta event:
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append --stream shipgate \
@@ -229,7 +229,7 @@ Config and/or settings file already present. **Never clobber.** Read
   file pointing at a db that doesn't exist is the one broken state. Never write it.
 - **`init` or `doctor` fails** (locked, corrupt, unwritable path) — report the actual error.
   Leave the project in whatever consistent state it was in. Offer a different journal
-  location.
+  location with `AskUserQuestion`.
 
 ## Output
 

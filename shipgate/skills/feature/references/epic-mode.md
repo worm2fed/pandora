@@ -26,7 +26,9 @@ deliverable**: its own branch, its own MR/PR, its own review. Work them one at a
     merged before you implement it. If the assumptions broke, re-open its design.
 - **The stop gates merge-and-build, not design.** Each issue is reviewed and merged
   independently. Report it done and **wait for the go-ahead** before *merging it or starting to
-  implement* the next issue. Don't silently roll implementation from one issue into the next.
+  implement* the next issue. Ask for the go-ahead to start the next issue with
+  `AskUserQuestion`, in both autonomy modes; the commit and publish gos below keep their own
+  dialog. Don't silently roll implementation from one issue into the next.
   - **"Start the next item" is never a go for this one.** A commit needs the user's commit
     go, and a push or an MR/PR needs the user's publish go: record a `go-requested`, then ask
     with the gate as the header and the gate word as the first option (form: `review`,

@@ -1,6 +1,6 @@
 ---
 name: workspace
-description: Gets the work onto the right branch off a clean, current base before any feature or bug work. Detects the git state and the integration branch, names the branch by the repo's convention, confirms before switching, and offers a worktree when isolation is wanted. Use at the start of a feature or bug, or when unsure which branch the work belongs on.
+description: Gets the work onto the right branch off a clean, current base before any feature or bug work. Detects the git state and the integration branch, names the branch by the repo's convention, proposes it before switching, and offers a worktree when isolation is wanted. Use at the start of a feature or bug, or when unsure which branch the work belongs on.
 ---
 
 # Workspace
@@ -11,8 +11,8 @@ unrelated branch that happened to be checked out. The new work then builds on so
 WIP, and the diff is polluted. Establishing the workspace costs a few seconds. Untangling a
 feature branched off the wrong base does not.
 
-**Never silently operate on the checked-out branch. Always confirm before switching or
-creating a branch.**
+**Never silently operate on the checked-out branch. Before you switch or create a branch,
+follow step 5.**
 
 > **Config:** Read each setting from the `settings:` line of the status brief. For a key that
 > line does not show, or with no brief, run
@@ -44,7 +44,8 @@ exists to stop.
 2. If the change spans repos, branch in **each affected repo**. Never branch once at the
    umbrella level.
 3. Branch the umbrella itself only when the change genuinely targets its own scaffolding
-   files. That case is rare. Confirm explicitly with the user before you ever do so.
+   files. That case is rare. Ask the user with `AskUserQuestion` before you ever do so, in
+   both autonomy modes.
 
 The config's **Repo layout** section describes the umbrella and where projects live. With no
 config and no nested repos, the working dir is the repo, and this section doesn't apply.
@@ -57,8 +58,9 @@ config and no nested repos, the working dir is the repo, and this section doesn'
 1. **Detect git state** (in the target repo). Find the current branch
    (`git branch --show-current`). Check whether the tree is clean or dirty
    (`git status --porcelain`). Check whether the current branch already belongs to this work.
-   If switching would disturb a dirty tree, surface that and stop. Let the user
-   stash/commit/decide. Don't clobber uncommitted work.
+   If switching would disturb a dirty tree, surface that and stop. Ask the user with
+   `AskUserQuestion` whether to stash, commit or decide otherwise, in both autonomy modes.
+   Don't clobber uncommitted work.
 
 2. **Resume or new?**
    - If the checked-out branch is already this feature's branch (it matches the issue/slug),
@@ -76,15 +78,17 @@ config and no nested repos, the working dir is the repo, and this section doesn'
    <type>/<issue-id>-<slug>
    ```
    - **type** — `feat` (new feature), `fix` (bug), or `chore` (refactor / deps / docs /
-     maintenance). Infer it from the work and confirm it.
+     maintenance). Infer it from the work. Step 5 proposes it with the branch.
    - **issue-id** — the issue id from your tracker, if one exists. This is the same id that
      `clarify` records in the PRD. So capture it once here and reuse it downstream.
      **Untracked work: omit the segment.** `<type>/<slug>` is fine.
    - **slug** — a short kebab-case summary of the change.
    - e.g. `feat/1234-add-export-filters`, `fix/1290-date-off-by-one`, `chore/1301-bump-deps`.
 
-5. **Propose and confirm.** State the proposal plainly: "branch `feat/1234-add-export-filters`
-   off `main` (fetched, up to date)?" Wait for confirmation before `git switch -c`. The
+5. **Propose, then ask or decide by mode.** State the proposal in one line: branch
+   `feat/1234-add-export-filters` off `main` (fetched, up to date). In `ask` mode, ask with
+   `AskUserQuestion` before `git switch -c`. In `executive` mode, decide: state that line,
+   create the branch and record a `gate-decision` in the append of **Record the start**. The
    **default is branch-in-place** in the current checkout. Then there is no dependency
    reinstall, and a running Docker stack bound to the repo path keeps pointing at your code.
 
@@ -94,7 +98,8 @@ config and no nested repos, the working dir is the repo, and this section doesn'
    <branch> <base>` instead. Call out the costs, so the choice is an informed one. Each
    worktree needs its own dependency install, which is costly if the project has heavy
    dependencies. A dev stack bound to the main repo path won't see worktree code without
-   reconfiguration. Don't default to a worktree.
+   reconfiguration. Don't default to a worktree. Offer it with `AskUserQuestion`, in both
+   autonomy modes.
    **The path is part of the contract.** Run that command from the target repo, so the
    worktree lands in its `.worktrees/<slug>`. Add `.worktrees/` to `.git/info/exclude` once.
    The SessionStart hook and the HUD look there, one level deep. They also look in a
@@ -120,14 +125,15 @@ config and no nested repos, the working dir is the repo, and this section doesn'
    `.codegraph/` already in the worktree, skip this step.
 
 7. **Never move started work silently.** A branch that carries changes can move into a
-   worktree, out of one, or to another checkout. It moves only with the same proposal and
-   confirmation as a new branch. On a journaled project, it also needs a `deviation` event
-   naming the new path
+   worktree, out of one, or to another checkout. It moves only on the user's yes to an
+   `AskUserQuestion`, in both autonomy modes. On a journaled project, it also needs a
+   `deviation` event naming the new path
    (`{"note":"branch moved into a worktree .worktrees/<slug>: <why>","kind":"branch-moved"}`).
    That way the next session and the HUD find the work where the journal says. The usual
-   trigger is a second issue wanting the same checkout. Then **stop and ask**. Either
-   finish or park the first issue, or put the *second* in a worktree. Do the worktree only on the user's explicit
-   say-so, and never inside epic mode's one-issue-at-a-time loop.
+   trigger is a second issue wanting the same checkout. Then **stop and ask** with
+   `AskUserQuestion`. Either finish or park the first issue, or put the *second* in a worktree.
+   Do the worktree only on the user's explicit say-so, and never inside epic mode's
+   one-issue-at-a-time loop.
 
 ## Output
 

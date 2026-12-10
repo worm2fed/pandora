@@ -13,8 +13,9 @@ isolate, then fix with a plan.
 The fix is deliberate. "Just fix it", "go ahead and fix" or "please patch this" *in the bug
 report* is not that approval. It is the report's urgency, given before anyone knows what the
 fix is. Approval is a yes to a plan that you have presented (step 6: the candidate fix, its
-risk, the verification steps). Until then, finish the investigation. Present the plan with
-its trade-offs. Ask, and end the turn. Do this even when the fix looks like a one-liner and
+risk, the verification steps). Until then, finish the investigation. Print the plan with its
+trade-offs as a message. Then ask for approval with `AskUserQuestion`, in both autonomy
+modes. Edit only after the yes. Do this even when the fix looks like a one-liner and
 the failing tests already point at it.
 
 **Standalone asks** are questions like "which file most likely has the defect?", "where
@@ -145,10 +146,10 @@ The suspect ranking is where to look first, not a verdict. Say so.
      fixed after. (A generated type or schema that the code is derived from *is* territory.
      Don't second-guess it.)
    - **OODA** — use it in an incident under time pressure: observe → orient → decide →
-     *propose*. Propose a reversible stabilizing move at ~70% confidence (rollback,
-     failover, flag off) for the user's go-ahead. Re-observe once it lands, and only then
-     root-cause. Hold two hypotheses while you orient. An irreversible move waits for
-     evidence. The approval gate above holds.
+     *propose*. Propose a reversible stabilizing move at ~70% confidence (rollback, failover,
+     flag off), and ask the user's go-ahead with `AskUserQuestion`. Re-observe once it lands,
+     and only then root-cause. Hold two hypotheses while you orient. An irreversible move waits
+     for evidence. The approval gate above holds.
    - **systems** — use it when a fix here breaks something there, or when no single
      component is at fault. Map the components and their feedback loops (retry storm, cache
      stampede, queue backup). Trace the symptom upstream. Look for the delay that hides the
@@ -198,9 +199,9 @@ The suspect ranking is where to look first, not a verdict. Say so.
    between the diagnosis and the plan. It never replaces or delays the root-cause report, and
    it is not the fix.
 
-6. **Plan the fix.** Present the candidate fix(es) with their risk and the verification
-   steps. Recommend one. Ask for approval and stop. The edit happens in the turn after the
-   yes, never in the same turn as the proposal.
+6. **Plan the fix.** Print the candidate fix(es) as a message, with their risk and the
+   verification steps. Recommend one. Then ask for approval with `AskUserQuestion`. The edit
+   happens only after the yes, never before it.
 
 ## Validate the fix
 
@@ -209,12 +210,12 @@ The suspect ranking is where to look first, not a verdict. Say so.
   the test fails on the unfixed code and passes on the fixed code.
 - Summarize residual risk and any follow-ups.
 
-**Report the provenance on the tracker issue.** When the bug has a tracker issue on the
-forge of the `forge` setting, post a root-cause comment. Like any outward-facing post, it needs
-the user's go-ahead. The comment carries the root cause in a sentence, the introducing
-commit (hash + one line on what it changed), and why it slipped through. This is how the
-team maps *where and why* bugs enter the codebase. A fix without the provenance comment
-loses that signal.
+**Report the provenance on the tracker issue.** When the bug has a tracker issue on the forge
+of the `forge` setting, post a root-cause comment. Like any outward-facing post, it needs the
+user's go-ahead, asked with `AskUserQuestion`. The comment carries the root cause in a
+sentence, the introducing commit (hash + one line on what it changed), and why it slipped
+through. This is how the team maps *where and why* bugs enter the codebase. A fix without the
+provenance comment loses that signal.
 
 When the `writing_style` setting is `ste-80`, the Writing for people rule applies to
 the ledger line and the provenance comment. When it is `plain`, the default, write them as

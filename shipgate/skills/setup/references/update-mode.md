@@ -2,6 +2,9 @@
 
 > Read by `setup` when a config or a settings file already exists. **Never clobber.**
 
+Each ask and each offer in this file is an `AskUserQuestion`. Print the diff or the note it is
+about as a message right before it.
+
 1. **Show what exists.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" config`.
    It needs no journal, and it prints each setting with its value and its source. Exit 2
    names a value outside its set: show the message, and ask for the right value. Ask what

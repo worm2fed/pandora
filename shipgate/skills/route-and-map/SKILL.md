@@ -115,8 +115,9 @@ touch?" That ask is the first phase of a flow, and step 4 records it.
 
 4. **Emit the impact map — and, journaled, append its `phase-entered` in the same turn.** The
    form is under **Record the map**. The append is part of emitting the map. It is not a
-   follow-up once the user has confirmed the map. Produce the map below and confirm it with
-   the user before exploring. Drop sections that don't apply:
+   follow-up once the user has confirmed the map. Produce the map below. In `ask` mode,
+   confirm it with the user through `AskUserQuestion` before exploring. In `executive` mode,
+   go on unless the executive contract escalates it. Drop sections that don't apply:
 
 ```
 ## Impact map: <feature/bug>
