@@ -74,16 +74,15 @@ honest. Present to the user:
   choose on reading alone, and say so. When that JSON says `structure.source` is `graph`, you
   may also see who already uses each candidate, one call per candidate symbol:
   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/signals.py" graph --repo <repo> --json callers <symbol>`.
-  Relay a top-level `advisory` as one line. When the code graph is absent, compare as before,
-  plus that one advisory line.
-- Then ask which approach the user wants. Make a real recommendation. "Here are three
-  options, you decide" wastes the analysis you just did.
+  Relay a top-level `advisory` as one line.
+- Then ask which approach the user wants, with `AskUserQuestion`. Make a real
+  recommendation. "Here are three options, you decide" wastes the analysis you just did.
 
-**Executive mode** (the `autonomy` setting is `executive`): Escalate to the user only in the
-cases `feature`'s executive contract names. The reversibility lens below finds one of them, and
-an approach you genuinely can't rank is another. The ADR in Step 3 is the record; note that it
-was an executive decision. Present the committed choice and its rationale in the phase summary,
-so the user can veto it.
+**Executive mode** (the `autonomy` setting is `executive`): Escalate to the user, with
+`AskUserQuestion`, only in the cases `feature`'s executive contract names. The reversibility
+lens below finds one of them, and an approach you genuinely can't rank is another. The ADR in
+Step 3 is the record; note that it was an executive decision. Present the committed choice and
+its rationale in the phase summary, so the user can veto it.
 
 Before you commit to the recommendation, run a few quick lenses on the leading approach. If
 the config's **Thinking lenses** section maps lens skills to Design, invoke them. Otherwise

@@ -1466,9 +1466,11 @@ class TestSkillDescriptions(unittest.TestCase):
                 holders = [s for s, d in self.visible.items() if norm(phrase) in norm(d)]
                 self.assertEqual(holders, [])
 
-    def test_the_texts_that_point_at_setup_ask_the_user_to_run_it(self):
+    def test_the_texts_that_point_at_setup_suggest_that_the_user_run_it(self):
+        """#110: a note, not a question: the flow goes on un-journaled either way."""
         feature = flat((SHIPGATE / "skills/feature/SKILL.md").read_text())
-        self.assertIn("ask the user to run `/shipgate:setup`", feature)
+        self.assertIn("suggest that the user run `/shipgate:setup`", feature)
+        self.assertNotIn("ask the user to run `/shipgate:setup`", feature)
         readme = flat((SHIPGATE / "README.md").read_text())
         self.assertIn("runs only when you invoke it", readme)
 
@@ -1781,11 +1783,12 @@ class TestMeasuredCuts(unittest.TestCase):
         self.assertIn("no secrets, credentials,", item)
 
     def test_design_escalates_first_in_executive_mode(self):
-        """C2 (ADR 0042 §1): the escalation sentence opens design's executive paragraph."""
+        """C2 (ADR 0042 §1): the escalation sentence opens design's executive paragraph; #110
+        names its tool."""
         body = flat(paragraph((SHIPGATE / "skills/design/SKILL.md").read_text(), "**Executive mode**"))
         self.assertTrue(body.startswith("**Executive mode** (the `autonomy` setting is `executive`): "
-                                        "Escalate to the user only in the cases `feature`'s executive "
-                                        "contract names."), body[:200])
+                                        "Escalate to the user, with `AskUserQuestion`, only in the "
+                                        "cases `feature`'s executive contract names."), body[:200])
 
     def test_review_step_4_keeps_the_walk(self):
         """R1 (ADR 0042 §1): case 46 is repaired, and Step 4 stays whole until its repaired rows
@@ -2051,6 +2054,111 @@ class TestCommitGoInForceText(unittest.TestCase):
                       prd)
         self.assertIn("2026-12-07 — The text rule of FR-002 shipped in 0.54.0, ahead of the "
                       "build.", prd)
+
+
+class TestAsksNameTheTool(unittest.TestCase):
+    """#110: an ask in skill text names `AskUserQuestion`, by mode where the executive contract
+    decides, and a session that a lead's brief started asks that lead."""
+
+    def phrases(self, rel: str, present: tuple[str, ...], *, gone: tuple[str, ...] = ()):
+        text = flat((SHIPGATE / rel).read_text())
+        for phrase in present:
+            with self.subTest(file=rel, phrase=phrase):
+                self.assertIn(phrase, text)
+        for phrase in gone:
+            with self.subTest(file=rel, gone=phrase):
+                self.assertFalse(phrase in text, f"{rel}: the old ask is gone: {phrase}")
+
+    def test_workspace_confirms_a_new_branch_by_mode(self):
+        self.phrases("skills/workspace/SKILL.md", (
+            "**Never silently operate on the checked-out branch. Before you switch or create a "
+            "branch, follow step 5.**",
+            "5. **Propose, then ask or decide by mode.** State the proposal in one line:",
+            "In `ask` mode, ask with `AskUserQuestion` before `git switch -c`. In `executive` "
+            "mode, decide: state that line, create the branch and record a `gate-decision` in "
+            "the append of **Record the start**.",
+            "Infer it from the work. Step 5 proposes it with the branch.",
+            "names the branch by the repo's convention, proposes it before switching,",
+        ), gone=("Always confirm before switching or creating a branch.",
+                 "Wait for confirmation before `git switch -c`.", "confirm it as step 5 says",
+                 "step 5 confirms it", "confirms before switching"))
+
+    def test_workspace_asks_in_both_modes_for_the_users_work(self):
+        self.phrases("skills/workspace/SKILL.md", (
+            "If switching would disturb a dirty tree, surface that and stop. Ask the user with "
+            "`AskUserQuestion` whether to stash, commit or decide otherwise, in both autonomy "
+            "modes.",
+            "Ask the user with `AskUserQuestion` before you ever do so, in both autonomy modes.",
+            "Offer it with `AskUserQuestion`, in both autonomy modes.",
+            "It moves only on the user's yes to an `AskUserQuestion`, in both autonomy modes.",
+            "Then **stop and ask** with `AskUserQuestion`.",
+        ), gone=("Let the user stash/commit/decide.", "Confirm explicitly with the user",
+                 "same proposal and confirmation as a new branch"))
+
+    def test_the_command_confirms_the_branch_by_mode(self):
+        self.phrases("commands/shipgate.md",
+                     ("Ask or decide the branch by mode, as `workspace` step 5 says.",),
+                     gone=("Confirm before switching.", "Confirm the branch by mode"))
+
+    def test_design_asks_the_approach_with_the_dialog(self):
+        self.phrases("skills/design/SKILL.md", (
+            "- Then ask which approach the user wants, with `AskUserQuestion`. Make a real "
+            "recommendation.",
+            "Escalate to the user, with `AskUserQuestion`, only in the cases `feature`'s "
+            "executive contract names.",
+        ))
+
+    def test_structured_debug_prints_the_plan_then_asks_with_the_dialog(self):
+        self.phrases("skills/structured-debug/SKILL.md", (
+            "Print the plan with its trade-offs as a message. Then ask for approval with "
+            "`AskUserQuestion`, in both autonomy modes. Edit only after the yes.",
+            "6. **Plan the fix.** Print the candidate fix(es) as a message, with their risk and "
+            "the verification steps. Recommend one. Then ask for approval with "
+            "`AskUserQuestion`. The edit happens only after the yes, never before it.",
+            "and ask the user's go-ahead with `AskUserQuestion`.",
+            "Like any outward-facing post, it needs the user's go-ahead, asked with "
+            "`AskUserQuestion`.",
+        ), gone=("Ask, and end the turn.", "The edit happens in the turn after the yes",
+                 "Ask for approval and stop."))
+        self.assertIn("**Do not change code until the user approves the fix plan.**",
+                      flat((SHIPGATE / "skills/structured-debug/SKILL.md").read_text()))
+
+    def test_route_and_map_confirms_the_map_by_mode(self):
+        self.phrases("skills/route-and-map/SKILL.md", (
+            "Produce the map below. In `ask` mode, confirm it with the user through "
+            "`AskUserQuestion` before exploring. In `executive` mode, go on unless the "
+            "executive contract escalates it.",
+        ), gone=("Produce the map below and confirm it with the user before exploring.",))
+
+    def test_the_epic_go_ahead_and_the_close_out_asks_name_the_tool(self):
+        self.phrases("skills/feature/references/epic-mode.md", (
+            "Ask for the go-ahead to start the next issue with `AskUserQuestion`, in both "
+            "autonomy modes; the commit and publish gos below keep their own dialog.",
+        ))
+        self.phrases("skills/feature/references/close-out.md", (
+            "A step git refuses stops: quote git and ask the user with `AskUserQuestion`.",
+            "observe, show the proposals, and after one `AskUserQuestion` (header `Sweep`) run "
+            "the printed `--apply`.",
+        ), gone=("after one confirmation run",))
+
+    def test_setup_asks_and_offers_with_the_dialog(self):
+        self.phrases("skills/setup/SKILL.md", (
+            "offer once in this run, with `AskUserQuestion`, to write the answers that are "
+            "personal:",
+            "Recommend accordingly, and let the user choose with `AskUserQuestion`.",
+            "Offer a different journal location with `AskUserQuestion`.",
+        ))
+        update = (SHIPGATE / "skills/setup/references/update-mode.md").read_text()
+        top = flat(update[: update.index("1. **Show what exists.**")])
+        self.assertIn("Each ask and each offer in this file is an `AskUserQuestion`. Print the "
+                      "diff or the note it is about as a message right before it.", top)
+
+    def test_a_lead_started_session_asks_its_lead(self):
+        body = flat(section((SHIPGATE / "skills/feature/SKILL.md").read_text(),
+                            "## Always-on disciplines"))
+        self.assertIn("A session that a lead's brief started reports to that lead, not to the "
+                      "user. It asks that lead every question too, in place of "
+                      "`AskUserQuestion`.", body)
 
 
 if __name__ == "__main__":

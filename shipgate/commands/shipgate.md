@@ -26,9 +26,10 @@ Do this:
 
 1. Invoke the **`feature`** skill to orchestrate.
 2. If `$ARGUMENTS` describes a new piece of work, treat it as the starting request. Begin at
-   **Workspace**. Establish the right branch (`<type>/<issue-id>-<slug>`) off a clean base;
-   the issue-id is optional when there's no tracker. Confirm before switching. Do **not**
-   start exploring on whatever branch is checked out. Then proceed to **Route & Map**.
+   **Workspace**. Establish the right branch (`<type>/<issue-id>-<slug>`) off a clean base; the
+   issue-id is optional when there's no tracker. Ask or decide the branch by mode, as
+   `workspace` step 5 says. Do **not** start exploring on whatever branch is checked out. Then
+   proceed to **Route & Map**.
 3. If `$ARGUMENTS` is empty, **detect the current phase, journal-first**. On a journaled project
    (the status brief is present, or `.claude/shipgate.json` exists and `journal.py config db`
    prints a `db` that is not null), read the position. Don't guess it:

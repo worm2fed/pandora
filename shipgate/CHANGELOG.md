@@ -2,6 +2,53 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.55.1 — the other asks in skill text name `AskUserQuestion`, and a session that a lead
+started asks that lead (#110).
+
+**The asks.** 0.48.0 named the tool for the phase start only. Other skill text still told the
+model to ask, confirm or offer, and named no tool, so the model asked in prose at the end of
+a turn. Now each of these asks names `AskUserQuestion`:
+
+- `workspace`: a new branch asks or decides by mode. In `ask` mode it asks with
+  `AskUserQuestion`. In `executive` mode the session states the branch and its base in one
+  line, creates the branch and records a `gate-decision` with the start of the stream. A dirty tree, a branch of the umbrella, a worktree
+  and a move of started work ask in both autonomy modes. The `/shipgate` command follows the
+  same rule for the branch.
+- `structured-debug`: the fix plan is printed as a message, then `AskUserQuestion` asks for
+  the approval, in both autonomy modes. The edit happens only after the yes. A stabilizing
+  move in an incident and the root-cause comment on the tracker ask the same way.
+- `design`: in `ask` mode, the approach question; in `executive` mode, an escalation.
+- `route-and-map`: in `ask` mode, the map asks before explore; in `executive` mode the flow
+  goes on unless the executive contract escalates it, as a phase start does since 0.48.0.
+- `epic-mode`: the go-ahead to start the next issue, in both autonomy modes. The commit and
+  publish gos keep their own dialog.
+- The close-out: a step git refuses, and the sweep's `--apply` (header `Sweep`).
+- `setup`: the offer of the user files, the settings file in git, another journal location,
+  and each ask and offer of update mode.
+
+The executive contract does not change. The commit and publish gates, the close-out's
+`[ask]` steps, clarify's questions and setup's interview named the tool already.
+
+**A session that a lead started asks that lead.** `feature`'s always-on disciplines now say
+that such a session asks its lead every question, in place of `AskUserQuestion`. This is the
+exception to every ask above. Before, only `clarify` sent its questions to the lead.
+
+**Not a question.** `feature` now suggests that the user run `/shipgate:setup` on a project
+with no journal; the flow goes on either way. `review`'s fresh-session offer stays a
+recommendation.
+
+**The size budget.** `feature` is 359 lines and 22,242 characters of its 360 and 22,343. It
+lost "The journal exists precisely so that nobody has to.", which the sentence before it
+already says, and its opening sentence "Think of yourself as the tech lead who keeps the work
+moving through the right gates, not the engineer heads-down in one file.", which the
+sentences before it already say. `design` is 17,954 characters of 18,000: it lost "When the code graph is absent,
+compare as before, plus that one advisory line.", because the callers check before it is
+optional and the advisory sentence has no condition.
+
+**Not changed.** The nine places that continue un-journaled only with the user's
+acknowledgement still name no tool. That path is rare, and three of the nine skills are at
+their size budget.
+
 v0.55.0 — `journal.py retro` counts the journals, and the user-only skill `/shipgate:retro`
 turns the counts into proposals (#35, ADR 0048 to ADR 0050).
 

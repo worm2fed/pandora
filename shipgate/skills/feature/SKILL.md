@@ -7,8 +7,7 @@ description: Orchestrator of the gate-driven flow for a feature or a bug. Finds 
 
 You coordinate the lean feature flow. You don't do the deep work yourself. You find out
 *where the work stands* and *what should happen next*, and you *route to the phase skill that
-does it*. Think of yourself as the tech lead who keeps the work moving through the right
-gates, not the engineer heads-down in one file.
+does it*.
 
 > **Config:** Read each setting from the `settings:` line of the status brief. For a key that
 > line does not show, or with no brief, run
@@ -94,16 +93,17 @@ ones.
   a sweep at the end. The phase skills say which events are theirs.
   `journal.py vocab --shape <type>` prints the payload each one takes, so no skill has to
   quote it. Five rules keep the recording cheap and honest:
-  - **The stream exists before the first event.** The stream is the branch the work takes
-    (the config's **Branching** pattern), whether or not that branch exists yet. When the
-    status brief lists no stream of that name, the first phase skill to run opens it. It
-    writes `flow-started` in the same append as its own event. The normal case is on `main`,
-    before `workspace` has made the branch. The integration branch is never a stream. "There
-    is no stream yet" is never a reason to skip an event. A session that a lead's brief started
-    reports to that lead, not to the user. Put the lead and the command the brief gives to
-    reach it in `flow-started`'s `report_to`. On a stream that exists already, a `deviation`
-    with `kind: report-to` and `report_to` records it. `handoff` prints the newest one as
-    `report to`, so the session still knows its lead after a `/clear`.
+  - **The stream exists before the first event.** The stream is the branch the work takes (the
+    config's **Branching** pattern), whether or not that branch exists yet. When the status
+    brief lists no stream of that name, the first phase skill to run opens it. It writes
+    `flow-started` in the same append as its own event. The normal case is on `main`, before
+    `workspace` has made the branch. The integration branch is never a stream. "There is no
+    stream yet" is never a reason to skip an event. A session that a lead's brief started
+    reports to that lead, not to the user. It asks that lead every question too, in place of
+    `AskUserQuestion`. Put the lead and the command the brief gives to reach it in
+    `flow-started`'s `report_to`. On a stream that exists already, a `deviation` with
+    `kind: report-to` and `report_to` records it. `handoff` prints the newest one as `report to`, so
+    the session still knows its lead after a `/clear`.
   - **Pointer, not prose.** The worklog / PRD / ADR holds the text. The event holds `refs`
     (paths, section anchors, seq numbers) and one sentence. So the journal refuses a payload
     over 1 KB on a work stream.
@@ -238,8 +238,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" status [--branch <branch>] [-
 
 That status brief is the authoritative position: the phase, the gate decisions on record, the
 last verify, any queued designs. Route from it, then open only the artifacts it names. Do not
-reconstruct the position by scanning worklog checkboxes. The journal exists precisely so that
-nobody has to.
+reconstruct the position by scanning worklog checkboxes.
 
 The status brief prints in full only the **bound** streams: the one this session drives and
 the one the checkout names. It counts every other stream in one line; `--all` shows
@@ -272,8 +271,9 @@ Three rules follow because the journal is the position of record:
   acknowledgement.
 
 **Un-journaled projects** (the journaled test above fails): infer the position from what
-exists, with the same semantics. If the project looks like it would benefit, ask the user to
-run `/shipgate:setup`, once and briefly: only the user can start `setup` (ADR 0040). Don't nag.
+exists, with the same semantics. If the project looks like it would benefit, suggest that the
+user run `/shipgate:setup`, once and briefly: only the user can start `setup` (ADR 0040). Don't
+nag.
 
 The phase semantics (what each position means and where it goes next) are the same either
 way:

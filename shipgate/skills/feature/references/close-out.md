@@ -15,8 +15,9 @@ reads the word (ADR 0026), and the user's word is not evidence.
    A last step marked `only when the user chose step N` runs only then. When the user chose
    the steps a `when the user chose` line names, run that line in place of the last step.
 5. Report before the last step: from inside the worktree, it ends the working directory.
-6. Never add `--force`, `-f` or `-D`. A step git refuses stops: quote git and ask the user.
+6. Never add `--force`, `-f` or `-D`. A step git refuses stops: quote git and ask the user
+   with `AskUserQuestion`.
 
 `journal.py sweep` works the same way for dormant streams: observe, show the proposals, and
-after one confirmation run the printed `--apply`. An `unknown` stream is the user's to
-decide; `--apply` appends nothing for it.
+after one `AskUserQuestion` (header `Sweep`) run the printed `--apply`. An `unknown` stream is
+the user's to decide; `--apply` appends nothing for it.
