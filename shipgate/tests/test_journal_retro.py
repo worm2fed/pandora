@@ -256,6 +256,8 @@ EXPECTED_NOW = {
            "commit_go_pairs": 2, "pairs_no_task_done": 1, "unrequested": 1},
     "pr": {"streams": 3, "builtin": 1, "briefed": 2, "briefed_no_builtin": 1, "no_key": 1},
     "streams": {"terminal": 1, "dormant": 1, "live": 2},
+    # #142 (SC-009): no row of this fixture names a model.
+    "by_model": {},
 }
 
 EXPECTED_PREVIOUS = {
@@ -279,6 +281,7 @@ EXPECTED_PREVIOUS = {
            "commit_go_pairs": 0, "pairs_no_task_done": 0, "unrequested": 0},
     "pr": {"streams": 0, "builtin": 0, "briefed": 0, "briefed_no_builtin": 0, "no_key": 0},
     "streams": {"terminal": 0, "dormant": 1, "live": 1},
+    "by_model": {},
 }
 
 EXPECTED_TEXT = """\
@@ -975,7 +978,7 @@ class TestRetroReadOnly(RetroCase):
 
 COUNT_KEYS = {
     "events", "work_streams", "sessions", "forced", "deviations", "verify", "decisions",
-    "review", "gates", "go", "pr", "streams",
+    "review", "gates", "go", "pr", "streams", "by_model",
 }
 SECTION_KEYS = {
     "forced": {"total", "mr_opened", "by_type"},
@@ -1028,6 +1031,353 @@ class TestRetroJsonContract(RetroCase):
         now = report["journals"][0]["now"]
         self.assertIsNone(now["verify"]["observed_share"])
         self.assertIsNone(now["review"]["precision"])
+
+
+# --------------------------------------------------------------------------
+# #142 T009: the counts split by session model (ADR 0051 amendment §6 to §8)
+# --------------------------------------------------------------------------
+
+OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-4-5"
+SONNET_PROFILE = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+META = "shipgate"
+
+
+def _ended(session, models=None, complete=True, plugin="0.59.0"):
+    data = {"session": session, "reason": "other", "complete": complete, "plugin": plugin}
+    if models is not None:
+        data["models"] = [{"id": i, "responses": n} for i, n in models]
+    return data
+
+
+def _event(seq, data, stream=META, etype="session-ended", actor="hook"):
+    return J.Event(seq, stream, seq, etype, data, _ts("2026-11-05"), actor)
+
+
+# Sessions: sa opus; sb sonnet with an opus entry (more than one model); sc resumed, its
+# second row has the most responses and is cut (sonnet); sd has no row; se has a 0.58.0
+# row with no `models`; sf's only id fails the rule (`other`). The previous window: sp
+# opus, sq with no row. A user decision from the recorder and a hook row bind no session.
+MODEL_ROWS = [
+    # The previous window.
+    ("feature/p", "flow-started", {"request": "#1"}, "orchestrator@sp",
+     _ts("2026-10-25", "08:00:00")),
+    ("feature/p", "phase-entered", {"phase": "implement"}, "orchestrator@sp",
+     _ts("2026-10-25", "09:00:00")),
+    ("feature/p", "verify-run", {"outcome": "pass", "observed": True}, "orchestrator@sp",
+     _ts("2026-10-25", "10:00:00")),
+    ("feature/p", "review-verdict", _verdict("ready"), "orchestrator@sp",
+     _ts("2026-10-25", "11:00:00")),
+    ("feature/p", "deviation", {"kind": "scope", "note": "n"}, "orchestrator@sp",
+     _ts("2026-10-25", "12:00:00")),
+    ("feature/p", "deviation", {"note": "n"}, "orchestrator@sq",
+     _ts("2026-10-25", "13:00:00")),
+    ("feature/p", "gate-decision", _decision("p-q"), "orchestrator@sp",
+     _ts("2026-10-25", "14:00:00")),
+    (META, "session-ended", _ended("sp", [(OPUS, 10)]), "hook",
+     _ts("2026-10-30", "10:00:00")),
+    # The window, stream A.
+    (A, "flow-started", {"request": "#2"}, "orchestrator@sa", _ts("2026-11-02", "08:00:00")),
+    (A, "gate-decision", _decision("a-q1"), "orchestrator@sa", _ts("2026-11-02", "09:00:00")),
+    (A, "gate-decision", _decision("a-qb"), "orchestrator@sb", _ts("2026-11-02", "09:30:00")),
+    (A, "phase-entered", {"phase": "implement"}, "orchestrator@sa",
+     _ts("2026-11-02", "10:00:00")),
+    (A, "gate-decision", _decision("a-q2"), "orchestrator@sa", _ts("2026-11-02", "11:00:00")),
+    (A, "gate-decision", _decision("spend"), "orchestrator@sa",
+     _ts("2026-11-02", "12:00:00")),
+    (A, "gate-decision", _decision("a-q3", source="question"), "user",
+     _ts("2026-11-02", "13:00:00")),
+    (A, "verify-run", {"outcome": "pass", "observed": True}, "orchestrator@sa",
+     _ts("2026-11-03", "09:00:00")),
+    (A, "verify-run", {"outcome": "pass", "observed": False, "unobserved": "no-log"},
+     "orchestrator@sa", _ts("2026-11-03", "09:01:00")),
+    (A, "verify-run", {"outcome": "pass"}, "orchestrator@sb", _ts("2026-11-03", "09:02:00")),
+    (A, "deviation", {"kind": "scope", "note": "n"}, "orchestrator@sa",
+     _ts("2026-11-03", "10:00:00")),
+    (A, "deviation", {"note": "n"}, "orchestrator@sa", _ts("2026-11-03", "10:01:00")),
+    (A, "deviation", {"kind": "plan-change", "note": "n"}, "orchestrator@sb",
+     _ts("2026-11-03", "10:02:00")),
+    # A cycle whose first verdict is sb's and whose ready verdict is sa's.
+    (A, "review-verdict", _verdict("not-ready"), "orchestrator@sb",
+     _ts("2026-11-04", "09:00:00")),
+    (A, "review-verdict", _verdict("ready"), "orchestrator@sa",
+     _ts("2026-11-04", "09:01:00")),
+    (A, "review-verdict", _verdict("ready"), "orchestrator@sa",
+     _ts("2026-11-04", "09:02:00")),
+    # The window, stream B.
+    (B, "flow-started", {"request": "#3"}, "orchestrator@sc", _ts("2026-11-03", "08:00:00")),
+    (META, "session-ended", _ended("sc", [(OPUS, 5)]), "hook",
+     _ts("2026-11-03", "08:30:00")),
+    (B, "task-done", {"task_id": "T001"}, "worker@sc", _ts("2026-11-05", "09:00:00")),
+    (B, "verify-run", {"outcome": "pass", "observed": True}, "orchestrator@sc",
+     _ts("2026-11-05", "09:01:00")),
+    (B, "review-verdict", _verdict("ready"), "orchestrator@sc",
+     _ts("2026-11-05", "09:02:00")),
+    (B, "deviation", {"note": "n"}, "orchestrator@sd", _ts("2026-11-05", "10:00:00")),
+    (B, "verify-run", {"outcome": "pass", "observed": True}, "orchestrator@sd",
+     _ts("2026-11-05", "10:01:00")),
+    (B, "gate-decision", _decision("b-q"), "orchestrator@se", _ts("2026-11-05", "10:02:00")),
+    (B, "deviation", {"kind": "scope", "note": "n"}, "hook", _ts("2026-11-05", "10:03:00")),
+    (B, "deviation", {"kind": "scope", "note": "n"}, "orchestrator@sf",
+     _ts("2026-11-05", "10:04:00")),
+    (META, "session-ended", _ended("sc", [(SONNET, 20)], complete=False), "hook",
+     _ts("2026-11-08", "10:00:00")),
+    (META, "session-ended", _ended("sb", [(SONNET_PROFILE, 30), (OPUS, 2)]), "hook",
+     _ts("2026-11-09", "10:00:00")),
+    (META, "session-ended", {"session": "se", "reason": "other", "complete": True},
+     "hook", _ts("2026-11-09", "11:00:00")),
+    (META, "session-ended", _ended("sf", [("acme-claude-opus-5-5", 3)]), "hook",
+     _ts("2026-11-09", "12:00:00")),
+    # After the window's end: sa's row still names its model.
+    (META, "session-ended", _ended("sa", [(OPUS, 50)]), "hook",
+     _ts("2026-11-12", "10:00:00")),
+]
+
+
+def _model(sessions, rows=0, recorded=0, observed=0, cycles=0, first=0, total=0,
+           no_kind=0, before=0, after=0, **by_kind):
+    return {"sessions": sessions,
+            "verify": {"rows": rows, "recorded": recorded, "observed": observed,
+                       "observed_share": round(observed / recorded, 2) if recorded
+                       else None},
+            "review": {"cycles": cycles, "first_verdict": first},
+            "deviations": {"total": total, "no_kind": no_kind, "by_kind": kinds(**by_kind)},
+            "decisions": {"before": before, "after": after}}
+
+
+MODEL_NOW = {
+    "models": {
+        SONNET: _model(2, rows=2, recorded=1, observed=1, cycles=2, first=1, total=1,
+                       before=1, plan_change=1),
+        OPUS: _model(1, rows=2, recorded=2, observed=1, cycles=1, first=1, total=2,
+                     no_kind=1, before=1, after=1, scope=1),
+        "other": _model(1, total=1, scope=1),
+        "unknown": _model(2, rows=1, recorded=1, observed=1, total=2, no_kind=1, after=2,
+                          scope=1),
+    },
+    "multi_model_sessions": 1,
+    "cut_sessions": 1,
+}
+MODEL_PREVIOUS = {
+    "models": {
+        OPUS: _model(1, rows=1, recorded=1, observed=1, cycles=1, first=1, total=1,
+                     after=1, scope=1),
+        "unknown": _model(1, total=1, no_kind=1),
+    },
+    "multi_model_sessions": 0,
+    "cut_sessions": 0,
+}
+GATES_OUT = "user decisions, go, spend and close-out gates out"
+MODEL_TEXT = [
+    "  by model: sessions with more than one model 1 (0) · cut rows 1 (0)",
+    f"    {SONNET} · sessions 2 (0) · verify runs 2 (0), observed 1 of 1, 100% (0 of 0) · "
+    "review cycles 2 (0), at the first verdict 1 (0) · deviations 1 (0), no kind 0 of 1, "
+    f"0% (0 of 0) · {GATES_OUT}: before implement 1 (0), after 0 of 1, 0% (0 of 0)",
+    f"    {OPUS} · sessions 1 (1) · verify runs 2 (1), observed 1 of 2, 50% "
+    "(1 of 1, 100%) · review cycles 1 (1), at the first verdict 1 (1) · deviations 2 "
+    f"(1), no kind 1 of 2, 50% (0 of 1, 0%) · {GATES_OUT}: before implement 1 (0), "
+    "after 1 of 2, 50% (1 of 1, 100%)",
+    "    other · sessions 1 (0) · verify runs 0 (0), observed 0 of 0 (0 of 0) · review "
+    "cycles 0 (0), at the first verdict 0 (0) · deviations 1 (0), no kind 0 of 1, 0% "
+    f"(0 of 0) · {GATES_OUT}: before implement 0 (0), after 0 of 0 (0 of 0)",
+    "    unknown · sessions 2 (1) · verify runs 1 (0), observed 1 of 1, 100% (0 of 0) · "
+    "review cycles 0 (0), at the first verdict 0 (0) · deviations 2 (1), no kind 1 of 2, "
+    f"50% (1 of 1, 100%) · {GATES_OUT}: before implement 0 (0), after 2 of 2, 100% "
+    "(0 of 0)",
+]
+
+# Ids a row can hold when it was written past the shape, as an import would.
+PRIVATE_IDS = (
+    "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/example-profile",
+    "acme-claude-opus-5-5",
+    "claude-opus-5-5-acme",
+    "claude-opus-5-5\nacme",
+    "claude-opus-5-5\x00acme",
+    "x" * 10240,
+)
+
+
+class TestRetroSessionModels(unittest.TestCase):
+    """The session-to-model map (FR-010, FR-011)."""
+
+    def models(self, *events):
+        return J._retro_session_models(list(events))
+
+    def test_a_resumed_session_takes_the_row_with_the_most_responses(self):
+        got = self.models(
+            _event(1, _ended("s1", [(SONNET, 20)], complete=False)),
+            _event(2, _ended("s1", [(OPUS, 5), (SONNET, 4)])),
+        )["s1"]
+        self.assertEqual((got.model, got.multi, got.cut), (SONNET, False, True))
+
+    def test_the_newest_row_wins_a_tie(self):
+        got = self.models(
+            _event(2, _ended("s1", [(SONNET, 3), (OPUS, 3)], complete=False)),
+            _event(1, _ended("s1", [(OPUS, 6)])),
+        )["s1"]
+        self.assertEqual((got.model, got.multi, got.cut), (SONNET, True, True))
+
+    def test_the_first_entry_wins_a_tie_inside_a_row(self):
+        got = self.models(_event(1, _ended("s1", [(OPUS, 3), (SONNET, 3)])))["s1"]
+        self.assertEqual(got.model, OPUS)
+        self.assertTrue(got.multi)
+
+    def test_a_row_with_no_valid_entry_is_unknown(self):
+        cases = {
+            "no models": {"session": "s1", "reason": "other", "complete": True},
+            "an empty list": _ended("s1", []),
+            "no list": dict(_ended("s1"), models={"id": OPUS, "responses": 3}),
+            "only bad entries": dict(_ended("s1"), models=[
+                OPUS, {"id": OPUS}, {"responses": 3}, {"id": OPUS, "responses": -1},
+                {"id": OPUS, "responses": True}, {"id": OPUS, "responses": 2.0},
+                {"id": OPUS, "responses": "3"}, {"id": 7, "responses": 3}]),
+        }
+        for case, data in cases.items():
+            with self.subTest(case=case):
+                self.assertEqual(self.models(_event(1, data))["s1"].model, "unknown")
+
+    def test_a_bad_responses_value_is_skipped(self):
+        got = self.models(_event(1, dict(_ended("s1"), models=[
+            {"id": OPUS, "responses": True}, {"id": OPUS, "responses": -9},
+            {"id": SONNET, "responses": 1}])))["s1"]
+        self.assertEqual((got.model, got.multi), (SONNET, False))
+
+    def test_a_stored_id_passes_the_rule_again(self):
+        for stored, model in ((SONNET_PROFILE, SONNET), ("claude-haiku-4-5@20251001",
+                                                         "claude-haiku-4-5"),
+                              *((private, "other") for private in PRIVATE_IDS)):
+            with self.subTest(stored=stored[:60]):
+                got = self.models(_event(1, _ended("s1", [(stored, 4)])))["s1"]
+                self.assertEqual(got.model, model)
+
+    def test_only_the_meta_streams_rows_with_a_session_count(self):
+        got = self.models(
+            _event(1, _ended("s1", [(OPUS, 4)]), stream=A),
+            _event(2, _ended("", [(OPUS, 4)])),
+            _event(3, dict(_ended("s1", [(OPUS, 4)]), session=7)),
+            _event(4, _ended("s2", [(OPUS, 4)]), etype="session-started"),
+        )
+        self.assertEqual(got, {})
+
+
+class TestRetroByModel(RetroCase):
+    """The split (FR-012 to FR-017, SC-008 to SC-010)."""
+
+    def test_the_json_counts_of_both_windows(self):
+        db = self.fixture(rows=MODEL_ROWS)
+        proc = retro(db, *WINDOW_ARGS, "--json")
+        self.assertEqual(proc.returncode, OK, proc.stderr)
+        journal, = json.loads(proc.stdout)["journals"]
+        for window, want in (("now", MODEL_NOW), ("previous", MODEL_PREVIOUS)):
+            got = journal[window]["by_model"]
+            for model, counts in want["models"].items():
+                with self.subTest(window=window, model=model):
+                    self.assertEqual(got["models"].get(model), counts)
+            self.assertEqual(got, want)
+        self.assertEqual(journal["now"]["sessions"], 6)
+        self.assertEqual(journal["previous"]["sessions"], 2)
+
+    def test_the_counts_in_process_match_the_command(self):
+        db = self.fixture(rows=MODEL_ROWS)
+        events, _ = J.read_events_read_only(db)
+        windows = J.retro_windows(SINCE, UNTIL, date(2026, 12, 8))
+        self.assertEqual(J.retro_counts(events, windows["window"])["by_model"], MODEL_NOW)
+        self.assertEqual(J.retro_counts(events, windows["previous"])["by_model"],
+                         MODEL_PREVIOUS)
+
+    def test_the_text_block_follows_the_existing_lines(self):
+        db = self.fixture(rows=MODEL_ROWS)
+        proc = retro(db, *WINDOW_ARGS)
+        self.assertEqual(proc.returncode, OK, proc.stderr)
+        lines = proc.stdout.splitlines()
+        self.assertEqual(lines[-len(MODEL_TEXT):], MODEL_TEXT)
+        self.assertTrue(lines[-len(MODEL_TEXT) - 1].startswith(
+            "  streams at the window's end: "), lines[-len(MODEL_TEXT) - 1])
+        self.assertEqual(len(lines), len(EXPECTED_TEXT.splitlines()) + len(MODEL_TEXT))
+
+    def test_a_cycle_counts_under_the_session_of_its_first_verdict(self):
+        rows = [
+            (A, "review-verdict", _verdict("not-ready"), "orchestrator@s1",
+             _ts("2026-11-02")),
+            (A, "review-verdict", _verdict("not-ready"), "orchestrator@s2",
+             _ts("2026-11-03")),
+            (A, "review-verdict", _verdict("ready"), "orchestrator@s2", _ts("2026-11-04")),
+            (META, "session-ended", _ended("s1", [(OPUS, 9)]), "hook", _ts("2026-11-05")),
+            (META, "session-ended", _ended("s2", [(SONNET, 9)]), "hook", _ts("2026-11-05")),
+        ]
+        events, _ = J.read_events_read_only(self.fixture(rows=rows))
+        window = J.retro_windows(SINCE, UNTIL, date(2026, 12, 8))["window"]
+        models = J.retro_counts(events, window)["by_model"]["models"]
+        self.assertEqual(models[OPUS]["review"], {"cycles": 1, "first_verdict": 0})
+        self.assertEqual(models[SONNET]["review"], {"cycles": 0, "first_verdict": 0})
+
+    def test_a_journal_with_no_model_row_is_unchanged(self):
+        """SC-009: the text of 0.58.0 byte for byte, and `by_model` empty."""
+        rows = FIXTURE_ROWS + [
+            (META, "session-ended", {"session": "s1", "reason": "other",
+                                     "context_max": 5, "complete": True}, "hook",
+             _ts("2026-11-05")),
+            # A model row of a session with no work row.
+            (META, "session-ended", _ended("s-none", [(OPUS, 9)]), "hook",
+             _ts("2026-11-05")),
+        ]
+        for name, fixture_rows in (("plain", FIXTURE_ROWS), ("old rows", rows)):
+            with self.subTest(fixture=name):
+                db = self.fixture(name=f"{name}.db", rows=fixture_rows)
+                self.assertEqual(retro(db, *WINDOW_ARGS).stdout, EXPECTED_TEXT)
+                report = json.loads(retro(db, *WINDOW_ARGS, "--json").stdout)
+                journal, = report["journals"]
+                self.assertEqual(journal["now"], EXPECTED_NOW)
+                self.assertEqual(journal["previous"], EXPECTED_PREVIOUS)
+        empty = json.loads(retro(self.fixture(name="empty.db", rows=[]), *WINDOW_ARGS,
+                                 "--json").stdout)["journals"][0]
+        self.assertEqual((empty["now"]["by_model"], empty["previous"]["by_model"]),
+                         ({}, {}))
+        db = self.root / "marker.db"
+        init_journal(db)
+        insert_rows(db, marker_rows(1, 2))
+        drop_side_files(db)
+        marker = json.loads(retro(db, *WINDOW_ARGS, "--json").stdout)["journals"][0]
+        self.assertEqual(marker["now"]["by_model"], {})
+
+    def test_the_block_shows_when_only_the_previous_window_has_a_model(self):
+        rows = [(A, "deviation", {"note": "n"}, "orchestrator@s1", _ts("2026-10-25")),
+                (META, "session-ended", _ended("s1", [(OPUS, 9)]), "hook",
+                 _ts("2026-10-26"))]
+        db = self.fixture(rows=rows)
+        journal, = json.loads(retro(db, *WINDOW_ARGS, "--json").stdout)["journals"]
+        self.assertEqual(journal["now"]["by_model"], {})
+        self.assertEqual(set(journal["previous"]["by_model"]["models"]), {OPUS})
+        lines = retro(db, *WINDOW_ARGS).stdout.splitlines()
+        self.assertEqual(lines[-2], "  by model: sessions with more than one model 0 (0) · "
+                                    "cut rows 0 (0)")
+        self.assertTrue(lines[-1].startswith(f"    {OPUS} · sessions 0 (1) · "), lines[-1])
+
+    def test_no_private_id_and_no_plugin_value_is_printed(self):
+        """SC-010 and FR-017: rows written past the shape print only `other`."""
+        rows = []
+        for n, private in enumerate(PRIVATE_IDS):
+            session = f"{MARK}_session_{n}"
+            rows += [
+                (f"feature/{MARK}_{n}", "deviation", {"note": "n"},
+                 f"orchestrator@{session}", _ts("2026-11-05")),
+                (META, "session-ended",
+                 _ended(session, [(private, 9)], plugin=f"{MARK}_plugin_{n}"), "hook",
+                 _ts("2026-11-06")),
+            ]
+        db = self.fixture(rows=rows)
+        for form in ((), ("--json",)):
+            with self.subTest(form=form):
+                proc = retro(db, *WINDOW_ARGS, *form)
+                self.assertEqual(proc.returncode, OK, proc.stderr)
+                for leak in ("123456789012", "example-profile", "acme", "arn:", "x" * 41,
+                             "\x00", MARK.lower()):
+                    self.assertNotIn(leak, proc.stdout.lower())
+                    self.assertNotIn(leak, proc.stderr.lower())
+                self.assertIn("other", proc.stdout)
+        journal, = json.loads(retro(db, *WINDOW_ARGS, "--json").stdout)["journals"]
+        self.assertEqual(set(journal["now"]["by_model"]["models"]), {"other"})
+        self.assertEqual(journal["now"]["by_model"]["models"]["other"]["sessions"],
+                         len(PRIVATE_IDS))
 
 
 # --------------------------------------------------------------------------

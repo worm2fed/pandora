@@ -4,9 +4,11 @@ before it, for the project's journal (J1) and for other journals named by path (
 
 Counts only. The output holds counts, the labels J1, J2, the dates, the command's own
 words and the names the plugin itself defines (``DEVIATION_KINDS``, the vocabulary's
-types, the go gates, the ``UnobservedCause`` values, the lifecycles). It never holds a
-path, a stream name, a session id, an actor label or any text from a row. An error names
-the journal's label and a fixed reason, never the path or the text of an exception.
+types, the go gates, the ``UnobservedCause`` values, the lifecycles), and the session
+models: a model id that passed ``public_model_id`` on read, ``other`` and ``unknown``
+(ADR 0051 amendment). It never holds a path, a stream name, a session id, an actor
+label, a plugin version or any other text from a row. An error names the journal's label
+and a fixed reason, never the path or the text of an exception.
 
 Read-only. Each journal opens through ``store.read_events_read_only`` (``mode=ro``, then
 ``immutable=1``). Nothing is written and no event is recorded (ADR 0050): the previous
@@ -36,11 +38,13 @@ from typing import (
 
 from .vocab import (
     DEVIATION_KINDS, EVENT_VOCABULARY, FindingState, GATE_WAIVED, GoGate, InfraError,
-    OBSERVED_KEY, CONTRADICTED_KEY, SecurityReviewKind, UNOBSERVED_KEY, UnobservedCause,
-    UsageError,
+    META_STREAM, OBSERVED_KEY, CONTRADICTED_KEY, SecurityReviewKind, UNOBSERVED_KEY,
+    UnobservedCause, UsageError,
 )
+from .plugin import OTHER_MODEL, public_model_id
+from .text import _count_or_none
 from .store import _parse_ts, Event, read_events_read_only
-from .sessions import _actor_role
+from .sessions import _actor_role, event_session
 from .approval import _go_gate
 from .fold import fold_stream, is_work_stream, Lifecycle
 from .stats import _counted_sessions, _observed_key
@@ -59,11 +63,13 @@ class RetroGateSet(NamedTuple):
     left_out: Tuple[str, ...]
 
 
+RETRO_NO_GO_SPEND_CLOSE_OUT = RetroGateSet(
+    "no_go_spend_close_out", "go, spend and close-out gates out",
+    get_args(GoGate) + ("spend", "close-out"))
 RETRO_GATE_SETS: Tuple[RetroGateSet, ...] = (
     RetroGateSet("all", "all gates", ()),
     RetroGateSet("no_go", "go gates out", get_args(GoGate)),
-    RetroGateSet("no_go_spend_close_out", "go, spend and close-out gates out",
-                 get_args(GoGate) + ("spend", "close-out")),
+    RETRO_NO_GO_SPEND_CLOSE_OUT,
 )
 RETRO_COMMIT_GO_BUCKETS = ("0", "1", "2", "3+")
 # `Lifecycle` is live, dormant, terminal; the text prints it the other way round.
@@ -79,6 +85,37 @@ class RetroUnread(NamedTuple):
     """A journal that gave no events, and why."""
 
     reason: RetroReason
+
+
+# The model of a session with no usable `session-ended` row, and of an event with no
+# session. `other` is what `public_model_id` gives an id that fails the rule.
+RETRO_UNKNOWN_MODEL = "unknown"
+RETRO_OTHER_MODEL = OTHER_MODEL
+# The gate set the per-model split counts (the set the `retro` skill reads).
+RETRO_MODEL_GATE_SET = RETRO_NO_GO_SPEND_CLOSE_OUT
+
+
+class RetroSessionModel(NamedTuple):
+    """A session's model from its chosen `session-ended` row: the top entry's id after
+    the public-id rule, whether the row has more than one valid entry, whether it is
+    cut, and its counted responses (the sum of its valid entries)."""
+
+    model: str
+    multi: bool
+    cut: bool
+    responses: int
+
+
+class RetroCycle(NamedTuple):
+    """A closed review cycle: the row of its first verdict, and its verdicts in order."""
+
+    first: Event
+    verdicts: List[Any]
+
+
+class RetroCycles(NamedTuple):
+    closed: List[RetroCycle]
+    open_runs: int
 
 
 # --------------------------------------------------------------------------
@@ -237,12 +274,37 @@ def _retro_decisions(history: Dict[str, List[Event]], inside: Set[int]) -> Dict[
     return counts
 
 
-def _retro_review(window_streams: Dict[str, List[Event]]) -> Dict[str, Any]:
-    closed: List[List[Any]] = []
-    open_runs = verdict_rows = feedback = 0
-    findings = dict.fromkeys(get_args(FindingState), 0)
+def _retro_closed_cycles(window_streams: Dict[str, List[Event]]) -> RetroCycles:
+    """The closed review cycles of the window's streams, each with its first verdict
+    row, and the runs left open at a stream's end. A cycle is a run of verdicts that a
+    `ready` closes; a verdict on the built-in security review is no part of it."""
+    closed: List[RetroCycle] = []
+    open_runs = 0
     for rows in window_streams.values():
         run: List[Any] = []
+        first: Optional[Event] = None
+        for event in rows:
+            if (event.type != "review-verdict"
+                    or _retro_security_kind(event.data) == "builtin"):
+                continue
+            verdict = event.data.get("verdict")
+            if first is None:
+                first = event
+            run.append(verdict)
+            if verdict == "ready":
+                closed.append(RetroCycle(first, run))
+                run, first = [], None
+        if run:
+            open_runs += 1
+    return RetroCycles(closed, open_runs)
+
+
+def _retro_review(window_streams: Dict[str, List[Event]]) -> Dict[str, Any]:
+    cycles = _retro_closed_cycles(window_streams)
+    closed = [cycle.verdicts for cycle in cycles.closed]
+    verdict_rows = feedback = 0
+    findings = dict.fromkeys(get_args(FindingState), 0)
+    for rows in window_streams.values():
         last: Dict[str, str] = {}
         for event in rows:
             if event.type == "review-feedback":
@@ -253,18 +315,8 @@ def _retro_review(window_streams: Dict[str, List[Event]]) -> Dict[str, Any]:
                     for key, state in dispositions.items():
                         if isinstance(state, str) and state in findings:
                             last[key] = state
-            if event.type != "review-verdict":
-                continue
-            verdict_rows += 1
-            if _retro_security_kind(event.data) == "builtin":
-                continue
-            verdict = event.data.get("verdict")
-            run.append(verdict)
-            if verdict == "ready":
-                closed.append(run)
-                run = []
-        if run:
-            open_runs += 1
+            if event.type == "review-verdict":
+                verdict_rows += 1
         for state in last.values():
             findings[state] += 1
     return {
@@ -274,7 +326,7 @@ def _retro_review(window_streams: Dict[str, List[Event]]) -> Dict[str, Any]:
         "past_two": sum(1 for cycle in closed if len(cycle) > 2),
         "longest": max((len(cycle) for cycle in closed), default=0),
         "third_not_ready": sum(1 for cycle in closed if cycle.count("not-ready") >= 3),
-        "open_runs": open_runs,
+        "open_runs": cycles.open_runs,
         "findings": findings,
         "precision": _retro_share(findings["fixed"],
                                   findings["fixed"] + findings["rejected"]),
@@ -368,6 +420,112 @@ def _retro_lifecycles(history: Dict[str, List[Event]], end: datetime) -> Dict[st
     return counts
 
 
+# --------------------------------------------------------------------------
+# The split by session model (ADR 0051 amendment, #142)
+# --------------------------------------------------------------------------
+
+
+def _retro_model_entries(data: Dict[str, Any]) -> List[Tuple[str, int]]:
+    """A row's valid `models` entries: an object whose `id` is a string and whose
+    `responses` is a count. Any other entry is skipped."""
+    models = data.get("models")
+    if not isinstance(models, list):
+        return []
+    entries: List[Tuple[str, int]] = []
+    for entry in models:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        responses = _count_or_none(entry.get("responses"))
+        if responses is not None:
+            entries.append((entry["id"], responses))
+    return entries
+
+
+def _retro_session_models(events: Sequence[Event]) -> Dict[str, RetroSessionModel]:
+    """Per session, its model from the meta stream's `session-ended` rows among EVENTS,
+    whatever the window: the end row comes after the session's events, so a recount
+    stays stable. A resumed session takes the row with the most counted responses, the
+    newest on a tie. The model is the entry with the most responses, the first on a tie,
+    after the public-id rule again; a row with no valid entry gives `unknown`."""
+    chosen: Dict[str, RetroSessionModel] = {}
+    ended = [e for e in events if e.stream == META_STREAM and e.type == "session-ended"]
+    for event in sorted(ended, key=lambda e: e.seq):
+        session = event.data.get("session")
+        if not isinstance(session, str) or not session:
+            continue
+        entries = _retro_model_entries(event.data)
+        responses = sum(count for _, count in entries)
+        known = chosen.get(session)
+        if known is not None and responses < known.responses:
+            continue
+        model = RETRO_UNKNOWN_MODEL
+        if entries:
+            model = public_model_id(max(entries, key=lambda entry: entry[1])[0])
+        chosen[session] = RetroSessionModel(
+            model=model, multi=len(entries) > 1,
+            cut=event.data.get("complete") is False, responses=responses)
+    return chosen
+
+
+def _retro_model_of(session: Optional[str],
+                    models: Dict[str, RetroSessionModel]) -> str:
+    known = models.get(session) if session else None
+    return known.model if known is not None else RETRO_UNKNOWN_MODEL
+
+
+def _retro_model_counts(own: Sequence[Event], cycles: Sequence[RetroCycle],
+                        sessions: int, history: Dict[str, List[Event]]) -> Dict[str, Any]:
+    """One model's counts: from its rows OWN, its closed review CYCLES and its counted
+    SESSIONS. With no rows, no cycles and 0 sessions, the zero entry of a model that
+    a window does not hold."""
+    verify = _retro_verify(own)
+    deviations = _retro_deviations(own)
+    return {
+        "sessions": sessions,
+        "verify": {key: verify[key]
+                   for key in ("rows", "recorded", "observed", "observed_share")},
+        "review": {"cycles": len(cycles),
+                   "first_verdict": sum(1 for c in cycles if len(c.verdicts) == 1)},
+        "deviations": {key: deviations[key] for key in ("total", "no_kind", "by_kind")},
+        "decisions": _retro_decisions(
+            history, {event.seq for event in own})[RETRO_MODEL_GATE_SET.key],
+    }
+
+
+def _retro_by_model(events: Sequence[Event], history: Dict[str, List[Event]],
+                    window_streams: Dict[str, List[Event]],
+                    rows: Sequence[Event]) -> Dict[str, Any]:
+    """The window's counts per session model (FR-013, FR-014); empty when no row of the
+    window has a model other than `unknown`."""
+    models = _retro_session_models(events)
+    rows_of: Dict[str, List[Event]] = {}
+    for event in rows:
+        model = _retro_model_of(event_session(event), models)
+        rows_of.setdefault(model, []).append(event)
+    if set(rows_of) <= {RETRO_UNKNOWN_MODEL}:
+        return {}
+    sessions_of: Dict[str, int] = {}
+    counted = _counted_sessions(rows)
+    for session in counted:
+        model = _retro_model_of(session, models)
+        sessions_of[model] = sessions_of.get(model, 0) + 1
+    cycles_of: Dict[str, List[RetroCycle]] = {}
+    for cycle in _retro_closed_cycles(window_streams).closed:
+        model = _retro_model_of(event_session(cycle.first), models)
+        cycles_of.setdefault(model, []).append(cycle)
+    split = {
+        model: _retro_model_counts(rows_of.get(model, []), cycles_of.get(model, []),
+                                   sessions_of.get(model, 0), history)
+        for model in sorted(set(rows_of) | set(sessions_of))
+    }
+    return {
+        "models": split,
+        "multi_model_sessions": sum(1 for s in counted
+                                    if s in models and models[s].multi),
+        "cut_sessions": sum(1 for s in counted if s in models and models[s].cut),
+    }
+
+
 def retro_counts(events: Sequence[Event], window: Dict[str, Any]) -> Dict[str, Any]:
     """Every count of one window (FR-003 to FR-012), from the rows written before the
     window's end. Pure: no I/O. EVENTS are a journal's rows, any order, any stream."""
@@ -406,6 +564,7 @@ def retro_counts(events: Sequence[Event], window: Dict[str, Any]) -> Dict[str, A
         "go": _retro_go(history, window_streams, inside),
         "pr": _retro_pr(history, window_streams),
         "streams": _retro_lifecycles(history, end),
+        "by_model": _retro_by_model(events, history, window_streams, rows),
     }
 
 
@@ -588,6 +747,50 @@ def _retro_block(journal: Dict[str, Any], window: Dict[str, Any],
         "  streams at the window's end: "
         + " · ".join(f"{name} {pair('streams', name)}" for name in RETRO_LIFECYCLES),
     ]
+    return lines + _retro_model_block(now["by_model"], before["by_model"])
+
+
+def _retro_model_block(now: Dict[str, Any], before: Dict[str, Any]) -> List[str]:
+    """The `by model` lines (FR-016): none when neither window has a model other than
+    `unknown`. A model missing from a window counts 0 in it. Known ids first, by the
+    window's sessions, most first, then by name; then `other`; then `unknown`."""
+    if not now and not before:
+        return []
+    empty = _retro_model_counts([], [], 0, {})
+    now_models = now.get("models", {})
+    before_models = before.get("models", {})
+    tail = (RETRO_OTHER_MODEL, RETRO_UNKNOWN_MODEL)
+    names = sorted(
+        set(now_models) | set(before_models),
+        key=lambda name: (tail.index(name) + 1 if name in tail else 0,
+                          -now_models.get(name, empty)["sessions"], name))
+    lines = [f"  by model: sessions with more than one model "
+             f"{now.get('multi_model_sessions', 0)} "
+             f"({before.get('multi_model_sessions', 0)}) · cut rows "
+             f"{now.get('cut_sessions', 0)} ({before.get('cut_sessions', 0)})"]
+    for name in names:
+        a, b = now_models.get(name, empty), before_models.get(name, empty)
+
+        def pair(section: str, key: str) -> str:
+            return f"{a[section][key]} ({b[section][key]})"
+
+        def share(section: str, part: str, whole: str) -> str:
+            return (f"{_retro_percent(a[section][part], a[section][whole])} "
+                    f"({_retro_percent(b[section][part], b[section][whole])})")
+
+        decided = [_retro_percent(c["decisions"]["after"],
+                                  c["decisions"]["before"] + c["decisions"]["after"])
+                   for c in (a, b)]
+        lines.append(
+            f"    {name} · sessions {a['sessions']} ({b['sessions']}) · "
+            f"verify runs {pair('verify', 'rows')}, "
+            f"observed {share('verify', 'observed', 'recorded')} · "
+            f"review cycles {pair('review', 'cycles')}, "
+            f"at the first verdict {pair('review', 'first_verdict')} · "
+            f"deviations {pair('deviations', 'total')}, "
+            f"no kind {share('deviations', 'no_kind', 'total')} · "
+            f"user decisions, {RETRO_MODEL_GATE_SET.words}: before implement "
+            f"{pair('decisions', 'before')}, after {decided[0]} ({decided[1]})")
     return lines
 
 

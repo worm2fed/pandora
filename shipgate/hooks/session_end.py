@@ -4,11 +4,13 @@
 Claude Code waits for this hook at exit, at `/clear` and at an interactive `/resume`, and
 SessionEnd hooks share a 1.5 s budget (`core.json` sets no `timeout`, so the default stays).
 A project with no journal pays one stat walk: no stdin read, no transcript read, no
-process. In a journaled project the hook scans the transcript from the end backwards for
-at most SCAN_SECONDS and appends one `session-ended` row to the meta stream: the session
-id, the end reason, the maximum and the last context in tokens, and whether the whole
-transcript was read. Numbers only: no text, path or model of the transcript leaves the
-hook. It prints nothing and never blocks.
+manifest read, no process. In a journaled project the hook scans the transcript from the
+end backwards for at most SCAN_SECONDS and appends one `session-ended` row to the meta
+stream: the session id, the end reason, the maximum and the last context in tokens,
+whether the whole transcript was read, the responses per public model id, and the
+version in the plugin's own manifest (#142). Beside numbers, only model ids that pass
+`public_model_id` and that version leave the hook: no text, path, message id or other
+model id of the transcript. It prints nothing and never blocks.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import (  # noqa: E402
     append_event,
     likely_journaled,
+    plugin_version,
     read_hook_input,
     resolve_project,
     safe_main,
@@ -58,6 +61,8 @@ def main() -> None:
     if not isinstance(reason, str) or reason not in REASONS:
         reason = "other"
 
+    plugin = plugin_version()
+
     from _context import max_context
 
     scan = max_context(payload.get("transcript_path"), START + SCAN_SECONDS)
@@ -66,6 +71,10 @@ def main() -> None:
         data["context_max"] = scan.measure.maximum
         data["context_last"] = scan.measure.last
     data["complete"] = scan.complete
+    if scan.models:
+        data["models"] = [{"id": model, "responses": count}
+                          for model, count in scan.models]
+    data["plugin"] = plugin
 
     left = START + BUDGET_SECONDS - time.monotonic()
     if left < MIN_APPEND_SECONDS:

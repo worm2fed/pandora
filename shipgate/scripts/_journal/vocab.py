@@ -394,15 +394,27 @@ EVENT_SHAPES: Dict[str, EventShape] = {
     # Nothing is required, so an append of an older release still works.
     "flow-completed": {"strings": ["reason", "evidence", "url"]},
     "flow-abandoned": {"strings": ["reason", "evidence", "url"]},
-    # ADR 0051: the SessionEnd hook's row on the meta stream. Numbers only: the largest
-    # and the last context in tokens, absent when the scan found no usage record, and
-    # whether the scan read the whole transcript.
+    # ADR 0051: the SessionEnd hook's row on the meta stream. The largest and the last
+    # context in tokens, absent when the scan found no usage record, and whether the scan
+    # read the whole transcript. Amended by #142: `models`, the main thread's responses per
+    # public model id (`other` for any id the rule refused), absent when the scan counted
+    # none, and `plugin`, the version the hook ran from. Both optional, so a row written
+    # before 0.59.0 stays valid.
     "session-ended": {
         "required": ["session", "complete"],
         "enums": {"reason": list(get_args(SessionEndReason))},
-        "strings": ["session"],
+        "strings": ["session", "plugin"],
+        "max_chars": {"plugin": 40},
         "integers": ["context_max", "context_last"],
         "booleans": ["complete"],
+        "list_objects": {
+            "models": {
+                "required": ["id", "responses"],
+                "strings": ["id"],
+                "max_chars": {"id": 40},
+                "integers": ["responses"],
+            },
+        },
     },
     # ADR 0054: a lead's own record, on a lead stream only (`validate_gate`). `brief-sent`
     # names the child stream a session was briefed on.

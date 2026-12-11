@@ -52,6 +52,28 @@ RUNS_PARTS = ("shipgate", "runs")
 RUNS_FILE_BYTES = 256 * 1024
 # A `cd` word with one of these runs more than a `cd`, so its step stays in the key (#81).
 _SHELL_OPERATORS = frozenset(";|&<>()`")
+# ADR 0051, amended by #142: a transcript's model id is untrusted. Only the documented
+# public forms of these families pass, reduced to `claude-<family>-<major>[-<minor>]`.
+# A minor of 1 or 2 digits, so a date never reads as a minor; `[0-9]`, not `\d`, which
+# matches other scripts' digits. The last optional part is the literal 1M-context suffix
+# `[1m]`, once, after the date and the version tag.
+MODEL_FAMILIES = ("opus", "sonnet", "haiku", "fable")
+MODEL_ID_PATTERN = (
+    r"\A(?:us\.|eu\.|apac\.|global\.)?(?:anthropic\.)?"
+    r"(?P<core>claude-(?:" + "|".join(MODEL_FAMILIES) + r")-[0-9]{1,2}(?:-[0-9]{1,2})?)"
+    r"(?:[-@][0-9]{8})?(?:-v[0-9]{1,3}:[0-9]{1,3})?(?:\[1m\])?\Z"
+)
+MAX_MODEL_ID_CHARS = 200
+OTHER_MODEL = "other"
+_MODEL_ID_RE = None
+# The plugin's own manifest, read for the `session-ended` row's `plugin` (ADR 0051, amended
+# by #142) and the journal's meta. A read of more than MANIFEST_BYTES, or a version that
+# fails the pattern, gives UNKNOWN_VERSION. MAX_VERSION_CHARS is the shape's bound.
+MANIFEST_RELPATH = (".claude-plugin", "plugin.json")
+MANIFEST_BYTES = 64 * 1024
+MAX_VERSION_CHARS = 40
+VERSION_PATTERN = r"\A[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:[-+][0-9A-Za-z.-]{1,24})?\Z"
+UNKNOWN_VERSION = "unknown"
 
 
 def _session_id_re():
@@ -62,6 +84,58 @@ def _session_id_re():
 
         _SESSION_ID_RE = re.compile(SESSION_ID_PATTERN)
     return _SESSION_ID_RE
+
+
+def public_model_id(value):
+    """The core `claude-<family>-<major>[-<minor>]` of a public model id, or OTHER_MODEL.
+
+    Only a `str` of at most MAX_MODEL_ID_CHARS whose whole text matches MODEL_ID_PATTERN
+    passes, so a public id inside a longer private name gives OTHER_MODEL.
+    """
+    global _MODEL_ID_RE
+    if not isinstance(value, str) or len(value) > MAX_MODEL_ID_CHARS:
+        return OTHER_MODEL
+    if _MODEL_ID_RE is None:
+        import re
+
+        _MODEL_ID_RE = re.compile(MODEL_ID_PATTERN)
+    match = _MODEL_ID_RE.match(value)
+    return match.group("core") if match else OTHER_MODEL
+
+
+def plugin_version():
+    """The `version` of the manifest in the plugin root above this file, or
+    UNKNOWN_VERSION. The file is opened non-blocking and read only when it is a regular
+    file, so a FIFO or a device cannot hold the hook."""
+    import json
+    import re
+    import stat
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    fd = None
+    try:
+        fd = os.open(os.path.join(root, *MANIFEST_RELPATH), os.O_RDONLY | os.O_NONBLOCK)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return UNKNOWN_VERSION
+        raw = b""
+        while len(raw) <= MANIFEST_BYTES:
+            part = os.read(fd, MANIFEST_BYTES + 1 - len(raw))
+            if not part:
+                break
+            raw += part
+        if len(raw) > MANIFEST_BYTES:
+            return UNKNOWN_VERSION
+        manifest = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return UNKNOWN_VERSION
+    finally:
+        if fd is not None:
+            os.close(fd)
+    version = manifest.get("version") if isinstance(manifest, dict) else None
+    if (not isinstance(version, str) or len(version) > MAX_VERSION_CHARS
+            or not re.match(VERSION_PATTERN, version)):
+        return UNKNOWN_VERSION
+    return version
 
 
 def __getattr__(name):

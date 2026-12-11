@@ -301,7 +301,7 @@ branch), then the checked-out branch's. Every other stream goes into one count l
 | `authorize --gate commit\|publish --branch B [--subagent] --json` | the command gate's answer for a branch: `pass` or `hold`, the reason (`authorized`, `no-go`, `witness-waits` when the user's reply was no exact go and a confirming question is due, `no-stream`, `not-live`) and the refusal text. A ready verdict is no go |
 | `check --session ID [--json] [--record]` | what the flow still owes (the Stop hook's source): `findings`, the worklogs it `skipped` and why, and the `waivers` that would clear the findings. `--record` stamps the run as the last check: one `meta` value, no event |
 | `stats [--since ISO] [--stream S] [--json]` | events by actor, gate decisions by mode × who raised them, deviations (and by `kind`), verifies per task, review rounds. A trace section says per stream whether the style skills were named at implement and at review (`named`, `none`, `missing`), and which signal source fed route-and-map, design and review (`graph`, `regex`, `none`, `missing`); its totals answer "how often did the graph feed design and review". `go` counts the go records by marker (`dialog`, `shell`, `question`, `prompt`). The `obs` column shows the `verify-run` rows stored `observed: true` of those that carry the key, `ctr` the contradicted ones, and a footer line the share in total; `--json` gives `verify_observed`, `verify_unobserved`, `verify_contradicted`, `verify_unrecorded` and `verify_observed_share` per stream and in the totals, and `verify_unobserved_by`, the rows not observed counted by the cause they store, each of `no-session`, `no-log` and `unmatched` with 0 when none (ADR 0033). From the `session-ended` rows (ADR 0051), per stream and in the totals: `context_max_median`, the median maximum context of the flow sessions that have a measure (null when none); `context_measured` and `context_unmeasured`, which add up to `sessions`; `context_cut`, the measured sessions whose scan was cut. A resumed session counts once, with its largest maximum. The text output adds one totals line |
-| `retro [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--journal PATH …] [--json]` | the counts of a retro, for one window and the previous window of the same length (ADR 0048 to ADR 0050). The window is whole UTC days, both dates included; by default it is the 30 days that end today. The previous window ends the day before the window starts. Each window counts only the rows written before its end. J1 is the project's journal; each `--journal PATH` adds J2, J3 and so on, in the order given. Each journal prints as its own block with the same sections, and there is no sum across journals. The sections: events, work streams and sessions; forced events by type, with the forced `mr-opened` events apart; deviations, with no kind, per plugin kind, and the other kinds as one count of distinct kinds and one of rows; verify runs with the observed share; user decisions after implement in three gate sets; review cycles and findings; the gates that fired; repeated gos; PR streams by security verdict; streams by lifecycle at the window's end. Counts only, for every journal, J1 included: no path, stream name, session id, actor label or row text, so the output is safe to paste into a public issue. It opens each journal read-only, with `mode=ro` and then `immutable=1`, and it appends nothing: the trend is a recount of the previous window, not a stored event. `--json` prints one line: `window`, `previous` and `journals`, each journal with `label`, `now` and `previous`; a share is `null` when its denominator is 0. It exits 1 when a journal cannot be read or is not a shipgate journal, with the label and a fixed reason, never a path or a traceback, and 2 for a bad date or a `--since` after `--until`. When any journal cannot be read, J1 included, the command exits 1, prints no block and names every such journal. **The retro's counts** below defines its terms |
+| `retro [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--journal PATH …] [--json]` | the counts of a retro, for one window and the previous window of the same length (ADR 0048 to ADR 0050). The window is whole UTC days, both dates included; by default it is the 30 days that end today. The previous window ends the day before the window starts. Each window counts only the rows written before its end; the one exception is the map from a session to its model, which reads the `session-ended` rows of the whole journal, because a session's end row comes after its events. J1 is the project's journal; each `--journal PATH` adds J2, J3 and so on, in the order given. Each journal prints as its own block with the same sections, and there is no sum across journals. The sections: events, work streams and sessions; forced events by type, with the forced `mr-opened` events apart; deviations, with no kind, per plugin kind, and the other kinds as one count of distinct kinds and one of rows; verify runs with the observed share; user decisions after implement in three gate sets; review cycles and findings; the gates that fired; repeated gos; PR streams by security verdict; streams by lifecycle at the window's end. When either window has an event of a session with a known model, a `by model` block follows: the sessions with more than one model, the cut rows, and per session model the sessions, the verify runs with the observed share, the review cycles at the first verdict, the deviations with no kind, and the user decisions after implement with the go, spend and close-out gates left out (**The retro's counts** below). A journal with no model row prints no such block. Counts only, for every journal, J1 included: no path, stream name, session id, actor label, plugin version or row text, so the output is safe to paste into a public issue. The only model names it prints are the ids that pass the public-id rule again on read, `other` and `unknown`. It opens each journal read-only, with `mode=ro` and then `immutable=1`, and it appends nothing: the trend is a recount of the previous window, not a stored event. `--json` prints one line: `window`, `previous` and `journals`, each journal with `label`, `now` and `previous`; a share is `null` when its denominator is 0. Each window holds `by_model`: an empty object when no event of the window has a known model, else `models` (per session model: `sessions`, `verify`, `review`, `deviations` with `by_kind`, `decisions`), `multi_model_sessions` and `cut_sessions`. It exits 1 when a journal cannot be read or is not a shipgate journal, with the label and a fixed reason, never a path or a traceback, and 2 for a bad date or a `--since` after `--until`. When any journal cannot be read, J1 included, the command exits 1, prints no block and names every such journal. **The retro's counts** below defines its terms |
 | `streams --open \| --dormant [--json]` | one line per open (or dormant) stream: lifecycle, phase (`lead` for a lead stream, ADR 0055), last event, idle days, the PR/MR URL, and the ownership mark when `CLAUDE_CODE_SESSION_ID` names another session than the last writer. `--json` rows carry `kind` |
 | `log`, `streams`, `init`, `doctor`, `export`, `import` | plumbing: the raw event log, the streams and their versions, schema, health, portability. `session` is retired: it reads and writes nothing, and a later release removes it. `doctor` also reports the settings file's `version` and its `stray_keys`, the keys that `settings.schema.json` does not name (the JSON key is still `sidecar`), and `settings`: each problem the settings resolver finds, each legacy line (in the project's, the nested repos' and the user's configs), each settings file inside a nested repo, and the grace date. None of them changes the exit code. It also reports `stop_gate`: the last recorded check (time, session, findings, skipped) and the last block, and `evidence`: the evidence root, the size, file count and oldest file of this project and of the whole root, what the next prune would delete, and the entries it refuses, and `runs`: the run log root (ADR 0032), its file count, size and oldest file, what the next prune deletes after 7 days, and the entries it refuses. It deletes nothing |
 
@@ -540,10 +540,28 @@ context of the flow sessions, so the `handoff` cap can be set from data. The **S
 hook** records it. When a session of a journaled project ends (exit, `/clear`, an
 interactive `/resume`, logout, SIGTERM), the hook reads the session's transcript from the
 end backwards and appends one `session-ended` row to the meta stream `shipgate`:
-`{"session", "reason", "context_max", "context_last", "complete"}`. The maximum is taken
-over every main-thread response, the responses before a compaction included, with the
-nudge's measure (input, cache-creation and cache-read tokens). The row holds numbers and
-the session id only: no text of the transcript, no model, no path.
+`{"session", "reason", "context_max", "context_last", "complete", "models", "plugin"}`. The
+maximum is taken over every main-thread response, the responses before a compaction
+included, with the nudge's measure (input, cache-creation and cache-read tokens). The row
+holds numbers, the session id, public model ids and the plugin version only: no text of
+the transcript, no path, no message id.
+- **The session's models (amended by #142).** `models` lists the models of the main
+  thread's responses, each with a count: `[{"id": "claude-opus-5-5", "responses": 212}]`.
+  A response is one message id. The list is sorted by count, most first, and holds at most
+  4 entries; with more models, the 3 largest stay and the rest sum into one `other` entry.
+  `models` is absent when the scan counted no response. A cut scan counts only the part it
+  read.
+- **Only a public model id is stored.** An id passes the public-id rule only when the whole
+  string is `claude-<family>-<major>[-<minor>]`, with a family of `opus`, `sonnet`, `haiku`
+  or `fable`. A region prefix (`us.`, `eu.`, `apac.`, `global.`), `anthropic.`, a date
+  (`-YYYYMMDD` or `@YYYYMMDD`), a version tag (`-v<N>:<N>`) and a literal `[1m]` are cut
+  first. Every other
+  value is stored as `other`: an inference-profile ARN, a gateway alias, a private name
+  around a public id. So no account number or deployment name reaches the journal. A new
+  model family reads as `other` until a release adds it.
+- **The plugin version.** `plugin` holds the version in the plugin's own
+  `.claude-plugin/plugin.json` beside the running hook, or `"unknown"` when that file is
+  missing, too large, not a regular file, or holds no version of the form `0.59.0`.
 - **It never holds the session past its budget.** The hook sets no `timeout`, so Claude
   Code's 1.5 s budget for SessionEnd hooks stays. The scan stops 0.8 s after the hook
   starts, and the row then says `complete: false`: its maximum is a lower bound. On the
@@ -554,8 +572,8 @@ the session id only: no text of the transcript, no model, no path.
   always exits 0.
 - **No journal, no cost.** In a project with no shipgate sidecar, the hook does one
   directory walk and exits before it reads its input. In a project whose sidecar says
-  `"db": null`, it also reads its input and the sidecar. In both, it reads no transcript,
-  starts no process and writes no file.
+  `"db": null`, it also reads its input and the sidecar. In both, it reads no transcript
+  and no plugin manifest, starts no process and writes no file.
 - A session that is killed (SIGKILL) or crashes records nothing. `stats` counts it as
   unmeasured, so the loss shows.
 
@@ -637,6 +655,13 @@ counts need a definition:
 - **A go** is a go row that is user-marked and has the actor role `user`: the rule that the
   command gate reads. `stats` counts the go rows by marker with no role check, so it can
   count more gos.
+- **A session's model** (#142) comes from its `session-ended` rows, whatever the window. A
+  resumed session takes the row with the most counted responses, the newest on a tie. The
+  model is the entry with the most responses, after the public-id rule again, so a row
+  written past the shape prints `other`. A session with no such row is `unknown`, and so
+  is an event with no session. An event counts under its session's model, and a review
+  cycle under the model of its first verdict's session. A cut row keeps its top id and
+  counts in `cut rows`.
 
 Three lines of the command give measures 1 to 3 of #37's definition of done. Measure 1 is
 the forced events, with the forced `mr-opened` events. Measure 2 is the observed share of
