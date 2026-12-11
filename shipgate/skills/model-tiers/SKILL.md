@@ -80,7 +80,7 @@ skip it when it doesn't. The sink-to-Sonnet rule still applies either way.
 - **Send mid-flight course corrections with SendMessage** to the running worker. Don't kill
   and respawn a worker that just needs a directive.
 - **Don't idle while workers run.** Their build time is your cheapest design time. Design the
-  next round/issue with the user (see the `feature` skill's pipelining rules). Answer
+  next round/issue with the user (see the `flow` skill's pipelining rules). Answer
   architecture questions. Triage the ledger. Interact with workers at natural boundaries via
   SendMessage. Never poll them.
 - **Environment repair is yours, between rounds.** This covers clean installs, test-DB

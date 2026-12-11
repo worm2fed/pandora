@@ -1,9 +1,9 @@
 ---
-name: feature
+name: flow
 description: Orchestrator of the gate-driven flow for a feature or a bug. Finds the phase from the flow journal or the artifacts on disk and routes to the phase skill. Use when the user starts a feature or bug, asks "what's next", resumes work, invokes /shipgate, says the PR or MR merged (it computes the close-out), or asks to close or sweep stale streams. Not for a standalone question that one phase skill answers.
 ---
 
-# Feature orchestrator
+# Flow orchestrator
 
 You coordinate the lean feature flow. You don't do the deep work yourself. You find out
 *where the work stands* and *what should happen next*, and you *route to the phase skill that
@@ -175,53 +175,11 @@ How you explore depends on the work. Don't reach for the explorer fan by reflex:
 - **Feature / non-trivial new work → the parallel explorer fan** (below). Here broad,
   multi-lens grounding pays off.
 
-For a feature, do it the feature-dev way:
-
-1. Dispatch **2-3 `code-explorer` agents in parallel**, each with a *different lens*. Example
-   lenses: a precedent or similar feature, the architecture and abstractions of the area, the
-   current implementation you'll change, the relevant data flow. Distinct lenses find more
-   than three explorers that all look the same way.
-2. When they return, **read the files they flag yourself**. Don't design or plan from their
-   summaries. The explorers locate; you build the real understanding from the actual code.
-   This is what keeps Clarify and Design honest.
-3. Carry that grounded context (plus the impact map) into Clarify.
-
-Subagents don't read the config files themselves. So paste the config excerpts they need
-into each explorer brief (e.g. the knowledge base's stores to recall from, the
-security-sensitive areas).
-
-A brief may also carry the risk-signal table for the area it dispatches into
-(`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/signals.py" hotspots <area> --by-dir 2`). Decide per
-dispatch. The table is context about which code is hot or load-bearing. It is not an
-instruction to rank findings by it. The same goes for the workflow path's `brief`. If the
-signals are unavailable (see the JSON's `reason`, `trajectory.reason`, `structure.reason`),
-leave the table out.
-
-The code graph is available when a signals call in this flow returned `structure.source`
-`graph`. A `code_graph` setting of `off` means it is absent. When it is available,
-the brief names three graph commands as the explorer's first move, before grep:
-
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/signals.py" graph --repo <repo> explore <words>
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/signals.py" graph --repo <repo> node <symbol|file>
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/signals.py" graph --repo <repo> --json callers <symbol>
-```
-
-The brief also says that an `explore` or `node` result counts as a Read of the files it
-prints, so the explorer does not Read them again. The same goes for the workflow path's
-`brief`. When the code graph is absent, the brief says nothing about codegraph.
-
-Some lenses must read code other than the working tree. Examples: `origin/<integration>` for a
-staleness check of a dormant design, another branch, the history of a file. Such a lens names
-the ref in its prompt, and you run `git fetch` **before** you dispatch. Explorers read refs
-with read-only git (`git show <ref>:<path>`, `log`, `diff`, `grep`). They never fetch or
-check out themselves.
-
-Scale it. A one-service change may need one light explorer or none. A cross-cutting feature
-warrants the full 2-3.
+For a feature's explorer fan, read
+`${CLAUDE_PLUGIN_ROOT}/skills/flow/references/explore-fan.md` before you dispatch.
 
 When the `orchestration.explore` setting is `workflow` (the default is `agents`), read
-`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.md` before the fan and run it
+`${CLAUDE_PLUGIN_ROOT}/skills/flow/references/explore-workflow.md` before the fan and run it
 through the `Workflow` tool as that file says.
 
 ## Detect state, then route
@@ -321,7 +279,7 @@ source in the status brief's `settings:` line and in `journal.py config`.
 ## Close-out
 
 When the user says the MR/PR merged, or a watcher's `merged` event names the stream, read
-`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/close-out.md` and run its steps; a sweep of
+`${CLAUDE_PLUGIN_ROOT}/skills/flow/references/close-out.md` and run its steps; a sweep of
 dormant streams follows the same file.
 
 ## Scale ceremony to the change
@@ -354,6 +312,6 @@ Then the user can pull you back if they wanted more rigor.
 ## Epic mode — one issue at a time
 
 When the work is an epic of child issues, read
-`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/epic-mode.md` before you take the first child
+`${CLAUDE_PLUGIN_ROOT}/skills/flow/references/epic-mode.md` before you take the first child
 issue, at each round boundary (an issue merges or the next one starts), and before you queue
 a design ahead.

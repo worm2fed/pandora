@@ -1,13 +1,13 @@
 # The explore fan through the Workflow tool
 
-> Read by `feature` when the `orchestration.explore` setting is `workflow`, before the
+> Read by `flow` when the `orchestration.explore` setting is `workflow`, before the
 > explore fan.
 
 When the `orchestration.explore` setting is `workflow` (the default is `agents`), run that
 fan through the `Workflow` tool instead:
 
 - Copy the script; do not Read it. Run one Bash `cp` of
-  `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.js` into the scratchpad
+  `${CLAUDE_PLUGIN_ROOT}/skills/flow/references/explore-workflow.js` into the scratchpad
   directory that your session's environment names, as `shipgate-explore-workflow.js`.
   `CLAUDE_PLUGIN_ROOT` is not set in Bash: write the plugin root as an absolute path, the
   part before `skills/` in the path you read this file from. Quote both paths.
@@ -34,8 +34,8 @@ throws before any agent runs.
 A return that carries `aborted` means every lens explorer died and the run explored nothing.
 Treat it as the degradation case, not as "there was nothing to find".
 
-Step 2 of the explorer fan in `SKILL.md` is unchanged and non-negotiable: **you still read
-those files yourself**. The workflow locates; you build the understanding. A lens prompt that
-reads another ref follows the fetch-first rule in `SKILL.md`. If `Workflow` is unavailable or
+Step 2 of the explorer fan in `explore-fan.md` is unchanged and non-negotiable: **you still
+read those files yourself**. The workflow locates; you build the understanding. A lens prompt
+that reads another ref follows the fetch-first rule in `explore-fan.md`. If `Workflow` is unavailable or
 the user refuses the call, run the explorer fan of `SKILL.md` and record a `deviation` with
 `kind: workflow-fallback`.

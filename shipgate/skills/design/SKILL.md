@@ -79,7 +79,7 @@ honest. Present to the user:
   recommendation. "Here are three options, you decide" wastes the analysis you just did.
 
 **Executive mode** (the `autonomy` setting is `executive`): Escalate to the user, with
-`AskUserQuestion`, only in the cases `feature`'s executive contract names. The reversibility
+`AskUserQuestion`, only in the cases `flow`'s executive contract names. The reversibility
 lens below finds one of them, and an approach you genuinely can't rank is another. The ADR in
 Step 3 is the record; note that it was an executive decision. Present the committed choice and
 its rationale in the phase summary, so the user can veto it.
@@ -244,7 +244,7 @@ list the stream, open it in the same `--batch`. Put a `flow-started` line first 
 form, see `verify`).
 
 In epic mode, before you queue a design, commit a queued one or record that a merge
-invalidated one, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/epic-mode.md`. It holds
+invalidated one, read `${CLAUDE_PLUGIN_ROOT}/skills/flow/references/epic-mode.md`. It holds
 the `design-queued` and `design-invalidated` records and the `issue` key they share with
 `design-committed`.
 A missing or unreadable database is an infrastructure failure, not a reason to skip the

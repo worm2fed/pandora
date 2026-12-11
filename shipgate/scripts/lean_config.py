@@ -385,6 +385,7 @@ BOILERPLATE_SENTENCES = frozenset({
     "`workflow` runs that phase's fan-out through the `Workflow` tool and a script bundled with the plugin: the fan becomes deterministic (fixed lenses, in-script dedupe) and the raw reviewer/explorer reports never land in the orchestrator's context — findings come back schema-typed and deduped across lenses, and the coordinator reads only that return",
     "`workflow` runs that phase's fan-out through the `Workflow` tool and a script bundled with the plugin: the fan becomes deterministic (fixed lenses, in-script dedupe) and the raw reviewer/explorer reports never land in the orchestrator's context — findings come back schema-typed and deduped across lenses, and the orchestrator reads only that return",
     'feature, resume detection: a watcher event naming an issue is a valid resume trigger',
+    'flow, resume detection: a watcher event naming an issue is a valid resume trigger',
     "review, after opening the MR/PR: if this work is now blocked on someone else's request, or has follow-up work gated on this one merging, register it with the watcher's watch list",
     "review, after opening the MR: if this work is now blocked on someone else's MR, or has follow-up work gated on this MR merging, register it with the watcher's watch list",
     'the built-in defaults noted per section',
@@ -412,6 +413,7 @@ BOILERPLATE_SENTENCES = frozenset({
     'The code graph is the `code_graph` setting',
     'Default when absent: no extra escalations',
     'The mode is the `autonomy` setting: `ask` (the default) sends every gate question to the user; `executive` lets the orchestrator answer routine gate questions itself, record them and escalate the rest, by the executive contract in the `feature` skill',
+    'The mode is the `autonomy` setting: `ask` (the default) sends every gate question to the user; `executive` lets the orchestrator answer routine gate questions itself, record them and escalate the rest, by the executive contract in the `flow` skill',
 })
 
 # Catalogued sentences with a variable part, matched whole against a normalised sentence.

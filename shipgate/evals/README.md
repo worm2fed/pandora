@@ -488,7 +488,7 @@ stage 0 passes and the user approves the spend.
 
 ## Backlog
 
-- **Multi-turn flows** — `feature` (start path: branch + confirm), `workspace`, `implement`,
+- **Multi-turn flows** — `flow` (start path: branch + confirm), `workspace`, `implement`,
   `setup`, `model-tiers`. A single-prompt eval only measures "did it ask the right first
   question"; testing them properly needs a scripted multi-turn harness (a pre-answered second
   turn: "yes, that branch", an answered clarify question, a worker brief observed). Not

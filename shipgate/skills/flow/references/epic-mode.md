@@ -1,6 +1,6 @@
 # Epic mode — one issue at a time
 
-> Read by `feature` when the work is an epic of child issues: before the first child issue, at
+> Read by `flow` when the work is an epic of child issues: before the first child issue, at
 > each round boundary and before a design is queued ahead. Read by `design` before it queues a
 > design, commits a queued one or records that a merge invalidated one.
 

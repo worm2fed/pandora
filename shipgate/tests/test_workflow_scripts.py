@@ -19,7 +19,7 @@ from pathlib import Path
 
 SHIPGATE = Path(__file__).resolve().parent.parent
 REVIEW = SHIPGATE / "skills" / "review" / "references" / "review-workflow.js"
-EXPLORE = SHIPGATE / "skills" / "feature" / "references" / "explore-workflow.js"
+EXPLORE = SHIPGATE / "skills" / "flow" / "references" / "explore-workflow.js"
 NODE = shutil.which("node")
 
 HARNESS = r"""

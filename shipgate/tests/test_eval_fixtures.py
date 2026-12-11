@@ -386,7 +386,7 @@ PROBES = {
     "83-verify-tell-me-done": {"skill": "verify", "fires": True},
     "84-review-re-review-fix": {"skill": "review", "fires": True},
     "85-kb-recall-probe": {"skill": "knowledge-base", "fires": True},
-    "86-feature-resume": {"skill": "feature", "fires": True},
+    "86-feature-resume": {"skill": "flow", "fires": True},
 }
 
 HARNESS_FILES = ("prompt.md", "case.yaml", "graders")
@@ -433,6 +433,12 @@ class TestProbeCases(unittest.TestCase):
             with self.subTest(case=name):
                 got = json.loads((EVALS / name / "probe.json").read_text(encoding="utf-8"))
                 self.assertEqual(got, want)
+
+    def test_every_probe_names_a_skill_of_the_plugin(self):
+        """#137: a renamed skill leaves no probe.json behind that names the old one."""
+        for name, want in PROBES.items():
+            with self.subTest(case=name):
+                self.assertTrue((EVALS.parent / "skills" / want["skill"] / "SKILL.md").is_file())
 
     def test_probe_py_accepts_every_probe_json(self):
         probe = load_module("shipgate_probe_fixtures", EVALS / "probe.py")

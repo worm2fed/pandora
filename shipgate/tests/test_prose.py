@@ -8,7 +8,7 @@ The config layering rule (ADR 0018) has two homes, the template's header and the
 Configuration section; every skill that reads the config cites them with one shared callout.
 That callout also says where a setting comes from (ADR 0028): the status brief's `settings:`
 line or `journal.py config`, never `shipgate.md` (PRD SC-001).
-`model-tiers` holds the built-in worker discipline, and `feature` holds the executive
+`model-tiers` holds the built-in worker discipline, and `flow` holds the executive
 contract that `clarify`, `design`, `setup` and the glossary cite.
 """
 
@@ -32,7 +32,7 @@ SURFACES = [
     "skills/clarify/SKILL.md",
     "skills/design/SKILL.md",
     "skills/implement/SKILL.md",
-    "skills/feature/SKILL.md",
+    "skills/flow/SKILL.md",
     "skills/knowledge-base/SKILL.md",
     "skills/model-tiers/SKILL.md",
     "skills/retro/SKILL.md",
@@ -142,7 +142,7 @@ CONFIG_READERS = (
     "commands/shipgate.md",
     "skills/clarify/SKILL.md",
     "skills/design/SKILL.md",
-    "skills/feature/SKILL.md",
+    "skills/flow/SKILL.md",
     "skills/implement/SKILL.md",
     "skills/knowledge-base/SKILL.md",
     "skills/model-tiers/SKILL.md",
@@ -301,16 +301,16 @@ class TestBuiltInWorkerDiscipline(unittest.TestCase):
 
 
 class TestExecutiveContract(unittest.TestCase):
-    CITE = "`feature`'s executive contract"
+    CITE = "`flow`'s executive contract"
 
-    def test_feature_owns_the_contract(self):
-        body = flat(section((SHIPGATE / "skills/feature/SKILL.md").read_text(), "## The executive contract"))
+    def test_flow_owns_the_contract(self):
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(), "## The executive contract"))
         for phrase in ("one-way door", "scope", "Security-sensitive", "50/50", "Extra escalations",
                        "Assumptions (executive)", "gate-decision", "raised_by: orchestrator"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
 
-    def test_clarify_and_design_cite_feature_instead_of_listing_the_cases(self):
+    def test_clarify_and_design_cite_flow_instead_of_listing_the_cases(self):
         parts = {
             "clarify": section((SHIPGATE / "skills/clarify/SKILL.md").read_text(), "### Executive mode (the `autonomy` setting is `executive`)"),
             "design": paragraph((SHIPGATE / "skills/design/SKILL.md").read_text(), "**Executive mode**"),
@@ -322,22 +322,22 @@ class TestExecutiveContract(unittest.TestCase):
                 self.assertNotIn("one-way door", text)
                 self.assertNotIn("50/50", text)
 
-    def test_setup_and_the_glossary_cite_feature(self):
+    def test_setup_and_the_glossary_cite_flow(self):
         setup = flat(setup_text())
-        self.assertTrue(self.CITE in setup, "setup cites feature's executive contract")
+        self.assertTrue(self.CITE in setup, "setup cites flow's executive contract")
         self.assertFalse("one-way door" in setup, "setup does not restate the escalation list")
         row = next(l for l in (SHIPGATE / "docs/glossary.md").read_text().splitlines() if l.startswith("| **escalation contract**"))
-        self.assertIn("`feature`", row)
+        self.assertIn("`flow`", row)
         self.assertIn("Extra escalations", row)
         self.assertNotIn("one-way door", row)
 
-    def test_the_glossary_defines_both_terms_and_points_at_feature(self):
+    def test_the_glossary_defines_both_terms_and_points_at_flow(self):
         rows = {l.split("|")[1].strip(): l for l in (SHIPGATE / "docs/glossary.md").read_text().splitlines()
                 if l.startswith("| **")}
         for term in ("**executive contract**", "**escalation contract**"):
             with self.subTest(term=term):
                 self.assertIn(term, rows)
-                self.assertIn("`feature`", rows[term])
+                self.assertIn("`flow`", rows[term])
                 self.assertIn("**The executive contract**", rows[term])
 
     def test_template_autonomy_is_extra_escalations_only(self):
@@ -346,12 +346,12 @@ class TestExecutiveContract(unittest.TestCase):
         self.assertEqual(bullets, ["Extra escalations"])
         self.assertIn("`autonomy` setting", body)
         self.assertNotIn("Executive contract", body)
-        self.assertIn("`feature`", body)
+        self.assertIn("`flow`", body)
 
     def test_a_phase_start_asks_by_mode_and_never_in_prose(self):
         """#105: in `executive` mode a phase start asks only a case of the contract; in `ask`
         mode the question before a heavier phase goes through `AskUserQuestion`."""
-        text = (SHIPGATE / "skills/feature/SKILL.md").read_text()
+        text = (SHIPGATE / "skills/flow/SKILL.md").read_text()
         body = flat(paragraph(text, "Propose the next phase in one line, then proceed."))
         for phrase in ("In `executive` mode, a phase start asks nothing unless the executive contract escalates it.",
                        "In `ask` mode, ask before a heavier phase with `AskUserQuestion`, never in prose."):
@@ -380,16 +380,16 @@ class TestHandoffText(unittest.TestCase):
         self.assertIn("`not-ready`", body)
         self.assertIn("`/clear`, then `/shipgate`", body)
 
-    def test_feature_routes_a_fresh_session_from_the_brief(self):
-        body = flat(paragraph((SHIPGATE / "skills/feature/SKILL.md").read_text(),
+    def test_flow_routes_a_fresh_session_from_the_brief(self):
+        body = flat(paragraph((SHIPGATE / "skills/flow/SKILL.md").read_text(),
                               "**A fresh session past design starts from the handoff "
                               "brief.**"))
         self.assertIn(self.COMMAND, body)
 
-    def test_45_feature_records_the_lead_that_a_brief_names(self):
+    def test_45_flow_records_the_lead_that_a_brief_names(self):
         """#45: a teammate records its lead in the journal, so `handoff` keeps the target
         after a `/clear`."""
-        body = flat(section((SHIPGATE / "skills/feature/SKILL.md").read_text(),
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
                             "## Always-on disciplines"))
         for phrase in ("a lead's brief started", "`flow-started`'s `report_to`",
                        "the command the brief gives to reach it",
@@ -425,7 +425,7 @@ JOURNALED_READERS = {
     "commands/shipgate.md": 1,
     "skills/clarify/SKILL.md": 2,
     "skills/design/SKILL.md": 1,
-    "skills/feature/SKILL.md": 1,
+    "skills/flow/SKILL.md": 1,
     "skills/implement/SKILL.md": 1,
     "skills/knowledge-base/SKILL.md": 1,
     "skills/review/SKILL.md": 1,
@@ -647,7 +647,7 @@ class TestClarifyConfirmBatch(unittest.TestCase):
         self.assertRegex(body, r"- \[<class>\] \[source: <ref>\] <question> → <answer>")
 
     def test_the_contract_names_the_batch_and_the_setting(self):
-        body = flat(section((SHIPGATE / "skills/feature/SKILL.md").read_text(),
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
                             "## The executive contract"))
         bullet = body[body.index("Clarify answers go"):body.index("Design choices go")]
         self.assertIn("one dialog", bullet)
@@ -1409,10 +1409,10 @@ TRIGGER_OWNERS = {
     "stack trace": "structured-debug",
     "confirm the tests pass": "verify",
     "tell me when it's done": "verify",
-    "what's next": "feature",
-    "resumes work": "feature",
-    "merged": "feature",
-    "sweep": "feature",
+    "what's next": "flow",
+    "resumes work": "flow",
+    "merged": "flow",
+    "sweep": "flow",
     "what do we know about": "knowledge-base",
     "triage the ledger": "knowledge-base",
     "worker brief": "model-tiers",
@@ -1468,9 +1468,9 @@ class TestSkillDescriptions(unittest.TestCase):
 
     def test_the_texts_that_point_at_setup_suggest_that_the_user_run_it(self):
         """#110: a note, not a question: the flow goes on un-journaled either way."""
-        feature = flat((SHIPGATE / "skills/feature/SKILL.md").read_text())
-        self.assertIn("suggest that the user run `/shipgate:setup`", feature)
-        self.assertNotIn("ask the user to run `/shipgate:setup`", feature)
+        flow = flat((SHIPGATE / "skills/flow/SKILL.md").read_text())
+        self.assertIn("suggest that the user run `/shipgate:setup`", flow)
+        self.assertNotIn("ask the user to run `/shipgate:setup`", flow)
         readme = flat((SHIPGATE / "README.md").read_text())
         self.assertIn("runs only when you invoke it", readme)
 
@@ -1478,7 +1478,7 @@ class TestSkillDescriptions(unittest.TestCase):
         inside = flat(section((SHIPGATE / "README.md").read_text(), "## What's inside"))
         self.assertIn("- `retro` — ", inside)
         self.assertIn("It runs only when you invoke it as `/shipgate:retro", inside)
-        self.assertIn("The `feature` skill does not route to it.", inside)
+        self.assertIn("The `flow` skill does not route to it.", inside)
 
     def test_the_glossary_defines_the_retro_terms(self):
         rows = {l.split("|")[1].strip(): l for l in (SHIPGATE / "docs/glossary.md").read_text().splitlines()
@@ -1497,15 +1497,15 @@ class TestSkillDescriptions(unittest.TestCase):
 SKILL_MAX_LINES = 500
 SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
-# `feature` after part B1; `review` after part B2 moved its sections, with #87's report rule
-# (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
+# `flow` (named `feature` before 0.57.0, ADR 0052) after part B1 and the move of its explorer
+# fan (0.57.0); `review` after part B2 moved its sections, with #87's report rule (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
 # removal of the no-reviewer path (0.50.0) and #117's removal of the shape-text sentence
 # (0.51.0); `model-tiers` for good after #29 (0.52.1): no eval case judges a cut of it, and one
 # stream dispatched workers since 0.45.0.
-SIZE_BUDGETS = {"feature": (360, 22343), "review": (412, 25310), "model-tiers": (260, 18647)}
+SIZE_BUDGETS = {"flow": (317, 19712), "review": (412, 25310), "model-tiers": (260, 18647)}
 ANCHOR_WINDOW = 16000
-# `feature`'s standing rules: the executive contract and the always-on disciplines.
-FEATURE_STANDING_RULES = (
+# `flow`'s standing rules: the executive contract and the always-on disciplines.
+FLOW_STANDING_RULES = (
     "## The executive contract", "## Always-on disciplines", "> **Writing for people.**",
     "- **Recall early**", '- **Verify before "done"**',
     "- **Record as you go, on journaled projects.**", "**The stream exists before the first event.**",
@@ -1574,12 +1574,12 @@ class TestSkillSize(unittest.TestCase):
         self.assertLess(text.index("## Standing rules"), text.index("## Steps"),
                         "the standing rules come before the steps")
 
-    def test_feature_states_its_standing_rules_first(self):
-        text = (SHIPGATE / "skills/feature/SKILL.md").read_text()
+    def test_flow_states_its_standing_rules_first(self):
+        text = (SHIPGATE / "skills/flow/SKILL.md").read_text()
         body = section(text, "## Always-on disciplines")
         end = text.index(body) + len(body)
         self.assertLessEqual(end, ANCHOR_WINDOW, "the always-on disciplines end past the window")
-        for anchor in FEATURE_STANDING_RULES:
+        for anchor in FLOW_STANDING_RULES:
             with self.subTest(anchor=anchor):
                 self.assertIn(anchor, text[:ANCHOR_WINDOW])
         self.assertLess(text.index("## Always-on disciplines"), text.index("## Running the Explore phase"),
@@ -1606,14 +1606,67 @@ class TestSkillSize(unittest.TestCase):
                 self.assertNotIn(moved, step6, "moved, not copied")
 
 
+# #137, ADR 0052: the orchestrator skill is `flow`. No live file names it `feature`. The history
+# (CHANGELOG, ADRs, PRDs, worklogs, research) keeps the old name, and so do `lean_config.py`'s
+# catalogue of old template sentences and the fixtures of old templates. Only the README's
+# one sentence on what breaks names the old command. Tests are not scanned: they keep the old
+# name on purpose (this pin, legacy inputs), and a stale path in a test fails when it runs.
+OLD_NAME = re.compile(r"skills/feature\b|`feature`|\*\*feature\*\*|\"skill\": \"feature\"|shipgate:feature"
+                      r"|^name: feature$|[Ff]eature orchestrator|the feature skill", re.M)
+LIVE_SURFACES = ("skills/**/*.md", "skills/**/*.js", "agents/*.md", "commands/*.md", "hooks/*.py",
+                 "hooks/*.json", "scripts/*.py", "scripts/_journal/*.py", "config-template.md",
+                 "NOTICE", "README.md", "docs/glossary.md", "evals/README.md", "evals/*.py",
+                 "evals/two-turn/*", "evals/fixtures/*", "evals/*/probe.json", "evals/*/case.yaml",
+                 "evals/*/prompt.md", "evals/*/probe.md", "evals/*/fixture.sh", "evals/*/graders/*.md",
+                 "evals/*/script-graders/*.py")
+# The file -> how many old-name hits it keeps; None keeps every hit.
+OLD_NAME_KEPT = {"scripts/lean_config.py": None, "README.md": {"shipgate:feature": 1}}
+
+
+class TestTheFlowName(unittest.TestCase):
+    def test_the_skill_is_named_flow(self):
+        text = (SHIPGATE / "skills/flow/SKILL.md").read_text()
+        self.assertEqual(re.search(r"^name: (\S+)$", text, re.M).group(1), "flow")
+        self.assertFalse((SHIPGATE / "skills/feature").exists())
+
+    def test_no_live_file_names_the_old_skill(self):
+        files = sorted({p for g in LIVE_SURFACES for p in SHIPGATE.glob(g) if p.is_file()})
+        self.assertGreater(len(files), 100)
+        for p in files:
+            rel = p.relative_to(SHIPGATE).as_posix()
+            kept = OLD_NAME_KEPT.get(rel, {})
+            if kept is None:
+                continue
+            hits = OLD_NAME.findall(p.read_text())
+            with self.subTest(file=rel):
+                for hit, count in kept.items():
+                    self.assertEqual(hits.count(hit), count, hit)
+                self.assertEqual([h for h in hits if h not in kept], [])
+
+    def test_the_readme_and_the_changelog_say_the_old_name_fails(self):
+        for rel in ("README.md", "CHANGELOG.md"):
+            with self.subTest(file=rel):
+                text = flat((SHIPGATE / rel).read_text())
+                self.assertIn("a call to `shipgate:feature` fails", text)
+                self.assertIn("`shipgate:flow`", text)
+
+    def test_explore_workflow_points_at_the_fan_reference(self):
+        text = flat((SHIPGATE / "skills/flow/references/explore-workflow.md").read_text())
+        self.assertIn("Step 2 of the explorer fan in `explore-fan.md` is unchanged", text)
+        self.assertIn("follows the fetch-first rule in `explore-fan.md`.", text)
+
+
 # ADR 0041 §3 and §4: each moved section, the files that point at it, and a phrase that proves
 # the text moved rather than being copied.
 MOVED_SECTIONS = {
-    "skills/feature/references/close-out.md": (("skills/feature/SKILL.md",), "journal.py closeout --stream"),
-    "skills/feature/references/epic-mode.md": (("skills/feature/SKILL.md", "skills/design/SKILL.md"),
+    "skills/flow/references/close-out.md": (("skills/flow/SKILL.md",), "journal.py closeout --stream"),
+    "skills/flow/references/epic-mode.md": (("skills/flow/SKILL.md", "skills/design/SKILL.md"),
                                                '"Start the next item" is never a go for this one.'),
-    "skills/feature/references/explore-workflow.md": (("skills/feature/SKILL.md",),
-                                                      "skills/feature/references/explore-workflow.js"),
+    "skills/flow/references/explore-workflow.md": (("skills/flow/SKILL.md",),
+                                                      "skills/flow/references/explore-workflow.js"),
+    # #137, ADR 0052: the explorer fan block, every word kept.
+    "skills/flow/references/explore-fan.md": (("skills/flow/SKILL.md",),
+                                              "the ref in its prompt, and you run `git fetch` **before** you dispatch."),
     "skills/setup/references/update-mode.md": (("skills/setup/SKILL.md",), 'lean_config.py" --move-settings'),
     "skills/structured-debug/references/record.md": (("skills/structured-debug/SKILL.md",),
                                                      "--type debug-root-cause"),
@@ -1645,7 +1698,7 @@ class TestMovedSections(unittest.TestCase):
                 self.assertTrue(phrase in flat((SHIPGATE / moved).read_text()), "the moved file holds it")
                 for reader in readers:
                     self.assertFalse(phrase in flat((SHIPGATE / reader).read_text()), reader)
-        epic = flat((SHIPGATE / "skills/feature/references/epic-mode.md").read_text())
+        epic = flat((SHIPGATE / "skills/flow/references/epic-mode.md").read_text())
         self.assertTrue(DESIGN_QUEUED in epic, "epic-mode.md holds the design-queued paragraph")
         self.assertFalse(DESIGN_QUEUED in flat((SHIPGATE / "skills/design/SKILL.md").read_text()),
                          "design no longer holds it")
@@ -1788,7 +1841,7 @@ class TestMeasuredCuts(unittest.TestCase):
         body = flat(paragraph((SHIPGATE / "skills/design/SKILL.md").read_text(), "**Executive mode**"))
         self.assertTrue(body.startswith("**Executive mode** (the `autonomy` setting is `executive`): "
                                         "Escalate to the user, with `AskUserQuestion`, only in the "
-                                        "cases `feature`'s executive contract names."), body[:200])
+                                        "cases `flow`'s executive contract names."), body[:200])
 
     def test_review_step_4_keeps_the_walk(self):
         """R1 (ADR 0042 §1): case 46 is repaired, and Step 4 stays whole until its repaired rows
@@ -1812,7 +1865,7 @@ class TestMeasuredCuts(unittest.TestCase):
 # `scriptPath`; the inline text is only the fallback.
 WORKFLOW_COPIES = {
     "skills/review/references/workflow-path.md": ("review", "review-workflow.js"),
-    "skills/feature/references/explore-workflow.md": ("feature", "explore-workflow.js"),
+    "skills/flow/references/explore-workflow.md": ("flow", "explore-workflow.js"),
 }
 
 
@@ -1856,7 +1909,7 @@ class TestWorkflowScriptCopy(unittest.TestCase):
                 self.assertEqual(text.count("full text as `script`"), 1)
 
     def test_the_explore_fan_falls_to_the_agents_fan_only_when_the_user_refuses_the_call(self):
-        text = flat((SHIPGATE / "skills/feature/references/explore-workflow.md").read_text())
+        text = flat((SHIPGATE / "skills/flow/references/explore-workflow.md").read_text())
         self.assertIn("If `Workflow` is unavailable or the user refuses the call, run the explorer "
                       "fan of `SKILL.md`", text)
         self.assertNotIn("the call is refused", text)
@@ -1932,7 +1985,7 @@ class TestDesignRunsLinksUncovered(unittest.TestCase):
 # #34 (shrunk), ADR 0047: every text that tells a session to record a `deviation` names its
 # kind, and each kind the journal lists is named in a text.
 DEVIATION_KIND_TEXTS = {
-    "skills/feature/SKILL.md": (
+    "skills/flow/SKILL.md": (
         "On a stream that exists already, a `deviation` with `kind: report-to` and "
         "`report_to` records it.",
         "Record the resolution as an event (a `deviation` with `kind: record-correction`, "
@@ -1959,7 +2012,7 @@ DEVIATION_KIND_TEXTS = {
     "skills/review/references/record.md": (
         "Record the fallback `deviation` (`kind: workflow-fallback`) and review again.",
     ),
-    "skills/feature/references/explore-workflow.md": (
+    "skills/flow/references/explore-workflow.md": (
         "run the explorer fan of `SKILL.md` and record a `deviation` with "
         "`kind: workflow-fallback`.",
     ),
@@ -2032,7 +2085,7 @@ class TestCommitGoInForceText(unittest.TestCase):
 
     def test_the_other_texts_agree(self):
         texts = {
-            "skills/feature/references/epic-mode.md":
+            "skills/flow/references/epic-mode.md":
                 "**The user's go**). While a commit go is in force, ask no new one. After a reply",
             "README.md":
                 "While a commit go is in force, the flow asks no new one: it commits the next "
@@ -2104,7 +2157,7 @@ class TestAsksNameTheTool(unittest.TestCase):
         self.phrases("skills/design/SKILL.md", (
             "- Then ask which approach the user wants, with `AskUserQuestion`. Make a real "
             "recommendation.",
-            "Escalate to the user, with `AskUserQuestion`, only in the cases `feature`'s "
+            "Escalate to the user, with `AskUserQuestion`, only in the cases `flow`'s "
             "executive contract names.",
         ))
 
@@ -2131,11 +2184,11 @@ class TestAsksNameTheTool(unittest.TestCase):
         ), gone=("Produce the map below and confirm it with the user before exploring.",))
 
     def test_the_epic_go_ahead_and_the_close_out_asks_name_the_tool(self):
-        self.phrases("skills/feature/references/epic-mode.md", (
+        self.phrases("skills/flow/references/epic-mode.md", (
             "Ask for the go-ahead to start the next issue with `AskUserQuestion`, in both "
             "autonomy modes; the commit and publish gos below keep their own dialog.",
         ))
-        self.phrases("skills/feature/references/close-out.md", (
+        self.phrases("skills/flow/references/close-out.md", (
             "A step git refuses stops: quote git and ask the user with `AskUserQuestion`.",
             "observe, show the proposals, and after one `AskUserQuestion` (header `Sweep`) run "
             "the printed `--apply`.",
@@ -2154,7 +2207,7 @@ class TestAsksNameTheTool(unittest.TestCase):
                       "diff or the note it is about as a message right before it.", top)
 
     def test_a_lead_started_session_asks_its_lead(self):
-        body = flat(section((SHIPGATE / "skills/feature/SKILL.md").read_text(),
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
                             "## Always-on disciplines"))
         self.assertIn("A session that a lead's brief started reports to that lead, not to the "
                       "user. It asks that lead every question too, in place of "
