@@ -4,20 +4,21 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Sequence, TypedDict
+from typing import Any, Dict, List, Optional, Sequence, Tuple, TypedDict
 
 from .vocab import (
-    BRIEF_DECISION_LIMIT, BRIEF_DECISION_LIMIT_OTHER, BRIEF_TASK_IDS, FEATURE_STREAM_PREFIX,
-    OWNERSHIP_MINUTES,
+    BRIEF_DECISION_LIMIT, BRIEF_DECISION_LIMIT_OTHER, BRIEF_LINE_CHARS, BRIEF_TASK_IDS,
+    FEATURE_STREAM_PREFIX, OWNERSHIP_MINUTES,
 )
-from .plugin import closeout_command
-from .text import _clip, _one_line, _short_ts
+from .plugin import closeout_command, handoff_command, NO_COMMAND
+from .text import _bounded, _clip, _one_line, _short_ts
 from .settings import settings_lines
-from .store import list_streams, read_events
+from .store import Event, list_streams, read_events
 from .fold import (
     branch_match, fold_stream, is_work_stream, nested_branch_match, nested_live_matches,
     other_session, session_stream, stream_lifecycle,
 )
+from .lead import Folded, lead_counts, lead_summaries
 
 
 def _brief_rank(feature: Dict[str, Any]) -> int:
@@ -25,19 +26,52 @@ def _brief_rank(feature: Dict[str, Any]) -> int:
         return 0
     if feature.get("branch_match"):
         return 1
+    if feature.get("lead_match"):
+        return 2
     if feature.get("terminal"):
-        return 4
-    return 3 if feature.get("dormant") else 2
+        return 5
+    return 4 if feature.get("dormant") else 3
 
 
 class StatusBriefAdditions(TypedDict):
-    """The key the top level of ``status --json`` gains (T012).
+    """The keys the top level of ``status --json`` gains (T012; #138).
 
     ``nested_matches`` is ``nested_live_matches`` over the nested branches. The key is
     always printed: ``[]`` when no nested branch was passed or none named a live stream.
+    ``lead_match`` is ``_lead_match``: the open lead stream this session also wrote, or
+    None (ADR 0056 point 3). Each entry of ``features`` gains ``lead_match``, true for
+    that stream, and a lead stream's entry gains ``lead_counts`` (``lead.lead_counts``).
     """
 
     nested_matches: List[str]
+    lead_match: Optional[str]
+
+
+def _lead_match(folded: Folded, session: str,
+                bound: Sequence[Optional[str]]) -> Optional[str]:
+    """The lead stream that is not terminal on which ``session`` has its newest binding
+    row: ``session_stream`` over those lead streams. None when that stream is in
+    ``bound`` (ADR 0056 point 3)."""
+    best = session_stream(
+        [(e, ev) for e, ev in folded if e["kind"] == "lead" and not e["terminal"]], session)
+    return None if best in bound else best
+
+
+def _every_work_stream(conn: sqlite3.Connection, known: Folded,
+                       now: Optional[datetime]) -> Folded:
+    """The work streams of ``known``, then every other work stream's fold with its rows:
+    a lead's children may be any of them (``lead_summaries``)."""
+    every: List[Tuple[Dict[str, Any], Sequence[Event]]] = [
+        (entry, events) for entry, events in known if is_work_stream(entry["stream"])
+    ]
+    have = {entry["stream"] for entry, _ in known}
+    for stream in list_streams(conn):
+        if stream in have or not is_work_stream(stream):
+            continue
+        events = read_events(conn, stream=stream)
+        if events:
+            every.append((fold_stream(events, now=now), events))
+    return every
 
 
 def build_status(
@@ -79,6 +113,7 @@ def build_status(
     if matched is None and nested_branches:
         matched = nested_branch_match(nested_branches, folded)
     driven = session_stream(with_events, session) if session else None
+    lead = _lead_match(with_events, session, (driven, matched)) if session else None
     # Hiding finished work is what keeps the brief small, but someone who names a
     # stream is asking about that stream — answering "nothing here" would be a lie.
     keep_terminal = show_all or bool(feature)
@@ -87,11 +122,19 @@ def build_status(
     for entry in folded:
         entry["branch_match"] = entry["stream"] == matched
         entry["session_match"] = entry["stream"] == driven
+        entry["lead_match"] = entry["stream"] == lead
         entry["other_session"] = other_session(entry, session, now)
         if entry["terminal"] and not keep_terminal and not entry["branch_match"]:
             hidden_terminal += 1
             continue
         features.append(entry)
+
+    if any(entry["kind"] == "lead" for entry in features):
+        # A lead's children may sit outside the streams `--feature` selected.
+        every = _every_work_stream(conn, with_events, now) if feature else with_events
+        for entry in features:
+            if entry["kind"] == "lead":
+                entry["lead_counts"] = lead_counts(lead_summaries(entry["stream"], every))
 
     # Two stable sorts: recency inside each rank, then the ranks themselves.
     features.sort(key=lambda f: (f["last_event"] or {}).get("ts") or "", reverse=True)
@@ -101,6 +144,7 @@ def build_status(
         "hidden_terminal": hidden_terminal,
         "branch_match": matched,
         "session_match": driven,
+        "lead_match": lead,
         "nested_matches": nested_matches,
     }
 
@@ -161,17 +205,70 @@ def _render_task_ids(feature: Dict[str, Any]) -> str:
 
 
 def _render_dormant(feature: Dict[str, Any]) -> str:
-    """One line for work nobody has touched in a week — name, position, age."""
+    """One line for work nobody has touched in a week — name, position, age. A lead
+    stream prints ``lead`` in place of its phase (ADR 0055)."""
     last = feature["last_event"] or {}
+    position = (
+        "lead" if feature.get("kind") == "lead" else f"phase {feature['phase'] or '—'}"
+    )
     return _one_line(
         f"{feature['stream']}  (v{feature['version']})  "
-        f"phase {feature['phase'] or '—'} · "
+        f"{position} · "
         f"last {last.get('type', '—')} {str(last.get('ts', ''))[:10]}  "
         f"· dormant {feature['age_days']}d"
     )
 
 
+def _render_lead(feature: Dict[str, Any]) -> List[str]:
+    """A lead stream in the brief (ADR 0055 point 3): its children's counts, its last
+    event, its last decisions and the handoff command. It prints no phase, task, verify,
+    open-design or close-out line. ``lead_counts`` is absent from a bare ``fold_stream``
+    entry (``stats``), which prints ``—``."""
+    stream = feature["stream"]
+    bound = bool(feature.get("branch_match") or feature.get("session_match")
+                 or feature.get("lead_match"))
+    lines = [
+        f"{_one_line(stream)}  (v{feature['version']})  · lead"
+        + ("  · this session"
+           if feature.get("session_match") or feature.get("lead_match") else "")
+        + ("  · terminal" if feature.get("terminal") else "")
+    ]
+    other = feature.get("other_session")
+    if other:
+        lines.append(
+            f"  ownership    : another session wrote this {other['minutes']}m ago"
+        )
+    counts = feature.get("lead_counts")
+    lines.append("  children     : " + (
+        f"{counts['open']} open · {counts['waiting_user']} waiting on the user · "
+        f"{counts['waiting_lead']} waiting on the lead · {counts['suspended']} suspended · "
+        f"{counts['done']} done" if counts else "—"
+    ))
+    last = feature["last_event"]
+    lines.append(
+        f"  last event   : {_one_line(last['type'])} at {_short_ts(last['ts'])}"
+        if last else "  last event   : —"
+    )
+    decisions = feature["gate_decisions"]
+    if decisions:
+        shown = decisions[-(BRIEF_DECISION_LIMIT if bound else BRIEF_DECISION_LIMIT_OTHER):]
+        lines.append("  gate decisions:")
+        lines.extend("    - " + _one_line(_render_decision(d)) for d in shown)
+        earlier = feature.get("gate_decision_count", len(decisions)) - len(shown)
+        if earlier > 0:
+            lines.append(f"    … +{earlier} earlier")
+    label, tail = "  handoff      : ", " · the user starts /shipgate:lead"
+    command = handoff_command(stream)
+    # A command is never cut: one that would pass the bound gives way to NO_COMMAND.
+    if len(label + command + tail) > BRIEF_LINE_CHARS:
+        command = NO_COMMAND
+    lines.append(label + command + tail)
+    return [_bounded(line) for line in lines] + [""]
+
+
 def _render_feature(feature: Dict[str, Any]) -> List[str]:
+    if feature.get("kind") == "lead":
+        return _render_lead(feature)
     lines = [
         f"{_clip(feature['stream'])}  (v{feature['version']})"
         + ("  · this session" if feature.get("session_match") else "")
@@ -244,8 +341,10 @@ def _render_hidden(status: Dict[str, Any]) -> List[str]:
 
 
 def _is_bound(feature: Dict[str, Any]) -> bool:
-    """This session drives the stream, or the checkout names it (ADR 0024)."""
-    return bool(feature.get("session_match") or feature.get("branch_match"))
+    """This session drives the stream, the checkout names it (ADR 0024), or it is the
+    open lead stream this session also wrote (ADR 0056 point 3)."""
+    return bool(feature.get("session_match") or feature.get("branch_match")
+                or feature.get("lead_match"))
 
 
 def brief_counts(status: Dict[str, Any]) -> Dict[str, int]:
@@ -322,9 +421,7 @@ def render_status(status: Dict[str, Any], full: bool = False) -> str:
         ])
     lines: List[str] = []
     for feature in features:
-        if feature.get("dormant") and not (
-            feature.get("branch_match") or feature.get("session_match")
-        ):
+        if feature.get("dormant") and not _is_bound(feature):
             lines.append(_render_dormant(feature))
         else:
             lines.extend(_render_feature(feature))

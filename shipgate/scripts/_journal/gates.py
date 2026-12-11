@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, get_args
 
 from .vocab import (
-    CLOSEOUT_CHOSEN_PLACEHOLDER, CLOSEOUT_QUESTION_PLACEHOLDER, Disposition, GATE_WAIVED,
-    GateViolation, GoGate, InfraError, NEEDS_CLARIFICATION, PHASE_ORDER, ReviewVerdict,
-    SCREENS_WAIVED, SESSION_ENV, TASK_ID_RE, UsageError,
+    BUILD_EVIDENCE_TYPES, CLOSEOUT_CHOSEN_PLACEHOLDER, CLOSEOUT_QUESTION_PLACEHOLDER,
+    Disposition, GATE_WAIVED, GateViolation, GoGate, InfraError, NEEDS_CLARIFICATION,
+    PHASE_ORDER, ReviewVerdict, SCREENS_WAIVED, SESSION_ENV, TASK_ID_RE, UsageError,
 )
 from .plugin import (
     _db_file, _journal_command, _request_command, _suggest,
@@ -25,6 +25,7 @@ from .sessions import _actor_session, RETIRED_READ_MARKER
 from .approval import publish_authorization
 from .fold import (
     _finding_key, _last_phase_spelling, _position_dispositions, fold_stream, folded_phase,
+    is_lead_mark, is_lead_stream,
 )
 from .artifacts import _resolve_artifact, plan_paths
 from .project import project_settings, require_setting
@@ -482,6 +483,54 @@ def _validate_go_request(conn: sqlite3.Connection, stream: str) -> None:
         )
 
 
+# ADR 0053 and ADR 0054: what a lead stream refuses, and what only it takes.
+_LEAD_REFUSED = (*BUILD_EVIDENCE_TYPES, "phase-entered", "go-requested")
+_LEAD_RECORD = ("brief-sent", "next-step")
+
+LEAD_MARK_REFUSAL = (
+    "the lead mark is refused: stream {stream} holds build evidence ({event_type}, seq "
+    "{seq}), and a stream that built something never becomes a lead stream. Open the "
+    "lead's own stream with a flow-started that has kind: lead (ADR 0053)"
+)
+LEAD_STREAM_REFUSAL = (
+    "{event_type} refused on lead stream {stream}: a lead stream has no phase, task or go "
+    "of its own. A lead's own build opens a work stream, and a go request goes on the "
+    "stream whose work the user approves (ADR 0053)"
+)
+LEAD_RECORD_REFUSAL = (
+    "{event_type} refused on stream {stream}: only a lead stream takes {event_type}. Mark "
+    "the lead's stream first, with a flow-started that has kind: lead, or a deviation "
+    "with kind: lead-stream (ADR 0054)"
+)
+
+
+def _validate_lead_stream(
+    conn: sqlite3.Connection, stream: str, event_type: str, data: Dict[str, Any]
+) -> None:
+    """The rules of a lead stream (ADR 0053, ADR 0054): the lead mark on a stream with
+    build evidence; build evidence, ``phase-entered`` and ``go-requested`` on a lead
+    stream; ``brief-sent`` and ``next-step`` on any other stream. `--force` skips them,
+    as it skips every check of ``validate_gate``; the mark lifts no other gate."""
+    if is_lead_mark(event_type, data):
+        built = read_events(conn, stream=stream, types=BUILD_EVIDENCE_TYPES)
+        if built:
+            raise GateViolation(LEAD_MARK_REFUSAL.format(
+                stream=repr(stream), event_type=built[0].type, seq=built[0].seq,
+            ))
+        return
+    if event_type not in _LEAD_REFUSED and event_type not in _LEAD_RECORD:
+        return
+    lead = is_lead_stream(conn, stream)
+    if lead and event_type in _LEAD_REFUSED:
+        raise GateViolation(LEAD_STREAM_REFUSAL.format(
+            event_type=event_type, stream=repr(stream),
+        ))
+    if not lead and event_type in _LEAD_RECORD:
+        raise GateViolation(LEAD_RECORD_REFUSAL.format(
+            event_type=event_type, stream=repr(stream),
+        ))
+
+
 def validate_gate(
     conn: sqlite3.Connection,
     stream: str,
@@ -490,6 +539,7 @@ def validate_gate(
     project_dir: Path,
 ) -> None:
     """Raise GateViolation when an append's precondition is unmet."""
+    _validate_lead_stream(conn, stream, event_type, data)
     if event_type == "go-requested":
         _validate_go_request(conn, stream)
     if event_type == "clarify-passed":

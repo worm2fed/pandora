@@ -31,6 +31,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 46,
           "ts": "2026-10-01T11:59:00+00:00",
@@ -41,6 +42,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-1",
           "ts": "2026-10-01T11:59:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -78,6 +80,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 44,
           "ts": "2026-10-01T11:57:00+00:00",
@@ -85,6 +88,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -147,6 +151,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 42,
           "ts": "2026-10-01T11:55:00+00:00",
@@ -161,6 +166,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:54:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -203,6 +209,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 25,
           "ts": "2026-10-01T11:38:00+00:00",
@@ -217,6 +224,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:38:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -250,6 +258,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 22,
           "ts": "2026-10-01T11:35:00+00:00",
@@ -257,6 +266,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -300,6 +310,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 16,
           "ts": "2026-10-01T11:29:00+00:00",
@@ -310,6 +321,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-user",
           "ts": "2026-10-01T11:29:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -347,6 +359,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 14,
           "ts": "2026-10-01T11:27:00+00:00",
@@ -354,6 +367,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -391,6 +405,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 7,
           "ts": "2026-10-01T11:20:00+00:00",
@@ -405,6 +420,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:18:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -442,6 +458,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 18,
           "ts": "2026-09-21T11:31:00+00:00",
@@ -449,6 +466,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "dormant",
         "open_designs": [],
         "other_session": null,
@@ -486,6 +504,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 21,
           "ts": "2026-10-01T11:34:00+00:00",
@@ -493,6 +512,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "terminal",
         "open_designs": [],
         "other_session": null,
@@ -511,6 +531,7 @@ export const STATUS_GOLDEN = {
       }
     ],
     "hidden_terminal": 0,
+    "lead_match": null,
     "ledger": {
       "entries": 0,
       "exists": false,
@@ -607,6 +628,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 42,
           "ts": "2026-10-01T11:55:00+00:00",
@@ -621,6 +643,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:54:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -663,6 +686,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 46,
           "ts": "2026-10-01T11:59:00+00:00",
@@ -673,6 +697,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-1",
           "ts": "2026-10-01T11:59:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -710,6 +735,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 44,
           "ts": "2026-10-01T11:57:00+00:00",
@@ -717,6 +743,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -754,6 +781,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 25,
           "ts": "2026-10-01T11:38:00+00:00",
@@ -768,6 +796,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:38:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -801,6 +830,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 22,
           "ts": "2026-10-01T11:35:00+00:00",
@@ -808,6 +838,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -851,6 +882,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 16,
           "ts": "2026-10-01T11:29:00+00:00",
@@ -861,6 +893,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-user",
           "ts": "2026-10-01T11:29:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -898,6 +931,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 14,
           "ts": "2026-10-01T11:27:00+00:00",
@@ -905,6 +939,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -942,6 +977,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 7,
           "ts": "2026-10-01T11:20:00+00:00",
@@ -956,6 +992,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:18:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -993,6 +1030,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 18,
           "ts": "2026-09-21T11:31:00+00:00",
@@ -1000,6 +1038,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "dormant",
         "open_designs": [],
         "other_session": null,
@@ -1018,6 +1057,7 @@ export const STATUS_GOLDEN = {
       }
     ],
     "hidden_terminal": 1,
+    "lead_match": null,
     "ledger": {
       "entries": 0,
       "exists": false,
@@ -1031,6 +1071,180 @@ export const STATUS_GOLDEN = {
     },
     "nested_matches": [],
     "session_match": null,
+    "settings": {
+      "autonomy": {
+        "path": null,
+        "source": "default",
+        "value": "ask"
+      },
+      "code_graph": {
+        "path": null,
+        "source": "default",
+        "value": "auto"
+      },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
+      },
+      "orchestration.explore": {
+        "path": null,
+        "source": "default",
+        "value": "agents"
+      },
+      "orchestration.review": {
+        "path": null,
+        "source": "default",
+        "value": "agents"
+      },
+      "writing_style": {
+        "path": null,
+        "source": "default",
+        "value": "plain"
+      }
+    }
+  },
+  "lead": {
+    "branch_match": null,
+    "features": [
+      {
+        "age_days": 0,
+        "branch_match": false,
+        "current": {
+          "entered_at": "2026-10-01T11:56:00+00:00",
+          "implied": false,
+          "phase": "workspace"
+        },
+        "dormant": false,
+        "feature": "golden-child",
+        "gate_decision_count": 1,
+        "gate_decisions": [
+          {
+            "decision": "accepted",
+            "gate": "design",
+            "mode": "ask",
+            "question": "accept the child's design?",
+            "raised_by": "user",
+            "recorded_by": "session-golden-lead",
+            "ts": "2026-10-01T11:59:00+00:00"
+          }
+        ],
+        "go": {
+          "commit": {
+            "kind": "held"
+          },
+          "publish": {
+            "kind": "held"
+          }
+        },
+        "implied_phase": false,
+        "kind": "work",
+        "last_event": {
+          "seq": 6,
+          "ts": "2026-10-01T11:59:00+00:00",
+          "type": "gate-decision"
+        },
+        "last_verify": null,
+        "last_writer": {
+          "session": "session-golden-lead",
+          "ts": "2026-10-01T11:59:00+00:00"
+        },
+        "lead_match": false,
+        "lifecycle": "live",
+        "open_designs": [],
+        "other_session": null,
+        "phase": "workspace",
+        "phase_entered_at": "2026-10-01T11:56:00+00:00",
+        "publish": {
+          "kind": "held"
+        },
+        "pull_request": null,
+        "session_match": true,
+        "stream": "feature/golden-child",
+        "task_ids": [],
+        "tasks_done": 0,
+        "terminal": false,
+        "version": 3
+      },
+      {
+        "age_days": 0,
+        "branch_match": false,
+        "current": null,
+        "dormant": false,
+        "feature": "chore/golden-lead",
+        "gate_decision_count": 1,
+        "gate_decisions": [
+          {
+            "decision": "one",
+            "gate": "scope",
+            "mode": "executive",
+            "question": "one child or two?",
+            "raised_by": "orchestrator",
+            "stream": "feature/golden-child",
+            "ts": "2026-10-01T11:58:00+00:00"
+          }
+        ],
+        "go": {
+          "commit": {
+            "kind": "held"
+          },
+          "publish": {
+            "kind": "held"
+          }
+        },
+        "implied_phase": null,
+        "kind": "lead",
+        "last_event": {
+          "seq": 5,
+          "ts": "2026-10-01T11:58:00+00:00",
+          "type": "gate-decision"
+        },
+        "last_verify": null,
+        "last_writer": {
+          "session": "session-golden-lead",
+          "ts": "2026-10-01T11:58:00+00:00"
+        },
+        "lead_counts": {
+          "done": 0,
+          "open": 1,
+          "suspended": 0,
+          "waiting_lead": 1,
+          "waiting_user": 0
+        },
+        "lead_match": true,
+        "lifecycle": "live",
+        "open_designs": [],
+        "other_session": null,
+        "phase": null,
+        "phase_entered_at": null,
+        "publish": {
+          "kind": "held"
+        },
+        "pull_request": null,
+        "session_match": false,
+        "stream": "chore/golden-lead",
+        "task_ids": [],
+        "tasks_done": 0,
+        "terminal": false,
+        "version": 3
+      }
+    ],
+    "hidden_terminal": 0,
+    "lead_match": "chore/golden-lead",
+    "ledger": {
+      "entries": 0,
+      "exists": false,
+      "nudge": false,
+      "path": "docs/ledger.md"
+    },
+    "legacy": {
+      "count": 0,
+      "ended": false,
+      "until": "2027-01-23"
+    },
+    "nested_matches": [],
+    "session_match": "feature/golden-child",
     "settings": {
       "autonomy": {
         "path": null,
@@ -1089,6 +1303,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 44,
           "ts": "2026-10-01T11:57:00+00:00",
@@ -1096,6 +1311,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1133,6 +1349,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 46,
           "ts": "2026-10-01T11:59:00+00:00",
@@ -1143,6 +1360,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-1",
           "ts": "2026-10-01T11:59:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1205,6 +1423,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 42,
           "ts": "2026-10-01T11:55:00+00:00",
@@ -1219,6 +1438,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:54:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1261,6 +1481,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 25,
           "ts": "2026-10-01T11:38:00+00:00",
@@ -1275,6 +1496,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:38:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1308,6 +1530,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 22,
           "ts": "2026-10-01T11:35:00+00:00",
@@ -1315,6 +1538,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1358,6 +1582,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 16,
           "ts": "2026-10-01T11:29:00+00:00",
@@ -1368,6 +1593,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-user",
           "ts": "2026-10-01T11:29:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1405,6 +1631,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 14,
           "ts": "2026-10-01T11:27:00+00:00",
@@ -1412,6 +1639,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1449,6 +1677,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 7,
           "ts": "2026-10-01T11:20:00+00:00",
@@ -1463,6 +1692,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:18:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1500,6 +1730,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 18,
           "ts": "2026-09-21T11:31:00+00:00",
@@ -1507,6 +1738,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "dormant",
         "open_designs": [],
         "other_session": null,
@@ -1525,6 +1757,7 @@ export const STATUS_GOLDEN = {
       }
     ],
     "hidden_terminal": 1,
+    "lead_match": null,
     "ledger": {
       "entries": 0,
       "exists": false,
@@ -1598,6 +1831,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 46,
           "ts": "2026-10-01T11:59:00+00:00",
@@ -1608,6 +1842,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-1",
           "ts": "2026-10-01T11:59:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1645,6 +1880,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 44,
           "ts": "2026-10-01T11:57:00+00:00",
@@ -1652,6 +1888,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1714,6 +1951,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 42,
           "ts": "2026-10-01T11:55:00+00:00",
@@ -1728,6 +1966,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:54:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1770,6 +2009,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 25,
           "ts": "2026-10-01T11:38:00+00:00",
@@ -1784,6 +2024,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:38:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1817,6 +2058,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 22,
           "ts": "2026-10-01T11:35:00+00:00",
@@ -1824,6 +2066,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1867,6 +2110,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 16,
           "ts": "2026-10-01T11:29:00+00:00",
@@ -1877,6 +2121,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-user",
           "ts": "2026-10-01T11:29:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1914,6 +2159,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 14,
           "ts": "2026-10-01T11:27:00+00:00",
@@ -1921,6 +2167,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -1958,6 +2205,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 7,
           "ts": "2026-10-01T11:20:00+00:00",
@@ -1972,6 +2220,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:18:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2009,6 +2258,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 18,
           "ts": "2026-09-21T11:31:00+00:00",
@@ -2016,6 +2266,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "dormant",
         "open_designs": [],
         "other_session": null,
@@ -2034,6 +2285,7 @@ export const STATUS_GOLDEN = {
       }
     ],
     "hidden_terminal": 1,
+    "lead_match": null,
     "ledger": {
       "entries": 0,
       "exists": false,
@@ -2108,6 +2360,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 46,
           "ts": "2026-10-01T11:59:00+00:00",
@@ -2118,6 +2371,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-1",
           "ts": "2026-10-01T11:59:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2155,6 +2409,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 44,
           "ts": "2026-10-01T11:57:00+00:00",
@@ -2162,6 +2417,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2224,6 +2480,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 42,
           "ts": "2026-10-01T11:55:00+00:00",
@@ -2238,6 +2495,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:54:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2280,6 +2538,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 25,
           "ts": "2026-10-01T11:38:00+00:00",
@@ -2294,6 +2553,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:38:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2327,6 +2587,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 22,
           "ts": "2026-10-01T11:35:00+00:00",
@@ -2334,6 +2595,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2377,6 +2639,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 16,
           "ts": "2026-10-01T11:29:00+00:00",
@@ -2387,6 +2650,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-user",
           "ts": "2026-10-01T11:29:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2424,6 +2688,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 14,
           "ts": "2026-10-01T11:27:00+00:00",
@@ -2431,6 +2696,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2468,6 +2734,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 7,
           "ts": "2026-10-01T11:20:00+00:00",
@@ -2482,6 +2749,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:18:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2519,6 +2787,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 18,
           "ts": "2026-09-21T11:31:00+00:00",
@@ -2526,6 +2795,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "dormant",
         "open_designs": [],
         "other_session": null,
@@ -2544,6 +2814,7 @@ export const STATUS_GOLDEN = {
       }
     ],
     "hidden_terminal": 1,
+    "lead_match": null,
     "ledger": {
       "entries": 0,
       "exists": false,
@@ -2621,6 +2892,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 16,
           "ts": "2026-10-01T11:29:00+00:00",
@@ -2631,6 +2903,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-user",
           "ts": "2026-10-01T11:29:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2668,6 +2941,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 46,
           "ts": "2026-10-01T11:59:00+00:00",
@@ -2678,6 +2952,7 @@ export const STATUS_GOLDEN = {
           "session": "session-golden-1",
           "ts": "2026-10-01T11:59:00+00:00"
         },
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": {
@@ -2717,6 +2992,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 44,
           "ts": "2026-10-01T11:57:00+00:00",
@@ -2724,6 +3000,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2786,6 +3063,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 42,
           "ts": "2026-10-01T11:55:00+00:00",
@@ -2800,6 +3078,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:54:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2842,6 +3121,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 25,
           "ts": "2026-10-01T11:38:00+00:00",
@@ -2856,6 +3136,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:38:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2889,6 +3170,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 22,
           "ts": "2026-10-01T11:35:00+00:00",
@@ -2896,6 +3178,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2933,6 +3216,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 14,
           "ts": "2026-10-01T11:27:00+00:00",
@@ -2940,6 +3224,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -2977,6 +3262,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": true,
+        "kind": "work",
         "last_event": {
           "seq": 7,
           "ts": "2026-10-01T11:20:00+00:00",
@@ -2991,6 +3277,7 @@ export const STATUS_GOLDEN = {
           "ts": "2026-10-01T11:18:00+00:00"
         },
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "live",
         "open_designs": [],
         "other_session": null,
@@ -3028,6 +3315,7 @@ export const STATUS_GOLDEN = {
           }
         },
         "implied_phase": false,
+        "kind": "work",
         "last_event": {
           "seq": 18,
           "ts": "2026-09-21T11:31:00+00:00",
@@ -3035,6 +3323,7 @@ export const STATUS_GOLDEN = {
         },
         "last_verify": null,
         "last_writer": null,
+        "lead_match": false,
         "lifecycle": "dormant",
         "open_designs": [],
         "other_session": null,
@@ -3053,6 +3342,7 @@ export const STATUS_GOLDEN = {
       }
     ],
     "hidden_terminal": 1,
+    "lead_match": null,
     "ledger": {
       "entries": 0,
       "exists": false,
@@ -3152,6 +3442,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": false,
+      "kind": "work",
       "last_event": {
         "seq": 42,
         "ts": "2026-10-01T11:55:00+00:00",
@@ -3166,6 +3457,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         "ts": "2026-10-01T11:54:00+00:00"
       },
       "last_writer": null,
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3208,6 +3500,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": false,
+      "kind": "work",
       "last_event": {
         "seq": 46,
         "ts": "2026-10-01T11:59:00+00:00",
@@ -3218,6 +3511,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         "session": "session-golden-1",
         "ts": "2026-10-01T11:59:00+00:00"
       },
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3255,6 +3549,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": false,
+      "kind": "work",
       "last_event": {
         "seq": 44,
         "ts": "2026-10-01T11:57:00+00:00",
@@ -3262,6 +3557,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
       },
       "last_verify": null,
       "last_writer": null,
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3299,6 +3595,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": true,
+      "kind": "work",
       "last_event": {
         "seq": 25,
         "ts": "2026-10-01T11:38:00+00:00",
@@ -3313,6 +3610,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         "ts": "2026-10-01T11:38:00+00:00"
       },
       "last_writer": null,
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3346,6 +3644,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": false,
+      "kind": "work",
       "last_event": {
         "seq": 22,
         "ts": "2026-10-01T11:35:00+00:00",
@@ -3353,6 +3652,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
       },
       "last_verify": null,
       "last_writer": null,
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3396,6 +3696,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": false,
+      "kind": "work",
       "last_event": {
         "seq": 16,
         "ts": "2026-10-01T11:29:00+00:00",
@@ -3406,6 +3707,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         "session": "session-golden-user",
         "ts": "2026-10-01T11:29:00+00:00"
       },
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3443,6 +3745,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": true,
+      "kind": "work",
       "last_event": {
         "seq": 14,
         "ts": "2026-10-01T11:27:00+00:00",
@@ -3450,6 +3753,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
       },
       "last_verify": null,
       "last_writer": null,
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3487,6 +3791,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": true,
+      "kind": "work",
       "last_event": {
         "seq": 7,
         "ts": "2026-10-01T11:20:00+00:00",
@@ -3501,6 +3806,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         "ts": "2026-10-01T11:18:00+00:00"
       },
       "last_writer": null,
+      "lead_match": false,
       "lifecycle": "live",
       "open_designs": [],
       "other_session": null,
@@ -3538,6 +3844,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
         }
       },
       "implied_phase": false,
+      "kind": "work",
       "last_event": {
         "seq": 18,
         "ts": "2026-09-21T11:31:00+00:00",
@@ -3545,6 +3852,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
       },
       "last_verify": null,
       "last_writer": null,
+      "lead_match": false,
       "lifecycle": "dormant",
       "open_designs": [],
       "other_session": null,
@@ -3563,6 +3871,7 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
     }
   ],
   "hidden_terminal": 1,
+  "lead_match": null,
   "ledger": {
     "entries": 0,
     "exists": false,
@@ -3648,6 +3957,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": {
       "at": "2026-10-01T11:18:00+00:00",
       "outcome": "pass",
@@ -3712,6 +4022,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": null,
     "lifecycle": "terminal",
     "phases": {
@@ -3759,6 +4070,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": null,
     "lifecycle": "dormant",
     "phases": {
@@ -3806,6 +4118,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": null,
     "lifecycle": "live",
     "phases": {
@@ -3894,6 +4207,7 @@ export const POSITION_GOLDEN = {
         "seq": 42
       }
     },
+    "kind": "work",
     "last_verify": {
       "at": "2026-10-01T11:54:00+00:00",
       "outcome": "fail",
@@ -3982,6 +4296,60 @@ export const POSITION_GOLDEN = {
     },
     "version": 17
   },
+  "lead": {
+    "artifacts": {
+      "adrs": [],
+      "prd": null,
+      "worklog": null,
+      "worklog_from": null
+    },
+    "current": null,
+    "decisions": [
+      {
+        "at": "2026-10-01T11:58:00+00:00",
+        "decision": "one",
+        "gate": "scope",
+        "mode": "executive",
+        "question": "one child or two?",
+        "raised_by": "orchestrator",
+        "seq": 5
+      }
+    ],
+    "dispositions": {},
+    "go": {
+      "commit": {
+        "kind": "held"
+      },
+      "publish": {
+        "kind": "held"
+      }
+    },
+    "kind": "lead",
+    "last_verify": null,
+    "lifecycle": "live",
+    "phases": {
+      "capture": "todo",
+      "clarify": "todo",
+      "design": "todo",
+      "explore": "todo",
+      "implement": "todo",
+      "review": "todo",
+      "route-and-map": "todo",
+      "workspace": "todo"
+    },
+    "publish": {
+      "kind": "held"
+    },
+    "stream": "chore/golden-lead",
+    "tasks": null,
+    "trace": {
+      "design_ranking": null,
+      "review_ranking": null,
+      "signals_missing": []
+    },
+    "verdict": null,
+    "version": 3
+  },
   "named": {
     "artifacts": {
       "adrs": [],
@@ -4004,6 +4372,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": {
       "at": "2026-10-01T11:38:00+00:00",
       "outcome": "pass",
@@ -4077,6 +4446,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": null,
     "lifecycle": "live",
     "phases": {
@@ -4124,6 +4494,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": null,
     "lifecycle": "live",
     "phases": {
@@ -4215,6 +4586,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": null,
     "lifecycle": "live",
     "phases": {
@@ -4268,6 +4640,7 @@ export const POSITION_GOLDEN = {
         "kind": "held"
       }
     },
+    "kind": "work",
     "last_verify": null,
     "lifecycle": "live",
     "phases": {

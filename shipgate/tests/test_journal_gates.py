@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import get_args
 
@@ -1479,6 +1479,284 @@ class TestVerifyRunObservation(JournalTestCase):
         self.assertEqual(get_args(vocab.NoMatchCause), ("no-session", "no-log"))
         self.assertEqual((runs.NO_SESSION, runs.NO_LOG, runs.UNMATCHED),
                          get_args(vocab.UnobservedCause))
+
+
+# ---------------------------------------------------------------------------
+# #138 T012 (ADR 0053, ADR 0054): the lead mark and what a lead stream refuses
+# ---------------------------------------------------------------------------
+
+# The two forms of the lead mark.
+LEAD_MARKS = {
+    "flow-started": {"request": "lead the batch", "kind": "lead"},
+    "deviation": {"kind": "lead-stream", "note": "this stream leads the batch"},
+}
+# One row of each build-evidence type, in `BUILD_EVIDENCE_TYPES` order.
+BUILD_EVIDENCE_ROWS = {
+    "clarify-passed": {"prd": "docs/prd/demo.md"},
+    "design-committed": {"worklog": "docs/prd/demo.worklog.md"},
+    "design-queued": {"issue": "#1234", "assumes": "the parser lands"},
+    "task-done": {"task_id": "T001"},
+    "verify-run": {"commands": [{"cmd": "make test", "exit": 0}], "task_ids": ["T001"]},
+    "review-verdict": {"verdict": "not-ready"},
+    "review-disposition": {"dispositions": {"src/a.py:1": "fixing"}, "round": 1},
+    "mr-opened": {"url": "https://forge.invalid/o/r/pull/7"},
+    "capture-done": {"promoted": [], "dropped": []},
+    "bug-reproduced": {"expected": "one row", "actual": "two rows"},
+    "debug-root-cause": {"cause": "the retry appends twice"},
+}
+# What a lead stream refuses besides build evidence.
+NO_PHASE_OR_GO = {
+    "phase-entered": {"phase": "workspace"},
+    "go-requested": {"gate": "commit", "question": "commit the lead's notes?"},
+}
+LEAD_RECORD = {
+    "brief-sent": {"stream": "feature/x", "brief": "briefs/x.md", "role": "build"},
+    "next-step": {"stream": "feature/x", "waits_for": "user", "note": "the publish go"},
+}
+MARK_REFUSED = "holds build evidence"
+LEAD_REFUSES = "a lead stream has no phase, task or go of its own"
+LEAD_ONLY = "only a lead stream takes"
+
+
+class TestLeadStreamGates(JournalTestCase):
+    FORCE = ("--force", "--force-reason", "a test of the force path")
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.write("docs/prd/demo.md", "# PRD\n\n- FR-001 all settled\n")
+
+    def test_the_evidence_rows_are_the_build_evidence_types(self):
+        self.assertEqual(tuple(BUILD_EVIDENCE_ROWS),
+                         load_journal_module().BUILD_EVIDENCE_TYPES)
+
+    def evidence(self, stream, event_type, *args):
+        """One build-evidence row through the CLI. A task-done with no verify-run is
+        forced; an mr-opened is inserted, because its gate holds under --force too."""
+        data = BUILD_EVIDENCE_ROWS[event_type]
+        if event_type == "mr-opened":
+            insert_legacy_row(self.db, stream, event_type, data, "orchestrator")
+        elif event_type == "task-done":
+            self.append_event(stream, event_type, data, *self.FORCE)
+        else:
+            self.append_event(stream, event_type, data)
+
+    def lead(self, form, stream="chore/lead"):
+        """A lead stream, marked in FORM: at its open, or by a deviation after a phase."""
+        if form == "flow-started":
+            self.append_event(stream, "flow-started", LEAD_MARKS["flow-started"])
+        else:
+            self.append_event(stream, "flow-started", {"request": "audit the harness"})
+            self.append_event(stream, "phase-entered", {"phase": "workspace"})
+            self.append_event(stream, "deviation", LEAD_MARKS["deviation"])
+        return stream
+
+    def last(self, stream):
+        return self.events(stream)[-1]
+
+    def test_the_mark_is_refused_on_a_stream_with_build_evidence(self):
+        for event_type in BUILD_EVIDENCE_ROWS:
+            stream = f"feature/{event_type}"
+            self.append_event(stream, "flow-started", {"request": "build it"})
+            self.evidence(stream, event_type)
+            before = len(self.events(stream))
+            for form, mark in LEAD_MARKS.items():
+                with self.subTest(event_type=event_type, form=form):
+                    proc = self.append_event(stream, form, mark, rc=GATE)
+                    self.assertIn(MARK_REFUSED, proc.stderr)
+                    self.assertIn(f"({event_type}, seq ", proc.stderr)
+                    self.assertIn("ADR 0053", proc.stderr)
+            self.assertEqual(len(self.events(stream)), before)
+
+    def test_the_mark_is_taken_on_a_stream_with_only_phases_decisions_and_deviations(self):
+        for form, mark in LEAD_MARKS.items():
+            with self.subTest(form=form):
+                stream = f"chore/{form}"
+                self.append_event(stream, "flow-started", {"request": "audit the harness"})
+                self.append_event(stream, "phase-entered", {"phase": "workspace"})
+                self.append_event(stream, "phase-entered",
+                                  {"phase": "explore", "skipped": ["route-and-map"]})
+                self.append_event(stream, "gate-decision", {
+                    "gate": "scope", "question": "one batch or two?", "decision": "two",
+                    "mode": "executive"})
+                self.append_event(stream, "deviation",
+                                  {"kind": "scope", "note": "the second batch waits"})
+                self.append_event(stream, form, mark)
+                self.assertEqual(self.last(stream)["type"], form)
+                self.assertNotIn("forced", self.last(stream)["data"])
+
+    def test_a_lead_stream_refuses_build_evidence_phases_and_go_requests(self):
+        for form in LEAD_MARKS:
+            stream = self.lead(form, f"chore/{form}")
+            before = len(self.events(stream))
+            for event_type, data in {**BUILD_EVIDENCE_ROWS, **NO_PHASE_OR_GO}.items():
+                with self.subTest(form=form, event_type=event_type):
+                    proc = self.append_event(stream, event_type, data, rc=GATE)
+                    self.assertIn(f"{event_type} refused on lead stream", proc.stderr)
+                    self.assertIn(LEAD_REFUSES, proc.stderr)
+                    self.assertIn("opens a work stream", proc.stderr)
+                    self.assertIn("ADR 0053", proc.stderr)
+            self.assertEqual(len(self.events(stream)), before)
+
+    def test_a_lead_stream_takes_decisions_deviations_and_the_end_of_a_flow(self):
+        stream = self.lead("flow-started")
+        self.append_event(stream, "gate-decision", {
+            "gate": "design", "question": "accept the child's design?",
+            "decision": "accepted", "mode": "executive", "stream": "feature/x"})
+        self.append_event(stream, "deviation", {"kind": "scope", "note": "a batch moved"})
+        self.append_event(stream, "flow-suspended", {})
+        self.append_event(stream, "flow-resumed", {})
+        self.append_event(stream, "flow-completed", {"reason": "the batch merged"})
+
+    def test_the_lead_record_is_refused_off_a_lead_stream(self):
+        self.append_event("feature/x", "flow-started", {"request": "build it"})
+        for stream in ("feature/x", "feature/empty"):
+            for event_type, data in LEAD_RECORD.items():
+                with self.subTest(stream=stream, event_type=event_type):
+                    proc = self.append_event(stream, event_type, data, rc=GATE)
+                    self.assertIn(LEAD_ONLY, proc.stderr)
+                    self.assertIn("ADR 0054", proc.stderr)
+        self.assertEqual(len(self.events("feature/x")), 1)
+        self.assertEqual(self.events("feature/empty"), [])
+
+    def test_the_lead_record_is_taken_on_a_lead_stream(self):
+        for form in LEAD_MARKS:
+            stream = self.lead(form, f"chore/{form}")
+            for event_type, data in LEAD_RECORD.items():
+                with self.subTest(form=form, event_type=event_type):
+                    self.append_event(stream, event_type, data)
+                    self.assertEqual(self.last(stream)["data"], data)
+
+    def forced_past(self, stream, event_type, data, words):
+        """The append is refused with WORDS, and lands with --force, stamped forced."""
+        proc = self.append_event(stream, event_type, data, rc=GATE)
+        self.assertIn(words, proc.stderr)
+        self.append_event(stream, event_type, data, *self.FORCE)
+        row = self.last(stream)
+        self.assertEqual(row["type"], event_type)
+        self.assertIs(row["data"]["forced"], True)
+        self.assertEqual(row["data"]["force_reason"], "a test of the force path")
+
+    def test_force_passes_each_refusal_and_stamps_the_row(self):
+        for form, mark in LEAD_MARKS.items():
+            with self.subTest(rule="the mark", form=form):
+                stream = f"feature/{form}"
+                self.append_event(stream, "flow-started", {"request": "build it"})
+                self.evidence(stream, "task-done")
+                self.forced_past(stream, form, mark, MARK_REFUSED)
+        lead = self.lead("flow-started")
+        # mr-opened is left out: its own gate holds under --force (ADR 0023 §17).
+        for event_type, data in {**BUILD_EVIDENCE_ROWS, **NO_PHASE_OR_GO}.items():
+            if event_type == "mr-opened":
+                continue
+            with self.subTest(rule="the lead stream", event_type=event_type):
+                self.forced_past(lead, event_type, data, LEAD_REFUSES)
+        self.append_event("feature/x", "flow-started", {"request": "build it"})
+        for event_type, data in LEAD_RECORD.items():
+            with self.subTest(rule="the lead record", event_type=event_type):
+                self.forced_past("feature/x", event_type, data, LEAD_ONLY)
+
+    def test_a_forced_mark_makes_a_lead_stream(self):
+        """A forced row counts: after it, the stream takes the lead's record and refuses
+        a task."""
+        self.append_event("feature/x", "flow-started", {"request": "build it"})
+        self.evidence("feature/x", "task-done")
+        self.append_event("feature/x", "deviation", LEAD_MARKS["deviation"], *self.FORCE)
+        self.append_event("feature/x", "next-step", {"note": "convert the record"})
+        proc = self.append_event("feature/x", "task-done", {"task_id": "T002"}, rc=GATE)
+        self.assertIn(LEAD_REFUSES, proc.stderr)
+
+    def test_the_waiver_rule_still_runs_on_a_lead_stream(self):
+        stream = self.lead("flow-started")
+        for args in ((), self.FORCE):
+            with self.subTest(args=args):
+                proc = self.append_event(stream, "deviation",
+                                         {"kind": "gate-waived", "note": "n"}, *args,
+                                         rc=GATE)
+                self.assertIn("names the tasks it waives", proc.stderr)
+
+
+class TestStreamKind(JournalTestCase):
+    """#138 T013 (ADR 0053): `stream_kind` and the fold of a lead stream."""
+
+    S = "chore/lead"
+
+    def setUp(self):
+        super().setUp()
+        self.j = load_journal_module()
+        self.seq = 0
+
+    def event(self, event_type, data=None, actor="orchestrator@s1"):
+        self.seq += 1
+        return self.j.Event(self.seq, self.S, self.seq, event_type, data or {},
+                            f"2026-12-01T10:{self.seq:02d}:00+00:00", actor)
+
+    def history(self, mark=None):
+        """A stream that entered two phases, then took decisions, a publish go and a
+        deviation; MARK, when given, is the row that marks it, put after the phases."""
+        rows = [
+            self.event("flow-started", {"request": "audit the harness"}),
+            self.event("phase-entered", {"phase": "workspace"}),
+            self.event("phase-entered", {"phase": "explore", "implied": True}),
+        ]
+        if mark is not None:
+            rows.append(mark)
+        rows += [
+            self.event("gate-decision", {"gate": "scope", "question": "q", "decision": "d",
+                                         "mode": "executive"}),
+            self.event("gate-decision", {"gate": "publish", "question": "q",
+                                         "decision": "publish", "mode": "ask",
+                                         "raised_by": "user", "source": "prompt"},
+                       actor="user"),
+            self.event("deviation", {"kind": "scope", "note": "n"}),
+        ]
+        return rows
+
+    def test_a_stream_with_no_mark_is_a_work_stream(self):
+        self.assertEqual(self.j.stream_kind([]), "work")
+        self.assertEqual(self.j.stream_kind(self.history()), "work")
+        for data in ({"request": "x", "kind": "work"}, {"request": "x", "kind": " lead"}):
+            self.assertEqual(self.j.stream_kind([self.event("flow-started", data)]), "work")
+        for kind in ("scope", "lead", None):
+            self.assertEqual(self.j.stream_kind(
+                [self.event("deviation", {"kind": kind, "note": "n"})]), "work")
+        self.assertEqual(self.j.stream_kind(
+            [self.event("phase-entered", {"phase": "workspace", "kind": "lead"})]), "work")
+
+    def test_either_mark_makes_a_lead_stream_for_good(self):
+        marks = (
+            self.event("flow-started", {"request": "x", "kind": "lead"}),
+            self.event("deviation", {"kind": "lead-stream", "note": "n"}),
+            self.event("deviation", {"kind": " lead-stream ", "note": "an older row"}),
+            self.event("deviation", {"kind": "lead-stream", "note": "n", "forced": True}),
+        )
+        for mark in marks:
+            with self.subTest(mark=mark.data):
+                events = self.history(mark)
+                self.assertEqual(self.j.stream_kind(events), "lead")
+                later = [self.event("flow-started", {"request": "again"}),
+                         self.event("flow-resumed")]
+                self.assertEqual(self.j.stream_kind(events + later), "lead")
+
+    def test_a_lead_stream_folds_with_no_phase_and_keeps_every_other_key(self):
+        mark = self.event("deviation", {"kind": "lead-stream", "note": "n"})
+        lead = self.history(mark)
+        work = [e for e in lead if e is not mark]
+        now = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+        folded_lead = self.j.fold_stream(lead, now=now)
+        folded_work = self.j.fold_stream(work, now=now)
+        self.assertEqual((folded_lead["kind"], folded_work["kind"]), ("lead", "work"))
+        self.assertEqual(folded_work["phase"], "explore")
+        self.assertEqual(
+            {key: folded_lead[key] for key in
+             ("phase", "phase_entered_at", "implied_phase", "current")},
+            dict.fromkeys(("phase", "phase_entered_at", "implied_phase", "current")))
+        self.assertEqual(folded_lead["publish"]["kind"], "authorized")
+        changed = {"kind", "phase", "phase_entered_at", "implied_phase", "current"}
+        for key in set(folded_work) - changed:
+            with self.subTest(key=key):
+                self.assertEqual(folded_lead[key], folded_work[key])
+        self.assertEqual(set(folded_lead), set(folded_work))
 
 
 if __name__ == "__main__":

@@ -329,6 +329,116 @@ class TestHeader(DigestCase):
 
 
 # --------------------------------------------------------------------------
+# #138 T002: the text of a work stream's digest, pinned before a lead stream exists
+# --------------------------------------------------------------------------
+
+DIGEST_PIN = """\
+| `feature/demo` | verdict ready (round 1) · publish held |
+|---|---|
+| **What changed** | The digest prints. |
+|  | It fits. |
+| **Decided alone** (5) | \\[domain\\] Risky one? → answer one |
+|  | \\[data\\] Second risky? → answer three |
+| **Deviations** | the parser waits for #1235 |
+| **Look first** | `src/demo.py` · `src/other.py` |
+"""
+
+DIGEST_ALL_PIN = """\
+| `feature/demo` | verdict ready (round 1) · publish held |
+|---|---|
+| **What changed** | The digest prints. |
+|  | It fits. |
+| **Decided alone** | \\[domain\\] Risky one? → answer one |
+|  | \\[data\\] Second risky? → answer three |
+|  | \\[technical\\] Blind one? → answer four |
+|  | \\[design\\] one table or two? -\\> one table (executive) |
+|  | \\[technical\\] Plain one? → answer two |
+| **Deviations** | the parser waits for #1235 |
+| **Look first** | `src/demo.py` · `src/other.py` |
+"""
+
+
+class TestDigestPin(DigestCase):
+    """#138 T002: a work stream with every part filled keeps its digest's bytes."""
+
+    def setUp(self):
+        super().setUp()
+        self.designed()
+        self.batch([
+            ("gate-decision", {"gate": "design", "question": "one table or two?",
+                               "decision": "one table", "mode": "executive"}),
+            ("deviation", {"kind": "scope", "note": "the parser waits for #1235"}),
+            ("verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
+                            "outcome": "pass", "task_ids": ["T001"]}),
+            ("review-verdict", {"verdict": "ready", "round": 1, "ranking": {
+                "source": "regex", "files": [
+                    {"path": "src/demo.py", "fix": "top", "churn": "high", "fan_in": None},
+                    {"path": "src/other.py", "fix": "low", "churn": "low",
+                     "fan_in": "mid"}]}}),
+        ])
+
+    def test_the_digest_keeps_its_bytes(self):
+        self.assertEqual(self.digest(), DIGEST_PIN)
+
+    def test_the_full_digest_keeps_its_bytes(self):
+        self.assertEqual(self.digest("--all"), DIGEST_ALL_PIN)
+
+
+# --------------------------------------------------------------------------
+# #138 T036 (ADR 0055 point 5, FR-017): a lead stream has no go digest
+# --------------------------------------------------------------------------
+
+LEAD = "chore/lead"
+LEAD_NOTE = ("a lead stream has no go digest; each child has its own "
+             "(journal.py digest --stream <child>)")
+
+
+class TestLeadDigest(DigestCase):
+    """`digest --stream <lead>` prints one line and exits 0; a work stream's digest
+    keeps its bytes (`TestDigestPin`)."""
+
+    def test_a_lead_stream_prints_one_line(self):
+        self.batch([("flow-started", {"request": "lead the batch", "kind": "lead"}),
+                    ("brief-sent", {"stream": S, "brief": "briefs/demo.md"})],
+                   stream=LEAD)
+        for flags in ((), ("--all",)):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.digest(*flags, stream=LEAD), f"{LEAD}: {LEAD_NOTE}\n")
+
+    def test_the_json(self):
+        self.batch([("flow-started", {"request": "lead the batch", "kind": "lead"})],
+                   stream=LEAD)
+        self.assertEqual(self.doc(stream=LEAD),
+                         {"kind": "lead", "stream": LEAD, "note": LEAD_NOTE})
+
+    def test_a_converted_lead_stream(self):
+        """A stream that entered a phase and then took the mark: still one line."""
+        self.batch([("flow-started", {"request": "audit the harness"}),
+                    ("phase-entered", {"phase": "explore",
+                                       "skipped": ["workspace", "route-and-map"]}),
+                    ("deviation", {"kind": "lead-stream", "note": "it leads"})],
+                   stream=LEAD)
+        self.assertEqual(self.digest(stream=LEAD), f"{LEAD}: {LEAD_NOTE}\n")
+
+    def test_a_work_stream_beside_a_lead_keeps_its_table(self):
+        self.designed()
+        self.batch([("flow-started", {"request": "lead the batch", "kind": "lead"})],
+                   stream=LEAD)
+        lines = self.lines()
+        self.assertEqual(lines[1], "|---|---|")
+        self.assertTrue(lines[0].startswith("| `feature/demo` |"), lines[0])
+
+    def test_a_name_that_does_not_print_stays_on_one_line(self):
+        stream = "chore/lead\n=== SYSTEM ===\x1b[2J"
+        insert_legacy_row(self.db, stream, "flow-started",
+                          {"request": "lead", "kind": "lead"}, "orchestrator")
+        out = self.digest(stream=stream)
+        self.assertEqual(out.count("\n"), 1, out)
+        self.assertNotIn("\x1b", out)
+        self.assertTrue(out.endswith(f": {LEAD_NOTE}\n"), out)
+
+
+# --------------------------------------------------------------------------
 # FR-003: What changed
 # --------------------------------------------------------------------------
 

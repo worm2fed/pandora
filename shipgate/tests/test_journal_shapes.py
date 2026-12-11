@@ -790,11 +790,12 @@ class TestVerifyRunShape(JournalTestCase):
 
 
 # #34 (shrunk), ADR 0047: a deviation names its kind. The plugin's own kinds, as
-# `vocab --shape deviation` prints them; the set stays open.
+# `vocab --shape deviation` prints them; the set stays open. #138 (ADR 0053) adds
+# `lead-stream`, the mark that converts an existing stream into a lead stream.
 PLUGIN_KINDS = (
     "scope", "plan-change", "design-change", "record-correction", "report-to",
     "branch-moved", "workflow-fallback", "workflow-script-inline", "style-missing",
-    "gate-waived", "screens-waived", "signals-missing",
+    "gate-waived", "screens-waived", "signals-missing", "lead-stream",
 )
 
 
@@ -853,7 +854,7 @@ class TestDeviationKind(JournalTestCase):
     def test_the_plugin_kinds_reuse_the_named_constants(self):
         j = load_journal_module()
         for name in ("GATE_WAIVED", "SCREENS_WAIVED", "SIGNALS_MISSING_KIND",
-                     "STYLE_MISSING_KIND"):
+                     "STYLE_MISSING_KIND", "LEAD_STREAM_KIND"):
             with self.subTest(name=name):
                 self.assertIn(getattr(j, name), j.DEVIATION_KINDS)
 
@@ -940,6 +941,150 @@ class TestLegacyDeviationWithNoKind(JournalTestCase):
     def test_a_new_row_on_the_same_stream_still_needs_a_kind(self):
         self.append_event(self.S, "deviation", {"note": "new"}, rc=GATE)
         self.append_event(self.S, "deviation", {"note": "new", "kind": "scope"})
+
+
+# #138 T010 (ADR 0053, ADR 0054): the lead's contract.
+LEAD_STREAM = "chore/lead"
+BUILD_EVIDENCE = (
+    "clarify-passed", "design-committed", "design-queued", "task-done", "verify-run",
+    "review-verdict", "review-disposition", "mr-opened", "capture-done", "bug-reproduced",
+    "debug-root-cause",
+)
+
+
+class TestLeadShapes(JournalTestCase):
+    """`flow-started.kind`, the `lead-stream` kind, `brief-sent`, `next-step` and
+    `gate-decision.stream`. A shape refuses on any stream, with or without `--force`; the
+    rows that pass land on a lead stream, the only stream that takes the two new types."""
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.append_event(LEAD_STREAM, "flow-started",
+                          {"request": "run the child streams", "kind": "lead"})
+
+    def data_of(self, stream=LEAD_STREAM):
+        return self.events(stream)[-1]["data"]
+
+    def refused(self, event_type, data, words):
+        for args in ((), ("--force", "--force-reason", "a test of the force path")):
+            with self.subTest(event_type=event_type, data=data, args=args):
+                proc = self.append_event(LEAD_STREAM, event_type, data, *args, rc=GATE)
+                self.assertIn(words, proc.stderr)
+
+    def test_the_constants(self):
+        j = load_journal_module()
+        self.assertEqual((j.LEAD_KIND, j.LEAD_STREAM_KIND), ("lead", "lead-stream"))
+        self.assertEqual(j.BUILD_EVIDENCE_TYPES, BUILD_EVIDENCE)
+        self.assertIn(j.LEAD_STREAM_KIND, j.DEVIATION_KINDS)
+        for event_type in (*BUILD_EVIDENCE, "brief-sent", "next-step"):
+            with self.subTest(event_type=event_type):
+                self.assertIn(event_type, j.EVENT_VOCABULARY)
+
+    def test_flow_started_takes_kind_lead_only(self):
+        self.assertEqual(self.events(LEAD_STREAM)[0]["data"]["kind"], "lead")
+        for kind in ("work", "Lead", " lead", "", 1, ["lead"]):
+            self.refused("flow-started", {"request": "x", "kind": kind},
+                         "data.kind must be one of lead")
+        self.assertEqual(len(self.events(LEAD_STREAM)), 1)
+
+    def test_brief_sent_requires_stream(self):
+        for data in ({}, {"brief": "briefs/x.md", "role": "build"}, {"stream": ""}):
+            self.refused("brief-sent", data,
+                         "brief-sent is missing required data key(s): stream")
+        self.append_event(LEAD_STREAM, "brief-sent", {"stream": "feature/x"})
+        self.assertEqual(self.data_of(), {"stream": "feature/x"})
+
+    def test_brief_sent_takes_strings_and_a_closed_role(self):
+        for key in ("stream", "brief", "note"):
+            self.refused("brief-sent", {"stream": "feature/x", key: 7},
+                         f"data.{key} must be a string")
+        self.refused("brief-sent", {"stream": "feature/x", "role": "review"},
+                     "data.role must be one of analysis, design, build")
+        for role in ("analysis", "design", "build"):
+            with self.subTest(role=role):
+                data = {"stream": "feature/x", "brief": "briefs/x.md", "role": role,
+                        "note": "the child's whole context"}
+                self.append_event(LEAD_STREAM, "brief-sent", data)
+                self.assertEqual(self.data_of(), data)
+
+    def test_next_step_requires_note(self):
+        for data in ({}, {"stream": "feature/x", "waits_for": "user"}, {"note": ""}):
+            self.refused("next-step", data,
+                         "next-step is missing required data key(s): note")
+        self.append_event(LEAD_STREAM, "next-step", {"note": "plan the next batch"})
+        self.assertEqual(self.data_of(), {"note": "plan the next batch"})
+
+    def test_next_step_takes_strings_a_list_of_refs_and_a_closed_waits_for(self):
+        for key in ("stream", "note"):
+            self.refused("next-step", {"note": "n", key: 7}, f"data.{key} must be a string")
+        self.refused("next-step", {"note": "n", "refs": "docs/plan.md"},
+                     "data.refs must be a list")
+        self.refused("next-step", {"note": "n", "waits_for": "nobody"},
+                     "data.waits_for must be one of user, lead, session, merge")
+        for waits_for in ("user", "lead", "session", "merge"):
+            with self.subTest(waits_for=waits_for):
+                data = {"stream": "feature/x", "waits_for": waits_for,
+                        "note": "the next step", "refs": ["docs/plan.md"]}
+                self.append_event(LEAD_STREAM, "next-step", data)
+                self.assertEqual(self.data_of(), data)
+
+    def test_gate_decision_takes_a_stream_string(self):
+        decision = {"gate": "design", "question": "accept the child's design?",
+                    "decision": "accepted", "mode": "executive"}
+        self.refused("gate-decision", {**decision, "stream": 7},
+                     "data.stream must be a string")
+        self.append_event(LEAD_STREAM, "gate-decision", {**decision, "stream": "feature/x"})
+        self.assertEqual(self.data_of()["stream"], "feature/x")
+
+    DECISION = {"gate": "design", "question": "accept the child's design?",
+                "decision": "accepted", "mode": "executive"}
+
+    def test_a_padded_stream_is_stored_trimmed(self):
+        """Review round 1, F4: a padded child name would make a ghost child beside the
+        real one, so each of the three types stores it trimmed."""
+        for event_type, data in (
+                ("brief-sent", {"stream": " feature/x\t"}),
+                ("next-step", {"stream": "  feature/x ", "note": "n"}),
+                ("gate-decision", {**self.DECISION, "stream": "\nfeature/x  "})):
+            with self.subTest(event_type=event_type):
+                self.append_event(LEAD_STREAM, event_type, data)
+                self.assertEqual(self.data_of()["stream"], "feature/x")
+
+    def test_a_padded_next_step_note_is_stored_trimmed(self):
+        self.append_event(LEAD_STREAM, "next-step", {"note": "  plan the next batch \n"})
+        self.assertEqual(self.data_of(), {"note": "plan the next batch"})
+
+    def test_a_blank_child_name_or_note_is_refused(self):
+        """Review round 1, F4: the refusal names the key, and `--force` does not waive
+        it. A `stream` of `next-step` and `gate-decision` is optional, but one that is
+        present is not blank."""
+        for event_type, data, key in (
+                ("brief-sent", {"stream": "   "}, "stream"),
+                ("next-step", {"note": " \t "}, "note"),
+                ("next-step", {"note": "n", "stream": ""}, "stream"),
+                ("next-step", {"note": "n", "stream": "  "}, "stream"),
+                ("gate-decision", {**self.DECISION, "stream": ""}, "stream"),
+                ("gate-decision", {**self.DECISION, "stream": " \n "}, "stream")):
+            self.refused(event_type, data, f"{event_type}: data.{key} is blank")
+        self.assertEqual(len(self.events(LEAD_STREAM)), 1)
+
+    def test_vocab_prints_the_trimmed_keys(self):
+        for event_type, keys in (("brief-sent", ["stream"]),
+                                 ("next-step", ["stream", "note"]),
+                                 ("gate-decision", ["stream"])):
+            with self.subTest(event_type=event_type):
+                proc = self.journal("--db", self.db, "vocab", "--shape", event_type, rc=OK)
+                self.assertEqual(json.loads(proc.stdout)["trimmed"], keys)
+
+    def test_the_payload_cap_holds_for_both_types(self):
+        note = "a sentence that grew into a document " * 30
+        for event_type, data in (("brief-sent", {"stream": "feature/x", "note": note}),
+                                 ("next-step", {"note": note})):
+            with self.subTest(event_type=event_type):
+                proc = self.append_event(LEAD_STREAM, event_type, data, rc=GATE)
+                self.assertIn("(cap 1024)", proc.stderr)
+        self.assertEqual(len(self.events(LEAD_STREAM)), 1)
 
 
 if __name__ == "__main__":

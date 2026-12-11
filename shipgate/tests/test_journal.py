@@ -1458,8 +1458,9 @@ class TestVocabCommand(JournalTestCase):
         )
         self.assertEqual(shape["defaults"]["raised_by"], "orchestrator")
         self.assertEqual(shape["aliases"]["chosen"], "decision")
-        # #52 retired the read go and its keys `witness` and `words`.
-        self.assertEqual(shape["strings"], ["decision"])
+        # #52 retired the read go and its keys `witness` and `words`. #138 (ADR 0054)
+        # added `stream`, the child stream a lead's relay or ruling governs.
+        self.assertEqual(shape["strings"], ["decision", "stream"])
         self.assertEqual(shape["integers"], ["request"])
         self.assertNotIn("max_chars", shape)
 
@@ -1501,6 +1502,46 @@ class TestVocabCommand(JournalTestCase):
 
     def test_review_disposition_implies_no_phase(self):
         self.assertNotIn("review-disposition", load_journal_module().PHASE_OF_EVENT)
+
+    LEAD_TYPES = {
+        "brief-sent": "a lead briefed a session on a child stream (lead stream only)",
+        "next-step": "what a stream waits for next (lead stream only)",
+    }
+
+    def test_the_lead_types_are_listed_with_their_shapes(self):
+        """#138 T010 (ADR 0054): `brief-sent` and `next-step`, one line each."""
+        out = self.journal("--db", self.db, "vocab", rc=OK).stdout
+        listed = json.loads(self.journal("--db", self.db, "vocab", "--json", rc=OK).stdout)
+        for name, purpose in self.LEAD_TYPES.items():
+            with self.subTest(name=name):
+                lines = [l for l in out.splitlines() if l.split()[:1] == [name]]
+                self.assertEqual(len(lines), 1, out)
+                self.assertTrue(lines[0].rstrip().endswith(f"{purpose}  [shape]"), lines[0])
+                self.assertEqual(listed[name], purpose)
+
+    def test_the_lead_shapes_are_printed(self):
+        """#138 T010 (ADR 0053, ADR 0054), and the `trimmed` keys of review round 1, F4."""
+        def shape(name):
+            return json.loads(self.journal(
+                "--db", self.db, "vocab", "--shape", name, rc=OK).stdout)
+
+        self.assertEqual(shape("brief-sent"), {
+            "required": ["stream"],
+            "strings": ["stream", "brief", "note"],
+            "enums": {"role": ["analysis", "design", "build"]},
+            "trimmed": ["stream"],
+        })
+        self.assertEqual(shape("next-step"), {
+            "required": ["note"],
+            "strings": ["stream", "note"],
+            "enums": {"waits_for": ["user", "lead", "session", "merge"]},
+            "lists": ["refs"],
+            "trimmed": ["stream", "note"],
+        })
+        self.assertEqual(shape("flow-started"), {
+            "required": ["request"], "strings": ["report_to"], "enums": {"kind": ["lead"]},
+        })
+        self.assertIn("lead-stream", shape("deviation")["open_values"]["kind"])
 
     def test_shape_of_a_shapeless_type_is_empty(self):
         out = self.journal(
@@ -1874,6 +1915,59 @@ class _StreamRows:
                  "data": data or {"request": "x"}, "ts": ts, "actor": actor}
                 for n in range(count)]
 
+
+
+class TestStreamsOpenLead(_StreamRows, JournalTestCase):
+    """#138 T036 (ADR 0055 point 6, FR-018): `streams --open` prints `lead` in place of a
+    lead stream's phase, and each `--json` row carries `kind`. A work stream's line does
+    not change (`TestContractBriefPins`, `TestStreamsOpen`)."""
+
+    def seed(self):
+        ts = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        rows = [
+            {"stream": "chore/lead", "version": 1, "type": "flow-started",
+             "data": {"request": "lead", "kind": "lead"}, "ts": ts,
+             "actor": "orchestrator@lead"},
+            {"stream": "chore/old-lead", "version": 1, "type": "flow-started",
+             "data": {"request": "audit"}, "ts": ts, "actor": "orchestrator@lead"},
+            {"stream": "chore/old-lead", "version": 2, "type": "phase-entered",
+             "data": {"phase": "explore"}, "ts": ts, "actor": "orchestrator@lead"},
+            {"stream": "chore/old-lead", "version": 3, "type": "deviation",
+             "data": {"kind": "lead-stream", "note": "it leads"}, "ts": ts,
+             "actor": "orchestrator@lead"},
+            {"stream": "feat/1-x", "version": 1, "type": "flow-started",
+             "data": {"request": "x"}, "ts": ts, "actor": "orchestrator@s1"},
+            {"stream": "feat/1-x", "version": 2, "type": "phase-entered",
+             "data": {"phase": "implement"}, "ts": ts, "actor": "orchestrator@s1"},
+        ]
+        self.load(rows)
+
+    def test_a_lead_stream_prints_lead(self):
+        self.seed()
+        lines = self.journal("--db", self.db, "streams", "--open",
+                             rc=OK).stdout.rstrip("\n").splitlines()
+        day = datetime.now(timezone.utc) - timedelta(hours=1)
+        self.assertEqual(sorted(lines), sorted([
+            f"chore/lead  live  lead  last flow-started {day.date().isoformat()}  idle 0d",
+            f"chore/old-lead  live  lead  last deviation {day.date().isoformat()}  idle 0d",
+            f"feat/1-x  live  phase implement  last phase-entered "
+            f"{day.date().isoformat()}  idle 0d",
+        ]))
+
+    def test_json_rows_carry_kind(self):
+        self.seed()
+        out = self.journal("--db", self.db, "streams", "--open", "--json", rc=OK).stdout
+        kinds = {row["stream"]: row["kind"] for row in json.loads(out)["streams"]}
+        self.assertEqual(kinds, {"chore/lead": "lead", "chore/old-lead": "lead",
+                                 "feat/1-x": "work"})
+
+    def test_a_row_with_no_kind_prints_its_phase(self):
+        """A row built before `kind` existed renders as a work stream."""
+        line = self.module.render_open_stream({
+            "stream": "feat/1-x", "lifecycle": "live", "phase": "implement",
+            "last_event": {"type": "flow-started", "ts": "2026-01-02T10:00:00+00:00"},
+            "idle_days": 0, "pull_request": None, "other_session": None})
+        self.assertIn("  phase implement  ", line)
 
 
 class TestPinTerminalAppend(JournalTestCase):

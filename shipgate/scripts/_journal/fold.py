@@ -5,12 +5,14 @@ from __future__ import annotations
 import re
 import sqlite3
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict, get_args
+from typing import (
+    Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, TypedDict, get_args,
+)
 
 from .vocab import (
     CAPTURE_TERMINAL_HOURS, Disposition, DORMANT_DAYS, FEATURE_STREAM_PREFIX, FindingState,
-    META_STREAM, OWNERSHIP_MINUTES, Phase, PHASE_ORDER, REVIVING_TYPES, TERMINAL_TYPES,
-    WATCH_STREAM_PREFIX,
+    LEAD_KIND, LEAD_STREAM_KIND, META_STREAM, OWNERSHIP_MINUTES, Phase, PHASE_ORDER,
+    REVIVING_TYPES, TERMINAL_TYPES, WATCH_STREAM_PREFIX,
 )
 from .text import _string_or_none, _vocabulary_map
 from .store import _seconds_since, Event, read_events
@@ -61,6 +63,37 @@ def feature_slug(stream: str) -> str:
 
 Lifecycle = Literal["live", "dormant", "terminal"]
 PhaseMark = Literal["done", "skipped", "current", "revisited", "todo"]
+StreamKind = Literal["lead", "work"]
+
+
+# ADR 0053: the row types that can carry the lead mark.
+LEAD_MARK_TYPES: Tuple[str, ...] = ("flow-started", "deviation")
+
+
+def is_lead_mark(event_type: str, data: Mapping[str, Any]) -> bool:
+    """Whether one row marks its stream as a lead stream (ADR 0053).
+
+    The mark is a ``flow-started`` whose ``data.kind`` is ``lead``, or a ``deviation``
+    whose ``data.kind``, trimmed, is ``lead-stream``. A kind that is no string is no mark.
+    """
+    kind = data.get("kind")
+    if not isinstance(kind, str):
+        return False
+    if event_type == "flow-started":
+        return kind == LEAD_KIND
+    return event_type == "deviation" and kind.strip() == LEAD_STREAM_KIND
+
+
+def stream_kind(events: Sequence[Event]) -> StreamKind:
+    """``lead`` when a row of ``events`` is a lead mark (``is_lead_mark``), else
+    ``work``. A forced row counts, and no later row takes the mark back."""
+    return "lead" if any(is_lead_mark(e.type, e.data) for e in events) else "work"
+
+
+def is_lead_stream(conn: sqlite3.Connection, stream: str) -> bool:
+    """Whether ``stream`` is a lead stream: ``stream_kind`` over its rows of
+    ``LEAD_MARK_TYPES``."""
+    return stream_kind(read_events(conn, stream=stream, types=LEAD_MARK_TYPES)) == "lead"
 
 
 class CurrentPhase(TypedDict):
@@ -81,13 +114,16 @@ class StatusFeatureAdditions(TypedDict):
     phase keys and is null exactly when ``phase`` is (audit D7); ``publish`` is
     ``publish_authorization`` over the stream's events. Bodies: T010 (``publish``),
     T011 (``lifecycle``, ``current``). ``go`` is ``go_answer``: the user's go for each
-    gate, which the command gate reads (ADR 0023).
+    gate, which the command gate reads (ADR 0023). ``kind`` is ``stream_kind`` (ADR
+    0053); a lead stream folds with ``phase``, ``phase_entered_at``, ``implied_phase``
+    and ``current`` null, and every other key as on a work stream.
     """
 
     publish: PublishAuthorization
     go: GoAnswer
     lifecycle: Lifecycle
     current: Optional[CurrentPhase]
+    kind: StreamKind
 
 
 def stream_lifecycle(terminal: bool, age_days: Optional[int]) -> Lifecycle:
@@ -229,13 +265,21 @@ def fold_stream(
     ):
         terminal = True
 
+    kind = stream_kind(events)
+    implied: Optional[bool] = phase_implied
+    if kind == "lead":
+        # A lead stream has no phase of its own: a phase it entered before its mark
+        # gives it none (ADR 0053).
+        phase = phase_entered_at = implied = None
+
     return {
         "stream": events[0].stream if events else None,
         "feature": feature_slug(events[0].stream) if events else None,
+        "kind": kind,
         "version": last.version if last else 0,
         "phase": phase,
         "phase_entered_at": phase_entered_at,
-        "implied_phase": phase_implied,
+        "implied_phase": implied,
         "last_event": (
             {"seq": last.seq, "type": last.type, "ts": last.ts} if last else None
         ),
@@ -253,7 +297,7 @@ def fold_stream(
         "publish": publish_authorization(events),
         "go": go_answer(events),
         "lifecycle": stream_lifecycle(terminal, age_days),
-        "current": current_phase(phase, phase_entered_at, phase_implied),
+        "current": current_phase(phase, phase_entered_at, bool(implied)),
         "last_writer": last_writer(events),
         "pull_request": pull_request(events),
     }

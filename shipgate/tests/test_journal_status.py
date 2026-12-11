@@ -22,6 +22,9 @@ from test_journal import (
     JournalTestCase, journal_env, load_journal_module, OK, PIN_BLOCK, PIN_HANDOFF, PIN_NOW,
     PIN_STREAM, SESSION_ENV, snapshot_real_root, USAGE,
 )
+from test_hud_contract import (
+    ContractJournal, DONE, FLOW, POSITION_RUNS, SCRIPT, STATUS_RUNS, USER,
+)
 
 
 # The developer's evidence root must not change in this module's tests (ADR 0031).
@@ -1468,6 +1471,653 @@ class TestBriefPins(_PinStream, JournalTestCase):
 
     def test_the_handoff_keeps_its_bytes_before_mr_opened(self):
         self.assertEqual(self.handoff(), PIN_HANDOFF.rstrip("\n"))
+
+
+# #138 T002 (SC-002, FR-015): the status brief of the HUD contract journal, byte for byte,
+# in each binding scenario it has: no branch and no session, the HUD's session and nested
+# runs, and a branch that names each of its streams. Pinned before a lead stream exists.
+CONTRACT_BRIEF_RUNS = {
+    "none": [],
+    **{name: flags for name, flags in STATUS_RUNS.items() if name not in ("all", "branch")},
+    **{f"branch_{name}": ["--branch", stream] for name, stream in POSITION_RUNS.items()},
+}
+
+SETTINGS_PIN = (
+    "settings: autonomy=ask (default) · orchestration.review=agents (default) · "
+    "orchestration.explore=agents (default) · writing_style=plain (default) · "
+    "code_graph=auto (default)"
+)
+
+CONTRACT_BRIEF_PINS = {
+    "none": f"""\
+not shown: 8 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "session": f"""\
+epic-golden  (v2)  · this session
+  phase        : workspace  (entered 2026-10-01T11:59)
+  last event   : phase-entered at 2026-10-01T11:59
+  tasks done   : 0
+  last verify  : —
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "session_user": f"""\
+feature/golden-user  (v2)  · this session
+  phase        : —
+  last event   : gate-decision at 2026-10-01T11:29
+  tasks done   : 0
+  last verify  : —
+  gate decisions:
+- [scope] one stream or two? -> one (ask)
+
+not shown: 7 live (1 written by another session in the last 30 min), 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "nested_one": f"""\
+fix/7-golden-nested  (v2)
+  phase        : workspace  (entered 2026-10-01T11:57)
+  last event   : phase-entered at 2026-10-01T11:57
+  tasks done   : 0
+  last verify  : —
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "nested_two": f"""\
+not shown: 8 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_flow": f"""\
+feature/golden-flow  (v17)
+  phase        : implement  (entered 2026-10-01T11:53)
+  last event   : gate-decision at 2026-10-01T11:55
+  tasks done   : 1  [T001]
+  last verify  : fail — T002 (2026-10-01T11:54)
+  gate decisions:
+- [clarify] one widget or two? -> two (executive)
+- [publish] open the MR before the second review? -> publish (ask)
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_started": f"""\
+feature/golden-started  (v1)
+  phase        : —
+  last event   : flow-started at 2026-10-01T11:35
+  tasks done   : 0
+  last verify  : —
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_named": f"""\
+feature/golden-named  (v3)
+  phase        : implement  (implied)  (entered 2026-10-01T11:37)
+  last event   : verify-run at 2026-10-01T11:38
+  tasks done   : 0
+  last verify  : pass — T001 (2026-10-01T11:38)
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_dormant": f"""\
+feature/golden-dormant  (v2)
+  phase        : workspace  (entered 2026-09-21T11:31)
+  last event   : phase-entered at 2026-09-21T11:31
+  tasks done   : 0
+  last verify  : —
+
+not shown: 8 live, 1 finished — list: journal.py streams --open
+{SETTINGS_PIN}
+""",
+    "branch_done": f"""\
+feature/golden-done  (v3)  · terminal
+  phase        : workspace  (entered 2026-10-01T11:33)
+  last event   : flow-completed at 2026-10-01T11:34
+  tasks done   : 0
+  last verify  : —
+
+not shown: 8 live, 1 dormant — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_nested": f"""\
+fix/7-golden-nested  (v2)
+  phase        : workspace  (entered 2026-10-01T11:57)
+  last event   : phase-entered at 2026-10-01T11:57
+  tasks done   : 0
+  last verify  : —
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_epic": f"""\
+epic-golden  (v2)
+  phase        : workspace  (entered 2026-10-01T11:59)
+  last event   : phase-entered at 2026-10-01T11:59
+  tasks done   : 0
+  last verify  : —
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_user": f"""\
+feature/golden-user  (v2)
+  phase        : —
+  last event   : gate-decision at 2026-10-01T11:29
+  tasks done   : 0
+  last verify  : —
+  gate decisions:
+- [scope] one stream or two? -> one (ask)
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_signals": f"""\
+feature/golden-signals  (v7)
+  phase        : review  (implied)  (entered 2026-10-01T11:26)
+  last event   : review-verdict at 2026-10-01T11:27
+  tasks done   : 0
+  last verify  : —
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch_dispositions": f"""\
+feature/golden-dispositions  (v7)
+  phase        : review  (implied)  (entered 2026-10-01T11:19)
+  last event   : review-verdict at 2026-10-01T11:20
+  tasks done   : 0
+  last verify  : pass — T001 (2026-10-01T11:18)
+
+not shown: 7 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+}
+
+CONTRACT_STREAMS_OPEN_PIN = """\
+epic-golden  live  phase workspace  last phase-entered 2026-10-01  idle 0d
+fix/7-golden-nested  live  phase workspace  last phase-entered 2026-10-01  idle 0d
+feature/golden-flow  live  phase implement  last gate-decision 2026-10-01  idle 0d
+feature/golden-named  live  phase implement  last verify-run 2026-10-01  idle 0d
+feature/golden-started  live  phase —  last flow-started 2026-10-01  idle 0d
+feature/golden-user  live  phase —  last gate-decision 2026-10-01  idle 0d
+feature/golden-signals  live  phase review  last review-verdict 2026-10-01  idle 0d
+feature/golden-dispositions  live  phase review  last review-verdict 2026-10-01  idle 0d
+feature/golden-dormant  dormant  phase workspace  last phase-entered 2026-09-21  idle 10d
+"""
+
+
+class TestContractBriefPins(ContractJournal, unittest.TestCase):
+    """#138 T002 (SC-002): the brief and `streams --open` of a journal with no lead stream
+    keep their bytes in every scenario."""
+
+    def test_each_scenario_keeps_its_bytes(self):
+        self.assertEqual(set(CONTRACT_BRIEF_PINS), set(CONTRACT_BRIEF_RUNS))
+        for name, flags in CONTRACT_BRIEF_RUNS.items():
+            with self.subTest(scenario=name):
+                self.assertEqual(self.text("status", *flags), CONTRACT_BRIEF_PINS[name])
+
+    def test_streams_open_keeps_its_bytes(self):
+        self.assertEqual(self.text("streams", "--open"), CONTRACT_STREAMS_OPEN_PIN)
+
+
+# #138 T002 (FR-015): the same journal with one lead stream, marked when it opened and
+# written by its own session. Its rows come first, so every other row keeps its time.
+LEAD = "chore/golden-lead"
+LEAD_SESSION = "session-golden-lead"
+LEAD_ROWS = [
+    (LEAD, "flow-started", {"request": "a lead that runs the golden flows", "kind": "lead"},
+     f"orchestrator@{LEAD_SESSION}"),
+    (LEAD, "gate-decision", {"gate": "scope", "question": "which flow goes first?",
+                             "decision": "the full flow", "mode": "executive"},
+     f"orchestrator@{LEAD_SESSION}"),
+    (LEAD, "gate-decision", {"gate": "design", "question": "accept the flow's design?",
+                             "decision": "accepted", "mode": "ask", "raised_by": "user"},
+     "user", LEAD_SESSION),
+]
+
+# Each run binds no lead stream: no branch names it, and its session never wrote it.
+UNBOUND_LEAD_RUNS = {
+    "none": [],
+    **{name: flags for name, flags in STATUS_RUNS.items() if name != "all"},
+}
+
+UNBOUND_LEAD_PINS = {
+    "none": f"""\
+not shown: 9 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "branch": f"""\
+feature/golden-flow  (v17)
+  phase        : implement  (entered 2026-10-01T11:53)
+  last event   : gate-decision at 2026-10-01T11:55
+  tasks done   : 1  [T001]
+  last verify  : fail — T002 (2026-10-01T11:54)
+  gate decisions:
+- [clarify] one widget or two? -> two (executive)
+- [publish] open the MR before the second review? -> publish (ask)
+
+not shown: 8 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "session": f"""\
+epic-golden  (v2)  · this session
+  phase        : workspace  (entered 2026-10-01T11:59)
+  last event   : phase-entered at 2026-10-01T11:59
+  tasks done   : 0
+  last verify  : —
+
+not shown: 8 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "session_user": f"""\
+feature/golden-user  (v2)  · this session
+  phase        : —
+  last event   : gate-decision at 2026-10-01T11:29
+  tasks done   : 0
+  last verify  : —
+  gate decisions:
+- [scope] one stream or two? -> one (ask)
+
+not shown: 8 live (1 written by another session in the last 30 min), 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "nested_one": f"""\
+fix/7-golden-nested  (v2)
+  phase        : workspace  (entered 2026-10-01T11:57)
+  last event   : phase-entered at 2026-10-01T11:57
+  tasks done   : 0
+  last verify  : —
+
+not shown: 8 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+    "nested_two": f"""\
+not shown: 9 live, 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+""",
+}
+
+
+class TestUnboundLeadBriefPins(ContractJournal, unittest.TestCase):
+    """#138 T002 (FR-015): a lead stream that no branch names and the session never wrote
+    changes no byte of the brief: it is one more live stream in the count line."""
+
+    script = LEAD_ROWS + SCRIPT
+
+    def test_the_lead_stream_is_marked_and_no_run_binds_it(self):
+        events = json.loads(self.text("log", "--stream", LEAD, "--json"))["events"]
+        self.assertEqual(events[0]["data"]["kind"], "lead")
+        self.assertEqual({e["data"].get("recorded_by") or e["actor"].partition("@")[2]
+                          for e in events}, {LEAD_SESSION})
+        flags = [flag for run in UNBOUND_LEAD_RUNS.values() for flag in run]
+        self.assertNotIn(LEAD, flags)
+        self.assertNotIn(LEAD_SESSION, flags)
+
+    def test_each_unbound_scenario_keeps_its_bytes(self):
+        self.assertEqual(set(UNBOUND_LEAD_PINS), set(UNBOUND_LEAD_RUNS))
+        for name, flags in UNBOUND_LEAD_RUNS.items():
+            with self.subTest(scenario=name):
+                self.assertEqual(self.text("status", *flags), UNBOUND_LEAD_PINS[name])
+
+
+# #138 T030 (FR-013, ADR 0055 point 3): the same journal with the lead's briefs, and a run of
+# the lead's own session, whose newest row is on the lead stream. FLOW waits on the lead (its
+# design is newer than the lead's brief), USER waits on the user (the lead's next-step), and
+# DONE is done.
+LEAD_BRIEFS = [
+    (LEAD, "brief-sent", {"stream": FLOW, "brief": "briefs/golden-flow.md", "role": "build",
+                          "note": "the full flow"}, f"orchestrator@{LEAD_SESSION}"),
+    (LEAD, "brief-sent", {"stream": DONE, "brief": "briefs/golden-done.md", "role": "build",
+                          "note": "a finished flow"}, f"orchestrator@{LEAD_SESSION}"),
+    (LEAD, "brief-sent", {"stream": USER, "brief": "briefs/golden-user.md", "role": "design",
+                          "note": "a flow the user steers"}, f"orchestrator@{LEAD_SESSION}"),
+    (LEAD, "next-step", {"stream": USER, "waits_for": "user",
+                         "note": "the user picks the scope"}, f"orchestrator@{LEAD_SESSION}"),
+]
+BOUND_LEAD_SCRIPT = LEAD_ROWS + LEAD_BRIEFS + SCRIPT
+BOUND_LEAD_RUN = ["--session", LEAD_SESSION, "--branch", "main"]
+
+BOUND_LEAD_PIN = f"""\
+chore/golden-lead  (v7)  · lead  · this session
+  children     : 2 open · 1 waiting on the user · 1 waiting on the lead · 0 suspended · 1 done
+  last event   : next-step at 2026-10-01T11:13
+  gate decisions:
+    - [scope] which flow goes first? -> the full flow (executive)
+    - [design] accept the flow's design? -> accepted (ask)
+  handoff      : journal.py handoff --stream=chore/golden-lead · the user starts /shipgate:lead
+
+not shown: 8 live (1 written by another session in the last 30 min), 1 dormant, 1 finished — list: journal.py streams --open · close dormant: journal.py sweep
+{SETTINGS_PIN}
+"""
+
+
+class TestBoundLeadBriefPin(ContractJournal, unittest.TestCase):
+    """#138 T030 (FR-013): the brief of a session that drives a lead stream prints it as a
+    lead, with no phase, task or verify line, and counts every other stream as before."""
+
+    script = BOUND_LEAD_SCRIPT
+
+    def test_the_lead_render_keeps_its_bytes(self):
+        self.assertEqual(self.text("status", *BOUND_LEAD_RUN), BOUND_LEAD_PIN)
+
+    def test_the_json_of_the_same_run(self):
+        status = json.loads(self.text("status", "--json", *BOUND_LEAD_RUN))
+        self.assertEqual(
+            (status["session_match"], status["branch_match"], status["lead_match"]),
+            (LEAD, None, None))
+        lead, *others = status["features"]
+        self.assertEqual(
+            (lead["stream"], lead["kind"], lead["session_match"], lead["lead_match"]),
+            (LEAD, "lead", True, False))
+        self.assertEqual(lead["lead_counts"], {"open": 2, "waiting_user": 1,
+                                               "waiting_lead": 1, "suspended": 0, "done": 1})
+        for entry in others:
+            with self.subTest(stream=entry["stream"]):
+                self.assertEqual((entry["kind"], entry["lead_match"]), ("work", False))
+                self.assertNotIn("lead_counts", entry)
+
+
+class TestLeadMatch(_StreamRows, JournalTestCase):
+    """#138 T030 (FR-013, FR-014, ADR 0056 point 3): a session that wrote on an open lead
+    stream has it bound beside the stream it drives, which is chosen as before. Each test
+    imports its rows, so each row keeps the actor and the order the test gives it."""
+
+    LEAD = "chore/lead"
+    CHILD = "feature/child"
+    OWN = "feature/own"
+    ME = "lead-1"
+    RELAYED = {"gate": "design", "question": "accept the child's design?",
+               "decision": "accepted", "mode": "ask", "raised_by": "user"}
+
+    def setUp(self):
+        super().setUp()
+        self.rows = []
+        self.loaded = False
+
+    def add(self, stream, etype, data=None, actor=None, minutes_ago=60):
+        version = 1 + sum(1 for row in self.rows if row["stream"] == stream)
+        ts = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
+        self.rows.append({"stream": stream, "version": version, "type": etype,
+                          "data": data or {}, "ts": ts,
+                          "actor": actor or f"orchestrator@{self.ME}"})
+
+    def lead(self, stream=LEAD, minutes_ago=60):
+        self.add(stream, "flow-started", {"request": "lead the batch", "kind": "lead"},
+                 minutes_ago=minutes_ago)
+        self.add(stream, "gate-decision", {"gate": "scope", "question": "which goes first?",
+                                           "decision": "the child", "mode": "executive"},
+                 minutes_ago=minutes_ago)
+
+    def child(self, session="child-1"):
+        self.add(self.CHILD, "flow-started", {"request": "build the child"},
+                 f"orchestrator@{session}")
+        self.add(self.CHILD, "phase-entered", {"phase": "workspace"}, f"orchestrator@{session}")
+
+    def relay_on_child(self):
+        """The lead records the user's answer on the child: a binding row (ADR 0056)."""
+        self.add(self.CHILD, "gate-decision", dict(self.RELAYED, recorded_by=self.ME), "user")
+
+    def ensure_loaded(self):
+        if not self.loaded:
+            self.loaded = True
+            self.load(self.rows)
+
+    def status(self, *flags):
+        self.ensure_loaded()
+        return self.status_json(*flags)
+
+    def brief(self, *flags):
+        self.ensure_loaded()
+        return self.journal("--db", self.db, "status", *flags, rc=OK).stdout
+
+    def block(self, text, stream):
+        """The lines of STREAM's block in the brief: its header, then each indented line."""
+        lines = text.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith(stream + "  (v"))
+        end = start + 1
+        while end < len(lines) and lines[end].startswith("  "):
+            end += 1
+        return lines[start:end]
+
+    # -- the binding (ADR 0056 point 3) -----------------------------------------------
+
+    def test_a_lead_that_drives_a_build_of_its_own(self):
+        self.lead()
+        self.add(self.OWN, "flow-started", {"request": "the lead's own build"})
+        self.add(self.OWN, "phase-entered", {"phase": "workspace"})
+        status = self.status("--session", self.ME)
+        self.assertEqual((status["session_match"], status["lead_match"]),
+                         (self.OWN, self.LEAD))
+        self.assertEqual(
+            [(f["stream"], f["session_match"], f["lead_match"]) for f in status["features"]],
+            [(self.OWN, True, False), (self.LEAD, False, True)])
+        text = self.brief("--session", self.ME)
+        self.assertTrue(text.startswith("feature/own  (v2)  · this session\n"), text)
+        self.assertEqual(self.block(text, self.LEAD)[0],
+                         "chore/lead  (v2)  · lead  · this session")
+        self.assertNotIn("not shown:", text)
+
+    def test_a_lead_whose_newest_row_is_on_a_live_child(self):
+        self.child()
+        self.lead()
+        self.add(self.LEAD, "brief-sent", {"stream": self.CHILD, "brief": "briefs/child.md"})
+        self.relay_on_child()
+        status = self.status("--session", self.ME)
+        self.assertEqual((status["session_match"], status["lead_match"]),
+                         (self.CHILD, self.LEAD))
+        text = self.brief("--session", self.ME)
+        self.assertTrue(text.startswith("feature/child  (v3)  · this session\n"), text)
+        self.assertEqual(self.block(text, self.LEAD)[0],
+                         "chore/lead  (v3)  · lead  · this session")
+
+    def test_a_lead_whose_newest_row_is_on_a_completed_child(self):
+        self.child()
+        self.lead()
+        self.relay_on_child()
+        self.add(self.CHILD, "flow-completed", {}, "orchestrator@child-1")
+        status = self.status("--session", self.ME)
+        self.assertEqual((status["session_match"], status["lead_match"]), (None, self.LEAD))
+        text = self.brief("--session", self.ME)
+        self.assertTrue(text.startswith("chore/lead  (v2)  · lead  · this session\n"), text)
+        self.assertNotIn(self.CHILD, text)
+        self.assertIn("\nnot shown: 1 finished", text)
+
+    def test_a_hook_written_row_binds_nothing(self):
+        self.lead()
+        self.add(self.LEAD, "artifact-written",
+                 {"path": "docs/notes.md", "session": "other-1"}, "hook")
+        status = self.status("--session", "other-1")
+        self.assertEqual((status["session_match"], status["lead_match"]), (None, None))
+        self.assertEqual([f["lead_match"] for f in status["features"]], [False])
+        text = self.brief("--session", "other-1")
+        self.assertNotIn("· lead", text)
+        self.assertTrue(text.startswith("not shown: 1 live — "), text)
+
+    def test_a_finished_lead_binds_nothing(self):
+        self.child()
+        self.lead()
+        self.add(self.LEAD, "flow-completed", {})
+        self.relay_on_child()
+        status = self.status("--session", self.ME)
+        self.assertEqual((status["session_match"], status["lead_match"]), (self.CHILD, None))
+        self.assertNotIn("· lead", self.brief("--session", self.ME))
+
+    def test_no_session_binds_no_lead(self):
+        self.lead()
+        status = self.status()
+        self.assertIsNone(status["lead_match"])
+        self.assertEqual([f["lead_match"] for f in status["features"]], [False])
+
+    def test_the_lead_ranks_after_the_session_and_branch_matches(self):
+        self.lead()
+        self.add(self.OWN, "flow-started", {"request": "the lead's own build"})
+        self.add("feature/branch", "flow-started", {"request": "the checkout's"},
+                 "orchestrator@them")
+        self.add("feature/newest", "flow-started", {"request": "the newest"},
+                 "orchestrator@them", minutes_ago=1)
+        status = self.status("--session", self.ME, "--branch", "feature/branch")
+        self.assertEqual([f["stream"] for f in status["features"]],
+                         [self.OWN, "feature/branch", self.LEAD, "feature/newest"])
+        text = self.brief("--session", self.ME, "--branch", "feature/branch")
+        headers = [line for line in text.splitlines() if "  (v" in line]
+        self.assertEqual(headers, ["feature/own  (v1)  · this session",
+                                   "feature/branch  (v1)",
+                                   "chore/lead  (v2)  · lead  · this session"])
+        self.assertIn("\nnot shown: 1 live (1 written by another session", text)
+
+    # -- the JSON (ADR 0056 point 3) -----------------------------------------------
+
+    def test_json_carries_kind_lead_match_and_lead_counts(self):
+        self.child()
+        self.add("feature/done", "flow-started", {"request": "a finished child"},
+                 "orchestrator@done-1")
+        self.add("feature/done", "flow-completed", {}, "orchestrator@done-1")
+        self.lead()
+        for child in (self.CHILD, "feature/done", "feature/later"):
+            self.add(self.LEAD, "brief-sent", {"stream": child})
+        self.add(self.LEAD, "next-step", {"stream": self.CHILD, "waits_for": "lead",
+                                          "note": "read the child's report"})
+        status = self.status("--all")
+        self.assertIsNone(status["lead_match"])
+        by_stream = {f["stream"]: f for f in status["features"]}
+        self.assertEqual(by_stream[self.LEAD]["kind"], "lead")
+        self.assertEqual(by_stream[self.LEAD]["lead_counts"], {
+            "open": 2, "waiting_user": 0, "waiting_lead": 1, "suspended": 0, "done": 1})
+        for stream in (self.CHILD, "feature/done"):
+            with self.subTest(stream=stream):
+                self.assertEqual((by_stream[stream]["kind"], by_stream[stream]["lead_match"]),
+                                 ("work", False))
+                self.assertNotIn("lead_counts", by_stream[stream])
+
+    def test_lead_counts_read_every_stream_when_feature_narrows(self):
+        self.child()
+        self.lead()
+        self.add(self.LEAD, "brief-sent", {"stream": self.CHILD})
+        self.add(self.LEAD, "next-step", {"stream": self.CHILD, "waits_for": "user",
+                                          "note": "the user decides"})
+        narrowed = self.status("--feature", self.LEAD)
+        self.assertEqual([f["stream"] for f in narrowed["features"]], [self.LEAD])
+        self.assertEqual(narrowed["features"][0]["lead_counts"], {
+            "open": 1, "waiting_user": 1, "waiting_lead": 0, "suspended": 0, "done": 0})
+
+    def test_a_project_with_no_lead_stream_has_no_lead_key_but_the_flags(self):
+        self.child()
+        status = self.status("--session", "child-1")
+        self.assertIsNone(status["lead_match"])
+        self.assertEqual([(f["kind"], f["lead_match"], "lead_counts" in f)
+                          for f in status["features"]], [("work", False, False)])
+
+    # -- the render (ADR 0055 point 3) ---------------------------------------------
+
+    def test_the_lead_render_has_no_phase_task_verify_design_or_close_out_line(self):
+        """Rows a lead stream refuses, planted by an import, print nothing either."""
+        self.add(self.LEAD, "flow-started", {"request": "audit the harness"})
+        self.add(self.LEAD, "phase-entered", {"phase": "explore"})
+        self.add(self.LEAD, "deviation", {"kind": "lead-stream", "note": "it leads"})
+        self.add(self.LEAD, "verify-run", {"outcome": "pass", "task_ids": ["T001"],
+                                           "commands": [{"cmd": "make test", "exit": 0}]})
+        self.add(self.LEAD, "task-done", {"task_id": "T001"})
+        self.add(self.LEAD, "design-queued", {"issue": "#1234"})
+        self.add(self.LEAD, "mr-opened", {"ref": "#7"})
+        self.add(self.LEAD, "gate-decision", {"gate": "scope", "question": "q?",
+                                              "decision": "d", "mode": "ask"})
+        block = self.block(self.brief("--session", self.ME), self.LEAD)
+        self.assertEqual([line.split(":")[0].strip() for line in block[1:]],
+                         ["children", "last event", "gate decisions", "- [scope] q? -> d (ask)",
+                          "handoff"])
+        self.assertEqual(block[1], "  children     : 0 open · 0 waiting on the user · "
+                                   "0 waiting on the lead · 0 suspended · 0 done")
+        self.assertTrue(block[2].startswith("  last event   : gate-decision at "), block)
+
+    def test_the_decisions_keep_the_limits_of_the_work_render(self):
+        self.add(self.LEAD, "flow-started", {"request": "lead", "kind": "lead"})
+        for n in range(7):
+            self.add(self.LEAD, "gate-decision", {"gate": "scope", "question": f"q{n}?",
+                                                  "decision": "d", "mode": "ask"})
+        bound = self.block(self.brief("--session", self.ME), self.LEAD)
+        self.assertEqual([line for line in bound if line.startswith("    ")],
+                         [f"    - [scope] q{n}? -> d (ask)" for n in range(2, 7)]
+                         + ["    … +2 earlier"])
+        listed = self.block(self.brief("--all"), self.LEAD)
+        self.assertEqual(listed[0], "chore/lead  (v8)  · lead")
+        self.assertEqual([line for line in listed if line.startswith("    ")],
+                         [f"    - [scope] q{n}? -> d (ask)" for n in range(4, 7)]
+                         + ["    … +4 earlier"])
+
+    def test_every_line_is_bounded(self):
+        self.lead()
+        self.add(self.LEAD, "gate-decision", {"gate": "scope", "question": "why? " * 60,
+                                              "decision": "d", "mode": "ask"})
+        block = self.block(self.brief("--session", self.ME), self.LEAD)
+        long = [line for line in block if "why?" in line]
+        self.assertEqual(len(long), 1)
+        self.assertEqual(len(long[0]), 160)
+        self.assertTrue(long[0].startswith("    - [scope] why? why?"), long[0])
+        self.assertTrue(long[0].endswith("…"), long[0])
+        self.assertLessEqual(max(len(line) for line in block), 160)
+
+    def test_the_ownership_line_when_another_session_wrote_the_lead(self):
+        self.lead(minutes_ago=5)
+        block = self.block(self.brief("--branch", self.LEAD, "--session", "me"), self.LEAD)
+        self.assertEqual(block[:2], ["chore/lead  (v2)  · lead",
+                                     "  ownership    : another session wrote this 5m ago"])
+
+    def test_the_handoff_line(self):
+        self.lead()
+        block = self.block(self.brief("--session", self.ME), self.LEAD)
+        self.assertEqual(block[-1], "  handoff      : journal.py handoff "
+                                    "--stream=chore/lead · the user starts /shipgate:lead")
+
+    def test_a_lead_name_that_does_not_print_gets_no_command(self):
+        self.lead("chore/lead x")
+        text = self.brief("--session", self.ME)
+        self.assertTrue(text.startswith("chore/lead x  (v2)  · lead  · this session\n"), text)
+        handoff = [line for line in text.splitlines() if line.startswith("  handoff")]
+        self.assertEqual(handoff, ["  handoff      : " + self.module.NO_COMMAND
+                                   + " · the user starts /shipgate:lead"])
+
+    def test_a_command_that_would_pass_the_bound_is_never_cut(self):
+        """Review round 1, F8: a lead stream whose name is 140 characters long prints
+        NO_COMMAND in place of its handoff command, and no line passes 160 characters."""
+        stream = "chore/" + "a" * 134
+        self.assertEqual(len(stream), 140)
+        self.lead(stream)
+        block = self.block(self.brief("--session", self.ME), stream)
+        handoff = [line for line in block if line.startswith("  handoff")]
+        self.assertEqual(handoff, ["  handoff      : " + self.module.NO_COMMAND
+                                   + " · the user starts /shipgate:lead"])
+        self.assertLessEqual(max(len(line) for line in block), 160)
+
+    def test_a_hostile_lead_name_is_quoted(self):
+        self.lead("chore/lead;rm -rf ~")
+        handoff = [line for line in self.brief("--session", self.ME).splitlines()
+                   if line.startswith("  handoff")]
+        self.assertEqual(handoff, ["  handoff      : journal.py handoff "
+                                   "--stream='chore/lead;rm -rf ~' · the user starts "
+                                   "/shipgate:lead"])
+
+    def test_stats_measures_a_lead_stream(self):
+        """`stats` renders one stream's fold with no lead_counts."""
+        self.lead()
+        self.ensure_loaded()
+        self.journal("--db", self.db, "stats", rc=OK)
+        self.journal("--db", self.db, "stats", "--stream", self.LEAD, rc=OK)
+
+    def test_a_dormant_lead_stream_prints_lead_in_place_of_a_phase(self):
+        """ADR 0055: no phase shows on a lead stream, as in `streams --open`. A dormant
+        work stream's line keeps its phase."""
+        ten_days = 10 * 24 * 60
+        self.add("feature/old", "flow-started", {"request": "an old build"},
+                 "orchestrator@them", minutes_ago=ten_days)
+        self.lead(minutes_ago=ten_days)
+        day = self.rows[-1]["ts"][:10]
+        lines = self.brief("--all").splitlines()
+        self.assertIn(f"chore/lead (v2) lead · last gate-decision {day} · dormant 10d", lines)
+        self.assertIn(f"feature/old (v1) phase — · last flow-started {day} · dormant 10d",
+                      lines)
 
 
 class TestOwnershipMark(JournalTestCase):

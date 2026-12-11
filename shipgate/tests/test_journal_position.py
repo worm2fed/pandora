@@ -13,6 +13,7 @@ import os
 import unittest
 
 from test_journal import INFRA, JournalTestCase, OK, USAGE, load_journal_module
+from test_hud_contract import ContractJournal, POSITION_RUNS
 
 
 # The keys `position --json` printed in shipgate 0.20.0. A later release adds keys and
@@ -22,8 +23,8 @@ POSITION_KEYS_0_20_0 = {
     "tasks", "last_verify", "decisions", "verdict",
 }
 POSITION_VERDICT_KEYS_0_20_0 = {"seq", "at", "verdict", "criteria", "dispositions"}
-# 0.28.0 (ADR 0023) adds `go`.
-POSITION_KEYS = POSITION_KEYS_0_20_0 | {"trace", "dispositions", "go"}
+# 0.28.0 (ADR 0023) adds `go`; #138 (ADR 0055 point 4) adds `kind`.
+POSITION_KEYS = POSITION_KEYS_0_20_0 | {"trace", "dispositions", "go", "kind"}
 
 POSITION_WORKLOG = """# Worklog: demo
 
@@ -720,6 +721,292 @@ class TestPosition(JournalTestCase):
         proc = self.journal("--db", self.db, "position", "--stream", self.S, rc=OK)
         self.assertIn("dispositions : 2 (1 open)", proc.stdout)
         self.assertIn("signals-missing 0", proc.stdout)
+
+    # -- #138 T014 (ADR 0053 point 4): a lead stream's decisions claim no artifact ----
+
+    LEAD = "chore/lead"
+    WORKLOG = "docs/prd/demo.worklog.md"
+    DECISION = {"gate": "design", "question": "accept the child's design?",
+                "decision": "accepted", "mode": "executive"}
+
+    def lead_decides(self, *refs):
+        self.append_event(self.LEAD, "flow-started",
+                          {"request": "lead the batch", "kind": "lead"})
+        self.append_event(self.LEAD, "gate-decision",
+                          {**self.DECISION, "stream": self.S, "refs": list(refs)})
+
+    def test_a_lead_streams_decision_refs_bind_no_artifact(self):
+        self.write(self.WORKLOG, POSITION_WORKLOG)
+        self.lead_decides(self.WORKLOG, "docs/adr/0001-a.md")
+        position = self.position(self.LEAD)
+        self.assertEqual(position["artifacts"], {
+            "worklog": None, "worklog_from": None, "prd": None, "adrs": [],
+        })
+        self.assertIsNone(position["tasks"])
+
+    def test_a_work_streams_decision_refs_still_bind(self):
+        self.write(self.WORKLOG, POSITION_WORKLOG)
+        self.append_event(self.S, "flow-started", {"request": "x"})
+        self.append_event(self.S, "gate-decision",
+                          {**self.DECISION, "refs": [self.WORKLOG, "docs/adr/0001-a.md"]})
+        self.assertEqual(self.position()["artifacts"], {
+            "worklog": self.WORKLOG, "worklog_from": "event", "prd": None,
+            "adrs": ["docs/adr/0001-a.md"],
+        })
+
+    def test_a_forced_mark_keeps_the_worklog_its_build_names(self):
+        self.design()
+        self.append_event(self.S, "deviation",
+                          {"kind": "lead-stream", "note": "converted by mistake"},
+                          "--force", "--force-reason", "a test of a forced mark")
+        self.append_event(self.S, "gate-decision",
+                          {**self.DECISION, "refs": ["docs/prd/child.worklog.md"]})
+        artifacts = self.position()["artifacts"]
+        self.assertEqual((artifacts["worklog"], artifacts["worklog_from"]),
+                         (self.WORKLOG, "event"))
+
+    def test_a_lead_streams_decision_ref_leaves_the_worklog_to_its_slug(self):
+        """`_free_slug_named_worklog`: the lead's ref is no claim on the child's file."""
+        self.touch(self.WORKLOG, 1_000)
+        self.append_event(self.S, "flow-started", {"request": "x"})
+        self.lead_decides(self.WORKLOG)
+        artifacts = self.position()["artifacts"]
+        self.assertEqual((artifacts["worklog"], artifacts["worklog_from"]),
+                         (self.WORKLOG, "name"))
+
+    # -- #138 T032 (ADR 0055 point 4, FR-016): a lead stream's position ----------------
+
+    def test_a_lead_streams_text(self):
+        """`kind: lead` and the decisions; no phase, phases, publish, worklog, PRD, ADRs,
+        tasks, verify, verdict, dispositions or trace line."""
+        self.write(self.WORKLOG, POSITION_WORKLOG)
+        self.lead_decides(self.WORKLOG)
+        self.append_event(self.LEAD, "gate-decision", dict(self.DECISION, stream=self.S,
+                                                           decision="rejected"))
+        proc = self.journal("--db", self.db, "position", "--stream", self.LEAD, rc=OK)
+        self.assertEqual(proc.stdout, "chore/lead  (v3)  live\n"
+                                      "  kind         : lead\n"
+                                      "  decisions    : 2\n")
+
+    def test_the_json_names_the_kind_of_every_stream(self):
+        self.append_event(self.S, "flow-started", {"request": "x"})
+        self.lead_decides()
+        self.assertEqual(self.position()["kind"], "work")
+        self.assertEqual(self.position(self.LEAD)["kind"], "lead")
+
+    def test_a_converted_lead_streams_phases_are_all_todo(self):
+        """A phase the stream entered before its mark: `phases` agrees with `current`."""
+        self.append_event(self.LEAD, "flow-started", {"request": "audit the harness"})
+        self.append_event(self.LEAD, "phase-entered", {"phase": "workspace"})
+        self.append_event(self.LEAD, "deviation", {"kind": "lead-stream", "note": "it leads"})
+        position = self.position(self.LEAD)
+        self.assertIsNone(position["current"])
+        self.assertEqual(set(position["phases"].values()), {"todo"})
+        self.assertEqual(len(position["phases"]), 8)
+
+    def test_publish_and_go_are_what_the_same_rows_give_with_no_mark(self):
+        """The HUD publish gate reads `publish` for a push from a branch with no stream:
+        the mark changes no value of it (ADR 0055 point 4). The same rows go into two
+        journals, one with the mark on the first row."""
+        def rows(started):
+            return [
+                {"stream": self.LEAD, "version": 1, "type": "flow-started", "data": started,
+                 "ts": "2026-10-01T09:00:00+00:00", "actor": "orchestrator@lead-1"},
+                {"stream": self.LEAD, "version": 2, "type": "gate-decision",
+                 "data": {"gate": "publish", "question": "push the plan?",
+                          "decision": "publish", "mode": "ask", "raised_by": "user",
+                          "source": "dialog", "recorded_by": "lead-1"},
+                 "ts": "2026-10-01T09:01:00+00:00", "actor": "user"},
+            ]
+
+        plain = self.root / "plain.db"
+        self.journal("--db", plain, "init", rc=OK)
+        docs = []
+        for db, started in ((self.db, {"request": "lead", "kind": "lead"}),
+                            (plain, {"request": "lead"})):
+            raw = self.root / "rows.jsonl"
+            raw.write_text("".join(json.dumps(r) + "\n" for r in rows(started)),
+                           encoding="utf-8")
+            self.journal("--db", db, "import", raw, rc=OK)
+            docs.append(json.loads(self.journal(
+                "--db", db, "position", "--stream", self.LEAD, "--json", rc=OK).stdout))
+        marked, unmarked = docs
+        self.assertEqual(marked["publish"]["kind"], "authorized")
+        self.assertEqual(marked["publish"], unmarked["publish"])
+        self.assertEqual(marked["go"], unmarked["go"])
+
+
+# #138 T002: the text of `position --stream <s>` for each work stream of the HUD contract
+# journal, pinned before a lead stream exists.
+_TODO_PHASES = ("workspace=todo route-and-map=todo explore=todo clarify=todo design=todo "
+                "implement=todo review=todo capture=todo")
+_WORKSPACE_PHASES = ("workspace=current route-and-map=todo explore=todo clarify=todo "
+                     "design=todo implement=todo review=todo capture=todo")
+_NO_TRACE = "review ranking —, design ranking —, signals-missing 0"
+
+POSITION_PINS = {
+    "flow": f"""\
+feature/golden-flow  (v17)  live
+  phase        : implement
+  phases       : workspace=done route-and-map=skipped explore=done clarify=done design=done implement=current review=revisited capture=todo
+  publish      : authorized by gate-decision (seq 42)
+  worklog      : docs/prd/golden-flow.worklog.md (from event)
+  prd          : docs/prd/golden-flow.md
+  adrs         : docs/adr/0002-golden-other.md, docs/adr/0001-golden-choice.md
+  tasks        : 1/4 done
+  last verify  : fail (2026-10-01T11:54)
+  decisions    : 2
+  verdict      : not-ready (seq 39, round 2)
+  dispositions : 2 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "started": f"""\
+feature/golden-started  (v1)  live
+  phase        : —
+  phases       : {_TODO_PHASES}
+  publish      : held
+  worklog      : —
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : —
+  decisions    : 0
+  verdict      : —
+  dispositions : 0 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "named": f"""\
+feature/golden-named  (v3)  live
+  phase        : implement  (implied)
+  phases       : workspace=skipped route-and-map=skipped explore=skipped clarify=skipped design=skipped implement=current review=todo capture=todo
+  publish      : held
+  worklog      : docs/prd/golden-named.worklog.md (from name)
+  prd          : —
+  adrs         : —
+  tasks        : 0/2 done
+  last verify  : pass (2026-10-01T11:38)
+  decisions    : 0
+  verdict      : —
+  dispositions : 0 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "dormant": f"""\
+feature/golden-dormant  (v2)  dormant
+  phase        : workspace
+  phases       : {_WORKSPACE_PHASES}
+  publish      : held
+  worklog      : —
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : —
+  decisions    : 0
+  verdict      : —
+  dispositions : 0 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "done": f"""\
+feature/golden-done  (v3)  terminal
+  phase        : workspace
+  phases       : {_WORKSPACE_PHASES}
+  publish      : held
+  worklog      : —
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : —
+  decisions    : 0
+  verdict      : —
+  dispositions : 0 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "nested": f"""\
+fix/7-golden-nested  (v2)  live
+  phase        : workspace
+  phases       : {_WORKSPACE_PHASES}
+  publish      : held
+  worklog      : —
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : —
+  decisions    : 0
+  verdict      : —
+  dispositions : 0 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "epic": f"""\
+epic-golden  (v2)  live
+  phase        : workspace
+  phases       : {_WORKSPACE_PHASES}
+  publish      : held
+  worklog      : —
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : —
+  decisions    : 0
+  verdict      : —
+  dispositions : 0 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "user": f"""\
+feature/golden-user  (v2)  live
+  phase        : —
+  phases       : {_TODO_PHASES}
+  publish      : held
+  worklog      : —
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : —
+  decisions    : 1
+  verdict      : —
+  dispositions : 0 (0 open)
+  trace        : {_NO_TRACE}
+""",
+    "signals": """\
+feature/golden-signals  (v7)  live
+  phase        : review  (implied)
+  phases       : workspace=skipped route-and-map=done explore=skipped clarify=skipped design=done implement=skipped review=current capture=todo
+  publish      : held
+  worklog      : docs/prd/golden-signals.worklog.md (from event)
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : —
+  decisions    : 0
+  verdict      : not-ready (seq 14)
+  dispositions : 0 (0 open)
+  trace        : review ranking seq 14, design ranking seq 12, signals-missing 1
+""",
+    "dispositions": f"""\
+feature/golden-dispositions  (v7)  live
+  phase        : review  (implied)
+  phases       : workspace=skipped route-and-map=skipped explore=skipped clarify=skipped design=skipped implement=done review=current capture=todo
+  publish      : held
+  worklog      : —
+  prd          : —
+  adrs         : —
+  tasks        : —
+  last verify  : pass (2026-10-01T11:18)
+  decisions    : 0
+  verdict      : ready (seq 7)
+  dispositions : 3 (1 open)
+  trace        : {_NO_TRACE}
+""",
+}
+
+
+class TestContractPositionPins(ContractJournal, unittest.TestCase):
+    """#138 T002: each work stream's `position` text keeps its bytes."""
+
+    def test_each_stream_keeps_its_bytes(self):
+        self.assertEqual(set(POSITION_PINS), set(POSITION_RUNS))
+        for name, stream in POSITION_RUNS.items():
+            with self.subTest(stream=stream):
+                self.assertEqual(self.text("position", "--stream", stream),
+                                 POSITION_PINS[name])
 
 
 if __name__ == "__main__":

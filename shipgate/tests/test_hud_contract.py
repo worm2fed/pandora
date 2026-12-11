@@ -261,6 +261,38 @@ POSITION_RUNS = {
     "dispositions": DISPOSITIONS,
 }
 
+# shipgate #138 (ADR 0053, 0055, 0056 point 3): a lead stream, in a journal of its own, so
+# the seqs and times of `SCRIPT` stay as the HUD's tests pin them. The lead session briefs
+# a child, then records the user's answer on it: the session drives the child, and the lead
+# stream is bound beside it (`lead_match`). The HUD reads no key the mark adds.
+LEAD = "chore/golden-lead"
+CHILD = "feature/golden-child"
+LEAD_SESSION = "session-golden-lead"
+CHILD_SESSION = "session-golden-child"
+LEAD_SCRIPT = [
+    (LEAD, "flow-started", {"request": "a lead that runs one child", "kind": "lead"},
+     f"orchestrator@{LEAD_SESSION}"),
+    (CHILD, "flow-started", {"request": "the child's build", "branch": CHILD},
+     f"orchestrator@{CHILD_SESSION}"),
+    (CHILD, "phase-entered", {"phase": "workspace"}, f"orchestrator@{CHILD_SESSION}"),
+    (LEAD, "brief-sent", {"stream": CHILD, "brief": "briefs/golden-child.md",
+                          "role": "build", "note": "one session, one issue"},
+     f"orchestrator@{LEAD_SESSION}"),
+    (LEAD, "gate-decision", {"gate": "scope", "question": "one child or two?",
+                             "decision": "one", "mode": "executive", "stream": CHILD},
+     f"orchestrator@{LEAD_SESSION}"),
+    (CHILD, "gate-decision", {"gate": "design", "question": "accept the child's design?",
+                              "decision": "accepted", "mode": "ask", "raised_by": "user"},
+     "user", LEAD_SESSION),
+]
+LEAD_STATUS_RUNS = {"lead": ["--session", LEAD_SESSION, "--branch", "main"]}
+LEAD_POSITION_RUNS = {"lead": LEAD}
+# Each journal of the golden file, with its `status --json` and `position` runs.
+GOLDEN_JOURNALS = (
+    (SCRIPT, STATUS_RUNS, POSITION_RUNS),
+    (LEAD_SCRIPT, LEAD_STATUS_RUNS, LEAD_POSITION_RUNS),
+)
+
 
 def _journal(root: Path, *args: str, session: Optional[str] = None) -> str:
     env = None
@@ -311,40 +343,80 @@ def _normalise(value, stamps: dict, roots: list):
     return value
 
 
+def build_journal(root: Path, script: list = SCRIPT) -> dict:
+    """``FILES`` and a journal in ``root``, with ``script``'s rows appended through the
+    CLI in order; returns ``_set_times``' map of real time to placeholder."""
+    for relpath, text in FILES.items():
+        path = root / relpath
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    _journal(root, "init")
+    for stream, event_type, data, actor, *session in script:
+        argv = ["append", "--stream", stream, "--type", event_type,
+                "--data", json.dumps(data)]
+        if actor is not None:
+            argv += ["--actor", actor]
+        reason = FORCED.get((stream, event_type))
+        if reason is not None:
+            argv += ["--force", "--force-reason", reason]
+        _journal(root, *argv, session=session[0] if session else None)
+    return _set_times(root)
+
+
+def normalise_text(text: str, stamps: dict, roots: list) -> str:
+    """``text`` with each event time put at its placeholder, cut as the text cuts it: to
+    the minute (``_short_ts``), then to the day (``streams --open``); the temp path as
+    ``<project>``."""
+    for width in (16, 10):
+        for real, placeholder in stamps.items():
+            text = text.replace(real[:width], placeholder[:width])
+    for root in roots:
+        text = text.replace(root, "<project>")
+    return text
+
+
+class ContractJournal:
+    """A mixin for a ``TestCase``: the journal of ``script`` (``SCRIPT`` by default), built
+    once per class, and ``text``, a command's output on it with its times normalised."""
+
+    script = SCRIPT
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        cls.stamps = build_journal(cls.root, cls.script)
+        cls.roots = sorted({str(cls.root), str(cls.root.resolve())}, key=len, reverse=True)
+
+    def text(self, *args: str) -> str:
+        return normalise_text(_journal(self.root, *args), self.stamps, self.roots)
+
+
 def build_golden() -> tuple:
-    """The scripted journal's ``status`` and ``position`` output, normalised, and the
-    placeholders the event times became."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        for relpath, text in FILES.items():
-            path = root / relpath
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-        _journal(root, "init")
-        for stream, event_type, data, actor, *session in SCRIPT:
-            argv = ["append", "--stream", stream, "--type", event_type,
-                    "--data", json.dumps(data)]
-            if actor is not None:
-                argv += ["--actor", actor]
-            reason = FORCED.get((stream, event_type))
-            if reason is not None:
-                argv += ["--force", "--force-reason", reason]
-            _journal(root, *argv, session=session[0] if session else None)
-        stamps = _set_times(root)
-        roots = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
-        status = {
-            name: _normalise(json.loads(_journal(root, "status", "--json", *flags)),
-                             stamps, roots)
-            for name, flags in STATUS_RUNS.items()
-        }
-        position = {
-            name: _normalise(
-                json.loads(_journal(root, "position", "--stream", stream, "--json")),
-                stamps, roots,
-            )
-            for name, stream in POSITION_RUNS.items()
-        }
-    return status, position, set(stamps.values())
+    """Each scripted journal's ``status`` and ``position`` output (``GOLDEN_JOURNALS``),
+    normalised, and the placeholders the event times became."""
+    status, position, placeholders = {}, {}, set()
+    for script, status_runs, position_runs in GOLDEN_JOURNALS:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stamps = build_journal(root, script)
+            roots = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
+            status.update({
+                name: _normalise(json.loads(_journal(root, "status", "--json", *flags)),
+                                 stamps, roots)
+                for name, flags in status_runs.items()
+            })
+            position.update({
+                name: _normalise(
+                    json.loads(_journal(root, "position", "--stream", stream, "--json")),
+                    stamps, roots,
+                )
+                for name, stream in position_runs.items()
+            })
+        placeholders |= set(stamps.values())
+    return status, position, placeholders
 
 
 # The `status --json` scenario that the golden file also prints as an older shipgate
@@ -456,6 +528,38 @@ class TestHudContract(unittest.TestCase):
         self.assertEqual(dict(older, settings=None),
                          dict(self.status[OLDER_STATUS_RUN], settings=None))
         self.assertIn("handoff", self.status[OLDER_STATUS_RUN]["settings"])
+
+    def test_the_lead_runs_cover_a_lead_stream(self):
+        """shipgate #138: the lead scenario binds the child the session drives and the lead
+        stream beside it; every other scenario holds work streams only. The lead's position
+        has no phase and claims no artifact; `publish` and `go` are as for any stream."""
+        lead = self.status["lead"]
+        self.assertEqual((lead["session_match"], lead["branch_match"], lead["lead_match"]),
+                         (CHILD, None, LEAD))
+        self.assertEqual(
+            [(f["stream"], f["kind"], f["session_match"], f["lead_match"])
+             for f in lead["features"]],
+            [(CHILD, "work", True, False), (LEAD, "lead", False, True)])
+        self.assertEqual(lead["features"][1]["lead_counts"], {
+            "open": 1, "waiting_user": 0, "waiting_lead": 1, "suspended": 0, "done": 0})
+        self.assertIsNone(lead["features"][1]["current"])
+        for name, brief in self.status.items():
+            if name == "lead":
+                continue
+            with self.subTest(scenario=name):
+                self.assertIsNone(brief["lead_match"])
+                self.assertEqual({(f["kind"], f["lead_match"]) for f in brief["features"]},
+                                 {("work", False)})
+        position = self.position["lead"]
+        self.assertEqual((position["kind"], position["current"], position["tasks"]),
+                         ("lead", None, None))
+        self.assertEqual(set(position["phases"].values()), {"todo"})
+        self.assertEqual(position["artifacts"], {"worklog": None, "worklog_from": None,
+                                                 "prd": None, "adrs": []})
+        self.assertEqual(position["publish"], {"kind": "held"})
+        self.assertEqual([d["gate"] for d in position["decisions"]], ["scope"])
+        self.assertEqual({p["kind"] for n, p in self.position.items() if n != "lead"},
+                         {"work"})
 
     def test_the_position_runs_cover_every_field(self):
         flow = self.position["flow"]

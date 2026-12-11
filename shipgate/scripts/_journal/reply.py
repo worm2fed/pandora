@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, get_args
 
-from .vocab import DecisionSource, GoGate, UsageError
+from .vocab import GoGate, UsageError
 from .plugin import (
     _journal_command, _request_command, CONFIRMING_QUESTION_PLACEHOLDER,
     GATE_QUESTION_PLACEHOLDER,
@@ -15,7 +15,7 @@ from .plugin import (
 from .text import _in_backticks
 from .store import Event, list_streams, read_events
 from .sessions import _actor_role, request_session
-from .approval import commit_authorization, user_go
+from .approval import closes_request, commit_authorization, user_go
 from .fold import branch_match, fold_stream, is_work_stream, session_stream
 
 
@@ -39,20 +39,6 @@ def reply_word(text: Any) -> Optional[str]:
     return word.casefold() or None
 
 
-def _closes_request(event: Event, request: Event) -> bool:
-    """A later row that answers a go request: a marked go row at its gate, or a witness
-    that names it (the worklog's "open request")."""
-    if event.seq <= request.seq:
-        return False
-    if event.type == "reply-witnessed":
-        return event.data.get("request") == request.seq
-    return (
-        event.type == "gate-decision"
-        and event.data.get("gate") == request.data.get("gate")
-        and event.data.get("source") in get_args(DecisionSource)
-    )
-
-
 def open_requests(
     with_events: Sequence[Tuple[Dict[str, Any], Sequence[Event]]], session: str
 ) -> List[Event]:
@@ -66,7 +52,7 @@ def open_requests(
                 continue
             if request.data.get("gate") not in get_args(GoGate):
                 continue
-            if not any(_closes_request(e, request) for e in events):
+            if not any(closes_request(e, request) for e in events):
                 found.append(request)
     return sorted(found, key=lambda event: event.seq)
 
