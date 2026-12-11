@@ -1497,11 +1497,12 @@ class TestSkillDescriptions(unittest.TestCase):
 SKILL_MAX_LINES = 500
 SKILL_MAX_CHARS = 18000
 # The skills above the limit, each held at or under its size after the diet (lines, chars):
-# `flow` (named `feature` before 0.57.0, ADR 0052) after part B1; `review` after part B2 moved its sections, with #87's report rule (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
+# `flow` (named `feature` before 0.57.0, ADR 0052) after part B1 and the move of its explorer
+# fan (0.57.0); `review` after part B2 moved its sections, with #87's report rule (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
 # removal of the no-reviewer path (0.50.0) and #117's removal of the shape-text sentence
 # (0.51.0); `model-tiers` for good after #29 (0.52.1): no eval case judges a cut of it, and one
 # stream dispatched workers since 0.45.0.
-SIZE_BUDGETS = {"flow": (359, 22227), "review": (412, 25310), "model-tiers": (260, 18647)}
+SIZE_BUDGETS = {"flow": (317, 19712), "review": (412, 25310), "model-tiers": (260, 18647)}
 ANCHOR_WINDOW = 16000
 # `flow`'s standing rules: the executive contract and the always-on disciplines.
 FLOW_STANDING_RULES = (
@@ -1649,6 +1650,11 @@ class TestTheFlowName(unittest.TestCase):
                 self.assertIn("a call to `shipgate:feature` fails", text)
                 self.assertIn("`shipgate:flow`", text)
 
+    def test_explore_workflow_points_at_the_fan_reference(self):
+        text = flat((SHIPGATE / "skills/flow/references/explore-workflow.md").read_text())
+        self.assertIn("Step 2 of the explorer fan in `explore-fan.md` is unchanged", text)
+        self.assertIn("follows the fetch-first rule in `explore-fan.md`.", text)
+
 
 # ADR 0041 §3 and §4: each moved section, the files that point at it, and a phrase that proves
 # the text moved rather than being copied.
@@ -1658,6 +1664,9 @@ MOVED_SECTIONS = {
                                                '"Start the next item" is never a go for this one.'),
     "skills/flow/references/explore-workflow.md": (("skills/flow/SKILL.md",),
                                                       "skills/flow/references/explore-workflow.js"),
+    # #137, ADR 0052: the explorer fan block, every word kept.
+    "skills/flow/references/explore-fan.md": (("skills/flow/SKILL.md",),
+                                              "the ref in its prompt, and you run `git fetch` **before** you dispatch."),
     "skills/setup/references/update-mode.md": (("skills/setup/SKILL.md",), 'lean_config.py" --move-settings'),
     "skills/structured-debug/references/record.md": (("skills/structured-debug/SKILL.md",),
                                                      "--type debug-root-cause"),

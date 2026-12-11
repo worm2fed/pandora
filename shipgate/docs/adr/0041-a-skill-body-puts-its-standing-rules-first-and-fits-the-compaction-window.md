@@ -61,8 +61,9 @@ Accepted as an executive decision: each move is reversible, and the guards are c
    Two facts decide it. No eval case judges a cut of this skill, so a cut of 647 characters
    would go out unmeasured (ADR 0042). And one stream dispatched workers since 0.45.0, so a
    cut would help few flows.
-   *Amended 2026-12-08 (the user's decision on #137, ADR 0052):* `feature` is renamed `flow`.
-   It is held at its budget by the size test: `flow` (359 lines, 22,227 characters).
+   *Amended 2026-12-08 (the user's decision on #137, ADR 0052):* `feature` is renamed `flow`,
+   and its explorer fan moved to a reference. It is held at its budget by the size test:
+   `flow` (317 lines, 19,712 characters).
 3. **Moves.** `review`: the Workflow path, the security review, the MR/PR with the feedback
    cycle, and the record forms with the go move to four files under
    `skills/review/references/`. The worklog's review-round grammar for the HUD moves into the

@@ -15,6 +15,15 @@ PRDs, worklogs, research notes and older entries below keep the old name; there,
 means this skill. `setup`'s update mode still recognises the template sentences that name
 `feature`, so a config written from an older template leans as before.
 
+**The explorer fan is a reference.** Two of 30 recent streams ran an explorer fan, but every
+session loaded its text. The fan block (the three steps, the config excerpts, the risk-signal
+table, the code graph commands, the fetch-first rule and "Scale it") moved word for word to
+`skills/flow/references/explore-fan.md`, and one pointer sentence in `flow` names it. `flow`
+drops from 22,242 to 19,712 characters and from 359 to 317 lines, so its whole body fits the
+estimate of the 5,000-token window that a compaction attaches again (about 20,000
+characters, ADR 0041). The size test holds it at 317 lines and 19,712 characters. No rule
+changed.
+
 v0.56.0 — a session records its maximum context at its end, `stats` prints the median, and
 `status --json` gives the handoff cap in tokens (#85).
 
