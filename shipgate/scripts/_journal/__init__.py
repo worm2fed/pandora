@@ -5,13 +5,13 @@
 
 from . import (
     vocab, plugin, text, project, settings, store, sessions, approval, fold, artifacts,
-    shapes, screens, runs, gates, append, status, reply, check, position, handoff,
+    lead, shapes, screens, runs, gates, append, status, reply, check, position, handoff,
     closeout, stats, retro, doctor, transfer, assumptions, digest, links, cli,
 )
 
 _LAYERS = (
     vocab, plugin, text, project, settings, store, sessions, approval, fold, artifacts,
-    shapes, screens, runs, gates, append, status, reply, check, position, handoff,
+    lead, shapes, screens, runs, gates, append, status, reply, check, position, handoff,
     closeout, stats, retro, doctor, transfer, assumptions, digest, links, cli,
 )
 

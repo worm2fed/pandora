@@ -160,3 +160,17 @@ def publish_authorization(events: Sequence[Event]) -> PublishAuthorization:
             "seq": verdict.seq, "at": verdict.ts,
         }
     return {"kind": "held"}
+
+
+def closes_request(event: Event, request: Event) -> bool:
+    """A later row that answers a go request: a marked go row at its gate, or a witness
+    that names it (the worklog's "open request")."""
+    if event.seq <= request.seq:
+        return False
+    if event.type == "reply-witnessed":
+        return event.data.get("request") == request.seq
+    return (
+        event.type == "gate-decision"
+        and event.data.get("gate") == request.data.get("gate")
+        and event.data.get("source") in get_args(DecisionSource)
+    )

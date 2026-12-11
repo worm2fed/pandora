@@ -582,6 +582,72 @@ class TestCheck(JournalTestCase):
         )
         self.assertIn("T001", proc.stdout + proc.stderr)
 
+    # -- #138 T014 (ADR 0053 point 4, SC-004): a lead stream's decisions own no worklog --
+
+    LEAD = "chore/lead"
+    WORKLOG = "docs/prd/demo.worklog.md"
+    DECISION = {"gate": "design", "question": "accept the child's design?",
+                "decision": "accepted", "mode": "executive"}
+
+    def owners(self, path=WORKLOG):
+        """``worklog_owners`` of PATH, over the work streams, as ``check`` reads them."""
+        j = load_journal_module()
+        conn = j.connect(self.db)
+        try:
+            by_stream = {}
+            for event in j.read_events(conn):
+                if j.is_work_stream(event.stream):
+                    by_stream.setdefault(event.stream, []).append(event)
+            return j.worklog_owners(conn, by_stream, path, self.root,
+                                    dict(j.DEFAULT_ARTIFACT_HOMES))
+        finally:
+            conn.close()
+
+    def test_a_lead_streams_decision_ref_owns_no_worklog(self):
+        self.worklog("- [x] T001 — first")
+        self.append_event(self.LEAD, "flow-started",
+                          {"request": "lead the batch", "kind": "lead"})
+        self.append_event(self.LEAD, "gate-decision",
+                          {**self.DECISION, "stream": "fix/7-x", "refs": [self.WORKLOG]})
+        self.assertEqual(self.owners(), ([], []))
+        self.captured()
+        report = json.loads(self.check(rc=OK).stdout)
+        self.assertEqual(report["findings"], [])
+        self.assertEqual([s["reason"] for s in report["skipped"]], ["no-stream"])
+
+    def test_a_work_streams_decision_ref_still_owns_its_worklog(self):
+        self.worklog("- [x] T001 — first")
+        self.append_event("fix/7-x", "flow-started", {"request": "build it"})
+        self.append_event("fix/7-x", "gate-decision",
+                          {**self.DECISION, "refs": [self.WORKLOG]})
+        self.assertEqual(self.owners(), (["fix/7-x"], []))
+        self.captured()
+        report = json.loads(self.check(rc=CHECK).stdout)
+        self.assertEqual([(f["stream"], f["task_id"]) for f in report["findings"]],
+                         [("fix/7-x", "T001")])
+
+    def test_rule_a_holds_on_a_forced_mark(self):
+        """SC-004: the mark is refused on a stream with a task-done; forced, it drops only
+        the stream's decision refs, so its build still owns the worklog."""
+        self.worklog("- [x] T001 — first\n- [x] T002 — second")
+        self.names_the_worklog("fix/7-x")
+        self.append_event("fix/7-x", "verify-run", {
+            "commands": [{"cmd": "make test", "exit": 0}],
+            "outcome": "pass", "task_ids": ["T001"],
+        })
+        self.append_event("fix/7-x", "task-done", {"task_id": "T001"})
+        mark = {"kind": "lead-stream", "note": "converted by mistake"}
+        self.append_event("fix/7-x", "deviation", mark, rc=GATE)
+        self.append_event("fix/7-x", "deviation", mark,
+                          "--force", "--force-reason", "a test of a forced mark")
+        self.append_event("fix/7-x", "gate-decision",
+                          {**self.DECISION, "refs": ["docs/prd/child.worklog.md"]})
+        self.assertEqual(self.owners(), (["fix/7-x"], []))
+        self.captured()
+        report = json.loads(self.check(rc=CHECK).stdout)
+        self.assertEqual([(f["stream"], f["task_id"]) for f in report["findings"]],
+                         [("fix/7-x", "T002")])
+
 
 class TestRenderFindings(unittest.TestCase):
     """The Stop block reason reaches the session as prose, so it is one line per finding."""

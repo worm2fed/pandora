@@ -2,6 +2,85 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.58.0 — a lead session in the journal: a lead stream, a lead handoff computed from its
+child streams, and the lead's rules in a skill that only the user starts (#138).
+
+**A lead stream (ADR 0053).** A lead session runs other sessions. Before, the journal knew a
+lead only as the string in a child's `report_to`, and the lead's own stream printed as a
+build: a phase, a child's worklog, "0/50" tasks and build rules.
+- `flow-started` takes an optional `kind`, whose one value is `lead`. A stream that exists
+  converts with one `deviation` of `kind: lead-stream`. No row takes the mark back.
+- `append` refuses the mark, in either form, on a stream that holds build evidence: a
+  `clarify-passed`, `design-committed`, `design-queued`, `task-done`, `verify-run`,
+  `review-verdict`, `review-disposition`, `mr-opened`, `capture-done`, `bug-reproduced` or
+  `debug-root-cause` row. A `phase-entered` row does not block it. On a lead stream, `append`
+  refuses those rows, `phase-entered` and `go-requested`. `--force` acts here as on every
+  gate.
+- **The mark lifts no gate.** The Stop gate, the command gate, the reply hook, the approval
+  path and `authorize` read no mark. The one change in evidence: on a lead stream, the refs
+  of a `gate-decision` claim no artifact, so a lead's decision that names a child's worklog
+  no longer makes the lead stream own that worklog. The refs of every other event type keep
+  their claim on every stream, so a forced mark on a build stream keeps its worklog and the
+  Stop gate's rule for ticked boxes.
+
+**The lead's record (ADR 0054).** Two new event types, on a lead stream only (`append`
+refuses both on a work stream), each within the 1 KB payload cap:
+- `brief-sent`: the session a lead briefed. `stream` (required, the child stream), `brief`
+  (the brief's path), `role` (`analysis`, `design` or `build`) and `note`.
+- `next-step`: what a stream waits for. `stream` (optional), `waits_for` (`user`, `lead`,
+  `session` or `merge`), `note` (required) and `refs`. The newest row for a stream wins. A
+  row with no `stream` is the lead's own next step or plan.
+
+`gate-decision` takes an optional `stream`: the child stream a relay or a ruling governs.
+A new shape rule, `trimmed`, stores the `stream` of all three types and the `note` of
+`next-step` trimmed, so a padded name cannot make a second child. A value that is blank
+after the trim is refused, and `--force` does not waive that.
+
+**A lead stream prints as a lead (ADR 0055).** The children of a lead stream are the streams
+its `brief-sent` rows name. When it is the only lead stream that is not finished, they also
+include each work stream with a `report_to` that opened at or after the lead stream's first
+row and that no other lead stream names.
+- `handoff --stream <lead>` prints the lead handoff: the role (`/shipgate:lead`), the
+  request, `report to`, the children waiting on the user and on the lead, one line per open
+  child (phase, last event and age, verdict and round, open go request, PR, newest
+  `next-step`, brief), at most 5 done and suspended children, the plan, the last 10
+  decisions with their seq and child, and the rules that bind. It prints no phase, task,
+  worklog, open gate or build rule. Every line is at most 160 characters: 30 open children
+  print in 60 lines and 7,035 bytes.
+- `handoff` gains `--json`: the lead document with `kind: lead`, or a work stream's document
+  with `kind: work`. A work stream's handoff text does not change.
+- The status brief prints a bound lead stream as a lead: the header marked `· lead`, one
+  line of child counts, the last event, the last decisions, and a line that names the
+  handoff command and says that the user starts `/shipgate:lead`. A session that wrote on a
+  lead stream has it bound beside the stream it drives.
+- `position` prints `kind: lead` and the decision count for a lead stream, and no phase,
+  worklog, task, verdict or publish line.
+- `digest --stream <lead>` prints one line, because each child has its own digest, and
+  exits 0. `streams --open` prints `lead` in place of a lead stream's phase.
+
+**A session that is no lead sees no change.** With no bound lead stream, the status brief is
+byte-identical: golden tests pin it for a project with no lead stream and for an unbound
+session in a project with one. No hook script changes. A new module, `lead.py`, adds no
+measurable start time: the median of `journal.py status` moved by 0.2 ms over 20 runs.
+
+**The `lead` skill (ADR 0056).** `/shipgate:lead` holds the lead's rules, its standing rules
+first: what the lead never does on its own, the handoff before the lead's own notes, a fresh
+lead session at each idle point. Then how to start or resume a lead, brief a session (with
+the four rules a brief carries), relay a decision, point to the go and the close-out, and
+keep the record. It sets `disable-model-invocation: true`: the model never loads it on its
+own, and it adds nothing to the skill listing.
+
+**Contract.** All additive. `status --json`: each stream gains `kind` (`work` or `lead`) and
+`lead_match`; a lead stream gains `lead_counts`; the top level gains `lead_match`. A lead
+stream's `phase`, `phase_entered_at`, `implied_phase` and `current` are null.
+`position --json` gains `kind`; on a lead stream every phase is `todo`, and `publish` and `go`
+keep their values. `streams --open --json` gains `kind`. The HUD's contract fixture is
+regenerated; shipgate-hud's code does not change.
+
+**Upgrade.** Nothing changes until a stream carries the mark. To convert an existing lead
+stream, append one deviation on it:
+`journal.py append --stream <lead> --type deviation --data '{"kind":"lead-stream","note":"<why>"}'`.
+
 v0.57.0 — the orchestrator skill is named `flow`, and its explorer fan is a reference
 (Refs #137).
 

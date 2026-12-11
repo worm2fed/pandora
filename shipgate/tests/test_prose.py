@@ -16,6 +16,7 @@ from __future__ import annotations
 import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
 import json
+import os
 import re
 import unittest
 from pathlib import Path
@@ -1420,8 +1421,9 @@ TRIGGER_OWNERS = {
 # Phrases a skill gave up (ADR 0039), with the skill that held them: no description holds
 # them now. Review owns the ask in its own words, "before a push or an MR/PR" above.
 MOVED = {"before opening a PR": "route-and-map"}
-# ADR 0040 and ADR 0048: the skills only the user starts. None of them is in the listing.
-USER_ONLY = ("retro", "setup")
+# ADR 0040, ADR 0048 and ADR 0056: the skills only the user starts. None of them is in the
+# listing.
+USER_ONLY = ("lead", "retro", "setup")
 
 
 def norm(text: str) -> str:
@@ -1437,7 +1439,7 @@ class TestSkillDescriptions(unittest.TestCase):
         cls.visible = {s: m["description"] for s, m in cls.meta.items()
                        if m.get("disable-model-invocation") != "true"}
 
-    def test_setup_and_retro_are_invoked_by_the_user_only(self):
+    def test_each_user_only_skill_is_invoked_by_the_user_only(self):
         for skill in USER_ONLY:
             with self.subTest(skill=skill):
                 self.assertIn(skill, SKILLS)
@@ -1491,6 +1493,29 @@ class TestSkillDescriptions(unittest.TestCase):
         self.assertIn("*round*", rows["**review cycle**"])
         self.assertIn("*review-feedback cycle*", rows["**review cycle**"])
 
+    def test_the_readme_lists_lead_as_a_skill_the_user_starts(self):
+        """ADR 0056: the README names the lead skill and the section that explains a lead."""
+        text = (SHIPGATE / "README.md").read_text()
+        inside = flat(section(text, "## What's inside"))
+        self.assertIn("- `lead` — ", inside)
+        self.assertIn("It runs only when you invoke it as `/shipgate:lead`", inside)
+        lead = flat(section(text, "### A lead session"))
+        for phrase in ("`/shipgate:lead`", "lifts no gate", "ADR 0053", "ADR 0054", "ADR 0055",
+                       "ADR 0056"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, lead)
+
+    def test_the_glossary_defines_the_lead_terms(self):
+        """ADR 0053 to ADR 0056: each lead term has a row that names its ADR."""
+        rows = {l.split("|")[1].strip(): l for l in (SHIPGATE / "docs/glossary.md").read_text().splitlines()
+                if l.startswith("| **")}
+        for term, adr in (("**lead**", "ADR 0056"), ("**lead stream**", "ADR 0053"),
+                          ("**child stream**", "ADR 0053"), ("**`brief-sent`**", "ADR 0054"),
+                          ("**`next-step`**", "ADR 0054")):
+            with self.subTest(term=term):
+                self.assertIn(term, rows)
+                self.assertIn(adr, rows[term])
+
 
 # ADR 0041 (FR-005 to FR-007, SC-003, SC-004): a SKILL.md fits the compaction window. After a
 # compaction Claude Code re-attaches the first 5,000 tokens of each invoked skill.
@@ -1528,6 +1553,12 @@ REVIEW_STANDING_RULES = (
 RETRO_STANDING_RULES = (
     "**It acts on nothing.**", "**Counts only.**",
     "**Every proposal passes the follow-up bar or says where it waits.**",
+)
+# `lead`'s standing rules (ADR 0056 point 1, FR-019): what the lead never does on its own, the
+# handoff before its own notes, and a fresh lead session at each idle point.
+LEAD_STANDING_RULES = (
+    "**Never on its own.**", "**The handoff first.**",
+    "**A fresh lead session at each idle point.**",
 )
 
 
@@ -1573,6 +1604,15 @@ class TestSkillSize(unittest.TestCase):
                 self.assertIn(anchor, body)
         self.assertLess(text.index("## Standing rules"), text.index("## Steps"),
                         "the standing rules come before the steps")
+
+    def test_lead_states_its_standing_rules_first(self):
+        text = (SHIPGATE / "skills/lead/SKILL.md").read_text()
+        body = section(text, "## Standing rules")
+        for anchor in LEAD_STANDING_RULES:
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, body)
+        self.assertEqual(re.findall(r"^## .*$", text, re.M)[0], "## Standing rules",
+                         "the standing rules are the first section")
 
     def test_flow_states_its_standing_rules_first(self):
         text = (SHIPGATE / "skills/flow/SKILL.md").read_text()
@@ -2212,6 +2252,138 @@ class TestAsksNameTheTool(unittest.TestCase):
         self.assertIn("A session that a lead's brief started reports to that lead, not to the "
                       "user. It asks that lead every question too, in place of "
                       "`AskUserQuestion`.", body)
+
+
+# ADR 0056 point 1 (FR-019, SC-005): the lead's rules, in a skill that only the user starts.
+LEAD_SKILL = "skills/lead/SKILL.md"
+LEAD_BODY_CHARS = (3000, 4500)
+# One anchor phrase per rule of the skill, as `flat` reads it.
+LEAD_ANCHORS = {
+    "never on its own": (
+        "Without the user's word, the lead never starts a session and never spends.",
+        "Without the user's go, it never merges, tags or publishes.",
+        "It never records a go: only the user and the recorder hook record one (ADR 0023).",
+        "It never rules a fork that the executive contract escalates.",
+        "It never types product code, and it never writes in another session's worktree.",
+    ),
+    "the first act after a resume": (
+        "After a start, a `/clear` or a resume, the lead's first act is the handoff",
+    ),
+    "the handoff first": (
+        "`journal.py handoff --stream <lead>`, before its own notes.",
+        "Its own notes hold only what the journal cannot hold.",
+    ),
+    "the first row binds": ("The session's first row on the lead stream binds the session to it.",),
+    "one worktree and one stream per issue": ("Each issue gets one worktree and one stream.",),
+    "brief rule 1": ("The brief is its whole context.",),
+    "brief rule 2": ("Every question goes to the lead, never to the user.",),
+    "brief rule 3": ("A relayed decision goes in as `--actor orchestrator` with `raised_by: user`, "
+                     "never at gate `commit` or `publish`.",),
+    "brief rule 4": ("A design session and a build session are separate sessions on one stream.",),
+    "report to": ("It also carries `report_to`: the lead and the command the brief gives to reach "
+                  "the lead.",),
+    "the relay": (
+        "The consequential forks go to the user in one `AskUserQuestion` dialog. The lead rules "
+        "the routine ones.",
+        "Never record a relay or a ruling at gate `commit` or `publish`.",
+    ),
+    "the go and the merge": (
+        "read the orchestrator skill's close-out",
+        "The project's own checks before a merge are project config.",
+    ),
+    "keep the record": ("The plan is a `next-step` with no `stream` and the plan file in `refs`.",),
+    "a fresh lead session at an idle point": (
+        "At each idle point the lead records a `next-step` and suggests a fresh lead session to "
+        "the user.",
+    ),
+}
+# The plugin text the go and the merge point at: the go request with its digest, and the
+# orchestrator skill's close-out. A rename of the orchestrator skill keeps the tail.
+LEAD_POINTERS = ("skills/review/references/record.md", "/references/close-out.md")
+# The plugin names no terminal tool (#138 Constraints): `report_to` stays a free string.
+TERMINAL_TOOLS = ("hc", "herdr", "tmux", "zellij", "wezterm", "kitty", "iterm", "screen -",
+                  "send-keys")
+# The repository is public: the forms of astrolabe's private-name test. PANDORA_PRIVATE_NAMES
+# (comma-separated, set in a shell, never committed) adds the names of private projects.
+PRIVATE_FORMS = {
+    "home path": re.compile(r"(?:/(?:Users|home)/|~/|[A-Z]:\\Users\\)[A-Za-z.]"),
+    "email": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b"),
+    "url": re.compile(r"https?://"),
+    "host name": re.compile(r"\b[a-z0-9-]+\.(?:com|net|org|io|dev|ai|co|app)\b"),
+    "tracker key": re.compile(r"\b[A-Z][0-9A-Z]{1,9}-[0-9]+\b"),
+    "merge request": re.compile(r"(?<![\w!])![0-9]+\b"),
+}
+
+
+def skill_body(rel: str) -> str:
+    """The text after a skill's frontmatter, split as `frontmatter` splits it."""
+    return (SHIPGATE / rel).read_text().split("---\n", 2)[2]
+
+
+class TestLeadSkill(unittest.TestCase):
+    """ADR 0056 (FR-019, SC-005): the lead skill only the user starts."""
+
+    def text(self) -> str:
+        return (SHIPGATE / LEAD_SKILL).read_text()
+
+    def test_the_model_never_loads_it(self):
+        meta = frontmatter("lead")
+        self.assertEqual(meta.get("name"), "lead")
+        self.assertEqual(meta.get("disable-model-invocation"), "true")
+        self.assertIn("Run it as `/shipgate:lead`", meta.get("description", ""))
+
+    def test_the_body_is_3000_to_4500_characters(self):
+        low, high = LEAD_BODY_CHARS
+        size = len(skill_body(LEAD_SKILL))
+        self.assertGreaterEqual(size, low, f"body: {size} characters")
+        self.assertLessEqual(size, high, f"body: {size} characters")
+
+    def test_each_rule_has_its_anchor_phrase(self):
+        text = flat(self.text())
+        for rule, phrases in LEAD_ANCHORS.items():
+            for phrase in phrases:
+                with self.subTest(rule=rule, phrase=phrase[:50]):
+                    self.assertIn(phrase, text)
+
+    def test_the_go_and_the_merge_point_at_skill_files(self):
+        paths = [p.rstrip(".") for p in PLUGIN_PATH.findall(self.text())]
+        for tail in LEAD_POINTERS:
+            with self.subTest(pointer=tail):
+                found = [p for p in paths if p.endswith(tail)]
+                self.assertEqual(len(found), 1, f"one pointer ends with {tail}: {found}")
+                self.assertTrue(found[0].startswith("skills/"), found[0])
+                self.assertTrue((SHIPGATE / found[0]).is_file(), found[0])
+
+    def test_it_names_no_terminal_tool(self):
+        text = self.text()
+        for tool in TERMINAL_TOOLS:
+            pattern = r"\b" + re.escape(tool) + (r"\b" if tool[-1].isalnum() else "")
+            with self.subTest(tool=tool):
+                self.assertIsNone(re.search(pattern, text, re.I))
+
+    def test_it_carries_no_private_form(self):
+        text = self.text()
+        for kind, pattern in PRIVATE_FORMS.items():
+            with self.subTest(form=kind):
+                self.assertEqual(pattern.findall(text), [])
+        names = [n.strip().lower() for n in os.environ.get("PANDORA_PRIVATE_NAMES", "").split(",")
+                 if n.strip()]
+        self.assertEqual([n for n in names if n in text.lower()], [])
+
+    def test_the_forms_catch_what_they_name(self):
+        """The patterns are live: each catches a sample of its form."""
+        samples = {
+            "home path": "/" + "Users/alice", "email": "dev" + "@" + "shop.example" + ".org",
+            "url": "https" + "://x", "host name": "shop" + ".example" + ".com",
+            "tracker key": "ABC" + "-123", "merge request": "see " + "!" + "42",
+        }
+        for kind, sample in samples.items():
+            with self.subTest(form=kind):
+                self.assertTrue(PRIVATE_FORMS[kind].search(sample))
+        for tool in ("tmux", "screen -S", "iTerm", "send-keys"):
+            with self.subTest(tool=tool):
+                self.assertTrue(any(re.search(r"\b" + re.escape(t) + (r"\b" if t[-1].isalnum() else ""),
+                                              tool, re.I) for t in TERMINAL_TOOLS))
 
 
 if __name__ == "__main__":

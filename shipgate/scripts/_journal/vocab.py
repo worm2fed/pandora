@@ -80,6 +80,9 @@ EVENT_VOCABULARY: Dict[str, str] = {
     "mr-opened": "an MR/PR was opened",
     "review-feedback": "reviewer feedback arrived",
     "capture-done": "ledger triaged, learnings promoted or dropped",
+    # a lead's own record (ADR 0054)
+    "brief-sent": "a lead briefed a session on a child stream (lead stream only)",
+    "next-step": "what a stream waits for next (lead stream only)",
     # written by hooks and setup, not by a skill
     "artifact-written": "an artifact file changed (hook-written)",
     "session-started": "a session began (hook-written)",
@@ -127,10 +130,13 @@ EVENT_VOCABULARY: Dict[str, str] = {
 #                 stored trimmed (`check_open_values`). Any such string is accepted; the
 #                 listed values are advice, which `vocab --shape` and the refusal print
 #                 (ADR 0047). List the key in `required` and `strings` too.
+#   trimmed       keys whose string value is stored trimmed. A value the trim leaves
+#                 blank is refused, required key or not (`check_trimmed`). List the key
+#                 in `strings` too.
 # A sub-shape takes the validating kinds above (required, enums, lists, strings,
 # string_lists, integers, booleans, string_maps, max_chars, map_enums, objects,
 # list_objects);
-# aliases and defaults apply at the top level only.
+# aliases, defaults, open_values and trimmed apply at the top level only.
 # `normalize_payload` enforces every kind, and `vocab --shape` prints them.
 #
 # The closed values below are declared once as `Literal`s, so the JSON contract
@@ -167,6 +173,10 @@ FindingState = Literal["fixing", "fixed", "rejected", "deferred"]
 # Which security review a verdict rests on (#40): the built-in `/security-review` on a
 # commit, a reviewer briefed with its criteria on the working tree, or none.
 SecurityReviewKind = Literal["builtin", "briefed", "none"]
+# A lead's record (ADR 0054): the role of the session a `brief-sent` names, and what a
+# `next-step` waits for.
+BriefRole = Literal["analysis", "design", "build"]
+WaitsFor = Literal["user", "lead", "session", "merge"]
 # Where the structure half of the code signals came from (#10, ADR 0013): the code
 # graph, the regex scanner, or nothing at all (`signals.py` unavailable).
 SignalSource = Literal["graph", "regex", "none"]
@@ -237,6 +247,7 @@ class EventShape(TypedDict, total=False):
     objects: Dict[str, Dict[str, Any]]
     list_objects: Dict[str, Dict[str, Any]]
     open_values: Dict[str, Tuple[str, ...]]
+    trimmed: List[str]
 
 
 # ADR 0011: a `route-and-map` entry without `signals` is a recorded deviation, not a
@@ -252,19 +263,26 @@ STYLE_MISSING_KIND = "style-missing"
 GATE_WAIVED = "gate-waived"
 # ADR 0031: a UI task's screenshots that could not be taken.
 SCREENS_WAIVED = "screens-waived"
+# ADR 0053: a lead stream. `flow-started` marks one with `kind: lead` when it opens; a
+# `deviation` of kind `lead-stream` converts a stream that exists. No row takes it back.
+LEAD_KIND = "lead"
+LEAD_STREAM_KIND = "lead-stream"
 
 # ADR 0047: the `deviation` kinds the plugin itself writes or names in its texts. The set
 # stays open: any other short slug is accepted.
 DEVIATION_KINDS: Tuple[str, ...] = (
     "scope", "plan-change", "design-change", "record-correction", "report-to",
     "branch-moved", "workflow-fallback", "workflow-script-inline", STYLE_MISSING_KIND,
-    GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND,
+    GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND, LEAD_STREAM_KIND,
 )
 
 
 EVENT_SHAPES: Dict[str, EventShape] = {
     # `report_to` names where the flow reports; `handoff` prints the newest (ADR 0021).
-    "flow-started": {"required": ["request"], "strings": ["report_to"]},
+    # `kind: lead` marks a lead stream (ADR 0053); with no `kind`, a work stream.
+    "flow-started": {
+        "required": ["request"], "strings": ["report_to"], "enums": {"kind": [LEAD_KIND]},
+    },
     "phase-entered": {
         "required": ["phase"],
         # The style skills the config's Style section names, `[]` when it names none
@@ -291,8 +309,9 @@ EVENT_SHAPES: Dict[str, EventShape] = {
         # `kind` groups deviations in `stats` (`signals-missing`, `style-missing`); `auto`
         # marks the one `append` writes itself (ADR 0011). `gate-waived` with `task_ids`
         # waives those boxes at the Stop gate (ADR 0020). `report_to` moves the target
-        # `handoff` prints (ADR 0021). Since ADR 0047 every new row names its kind: a
-        # non-empty slug, stored trimmed, from the open set below or any other.
+        # `handoff` prints (ADR 0021). `lead-stream` marks a lead stream (ADR 0053). Since
+        # ADR 0047 every new row names its kind: a non-empty slug, stored trimmed, from
+        # the open set below or any other.
         "strings": ["kind", "report_to"],
         "lists": ["task_ids"],
         "open_values": {"kind": DEVIATION_KINDS},
@@ -306,9 +325,11 @@ EVENT_SHAPES: Dict[str, EventShape] = {
         },
         "aliases": {"chosen": "decision", "kind": "gate"},
         "defaults": {"raised_by": "orchestrator"},
-        # ADR 0023: an exact go names the go request it answers.
-        "strings": ["decision"],
+        # ADR 0023: an exact go names the go request it answers. ADR 0054: `stream` names
+        # the child stream a lead's relay or ruling governs.
+        "strings": ["decision", "stream"],
         "integers": ["request"],
+        "trimmed": ["stream"],
     },
     # ADR 0023 §3: one gate of one live stream, put to the user. No implied phase.
     "go-requested": {
@@ -383,6 +404,23 @@ EVENT_SHAPES: Dict[str, EventShape] = {
         "integers": ["context_max", "context_last"],
         "booleans": ["complete"],
     },
+    # ADR 0054: a lead's own record, on a lead stream only (`validate_gate`). `brief-sent`
+    # names the child stream a session was briefed on.
+    "brief-sent": {
+        "required": ["stream"],
+        "strings": ["stream", "brief", "note"],
+        "enums": {"role": list(get_args(BriefRole))},
+        # A padded name would make a ghost child beside the real one.
+        "trimmed": ["stream"],
+    },
+    # The newest row for a stream wins; a row with no `stream` is the lead's own step.
+    "next-step": {
+        "required": ["note"],
+        "strings": ["stream", "note"],
+        "enums": {"waits_for": list(get_args(WaitsFor))},
+        "lists": ["refs"],
+        "trimmed": ["stream", "note"],
+    },
 }
 
 
@@ -406,12 +444,14 @@ class GateDecisionPayload(_GateDecisionKeys, total=False):
     ``dialog``, the user's own ``!`` command writes ``shell`` (ADR 0015). The recorder
     writes ``question`` or ``prompt`` with ``request``, the seq of the go request the
     reply answers (ADR 0023). A row of 0.28.0 may still hold ``witness`` and ``words``
-    of its retired read go; no reader takes them.
+    of its retired read go; no reader takes them. ``stream`` is optional: on a lead
+    stream it names the child stream a relay or a ruling governs (ADR 0054).
     """
 
     rationale: str
     source: DecisionSource
     request: int
+    stream: str
 
 
 class _ReviewVerdictKeys(TypedDict):
@@ -505,6 +545,15 @@ PHASE_OF_EVENT: Dict[str, str] = {
     "review-verdict": "review",
     "capture-done": "capture",
 }
+
+# ADR 0053: the rows that show a stream built something. `append` refuses the lead mark
+# on a stream that holds one, and refuses each of them on a lead stream. A
+# `phase-entered` is none: a stream that only entered a phase built nothing.
+BUILD_EVIDENCE_TYPES: Tuple[str, ...] = (
+    "clarify-passed", "design-committed", "design-queued", "task-done", "verify-run",
+    "review-verdict", "review-disposition", "mr-opened", "capture-done", "bug-reproduced",
+    "debug-root-cause",
+)
 
 # `actor` is `role[@label]` (ADR 0003) — the role says who decided, the label which
 # session or agent.

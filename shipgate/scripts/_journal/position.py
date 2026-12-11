@@ -19,7 +19,7 @@ from .store import Event, read_events
 from .approval import PublishAuthorization
 from .fold import (
     _finding_key, _position_dispositions, CurrentPhase, fold_stream, Lifecycle, phase_marks,
-    PhaseMark, PositionDisposition,
+    PhaseMark, PositionDisposition, StreamKind,
 )
 from .artifacts import (
     _committed_refs, _event_bound_worklog, _free_slug_named_worklog, _safe_ref,
@@ -157,6 +157,7 @@ class PositionDoc(TypedDict):
     """``position --stream <s> --json``: every fact the HUD draws for one stream."""
 
     stream: str
+    kind: StreamKind
     version: int
     lifecycle: Lifecycle
     current: Optional[CurrentPhase]
@@ -184,9 +185,10 @@ def build_position(
     ``stream`` is an exact stream name. A stream with no events raises ``InfraError``,
     so ``position`` exits 1: exit 2 stays reserved for argparse's usage errors, which
     the HUD reads as an unknown flag.
-    - ``version``, ``lifecycle``, ``current``, ``publish`` and ``go`` are
+    - ``kind``, ``version``, ``lifecycle``, ``current``, ``publish`` and ``go`` are
       ``fold_stream``'s for the stream, with ``now`` as there. ``phases`` is
-      ``phase_marks``.
+      ``phase_marks``; on a lead stream every phase is ``todo``, as its ``current`` is
+      null (ADR 0055 point 4). Every other key is computed as for any stream.
     - ``artifacts``: the refs are ``data.worklog``, ``data.refs`` and ``data.adrs`` of
       the ``POSITION_ARTIFACT_EVENTS`` events, a ``#fragment`` dropped, unsafe refs
       dropped (see ``PositionArtifacts``), classified by ``classify_artifact`` with
@@ -268,12 +270,13 @@ def build_position(
     ]
     return {
         "stream": stream,
+        "kind": folded["kind"],
         "version": folded["version"],
         "lifecycle": folded["lifecycle"],
         "current": folded["current"],
         "publish": folded["publish"],
         "go": folded["go"],
-        "phases": phase_marks(events),
+        "phases": phase_marks([] if folded["kind"] == "lead" else events),
         "artifacts": {
             "worklog": worklog, "worklog_from": worklog_from, "prd": prd, "adrs": adrs,
         },
@@ -381,7 +384,15 @@ def _position_trace(events: Sequence[Event]) -> PositionTrace:
 
 
 def _render_position(position: PositionDoc) -> str:
-    """The position for people; ``--json`` is the contract."""
+    """The position for people; ``--json`` is the contract. A lead stream prints its kind
+    and its decisions only (ADR 0055 point 4)."""
+    if position["kind"] == "lead":
+        return "\n".join([
+            f"{_one_line(position['stream'])}  (v{position['version']})  "
+            f"{position['lifecycle']}",
+            "  kind         : lead",
+            f"  decisions    : {len(position['decisions'])}",
+        ])
     current = position["current"]
     publish = position["publish"]
     artifacts = position["artifacts"]

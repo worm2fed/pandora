@@ -123,6 +123,13 @@ def closeout_command(stream: str) -> str:
     return command if command.isprintable() else NO_COMMAND
 
 
+def handoff_command(stream: str) -> str:
+    """``journal.py handoff --stream=<s>``, quoted, or ``NO_COMMAND`` for a name that
+    does not print on one line (``closeout_command``'s rule)."""
+    command = "journal.py handoff --stream=" + shlex.quote(stream)
+    return command if command.isprintable() else NO_COMMAND
+
+
 def _suggest(db_path: Path, stream: str, event_type: str,
              data: Dict[str, Any]) -> Optional[str]:
     """A ready `append` for ``stream``, or None when its name cannot be printed.

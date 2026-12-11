@@ -39,7 +39,7 @@ from .transfer import export_events, import_events
 from .assumptions import (
     BATCH_CAP, AssumptionError, assumptions_report, render_assumptions,
 )
-from .digest import build_digest, render_digest
+from .digest import build_digest, lead_digest, render_digest, render_lead_digest
 from .links import links_add_parser, links_command
 from .retro import build_retro, render_retro
 
@@ -250,6 +250,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_db_flag(p_handoff)
     p_handoff.add_argument("--stream", required=True,
                            help="the exact stream name; one with no events exits 1")
+    p_handoff.add_argument("--json", action="store_true",
+                           help="the brief's data, sorted keys: kind work or lead "
+                                "(ADR 0055)")
 
     p_digest = subparsers.add_parser(
         "digest",
@@ -267,7 +270,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "file, line and reason. Every value is escaped for markdown. It "
                     "exits 0 with or without such a line, exits 1 for a "
                     "stream with no events or an unreadable database, and exits 2 for "
-                    "a usage error.",
+                    "a usage error. A lead stream has no go digest: it prints one line "
+                    "that says so and exits 0 (ADR 0055).",
     )
     _add_db_flag(p_digest)
     p_digest.add_argument("--stream", required=True,
@@ -419,8 +423,9 @@ def build_parser() -> argparse.ArgumentParser:
                            help="machine-readable output")
     which = p_streams.add_mutually_exclusive_group()
     which.add_argument("--open", action="store_true", dest="open_only",
-                       help="one line per open stream: lifecycle, phase, last event, "
-                            "idle days, PR, ownership mark (ADR 0024)")
+                       help="one line per open stream: lifecycle, phase (`lead` for a "
+                            "lead stream), last event, idle days, PR, ownership mark "
+                            "(ADR 0024, ADR 0055)")
     which.add_argument("--dormant", action="store_true",
                        help="as --open, the dormant streams only")
 
@@ -849,8 +854,10 @@ def cmd_position(args, resolution: Resolution) -> int:
 
 
 def cmd_handoff(args, resolution: Resolution) -> int:
-    """``handoff --stream <s>``: ``build_handoff`` as text (ADR 0021). The output is for
-    a model and is no contract. A stream with no events exits 1, as ``position``."""
+    """``handoff --stream <s> [--json]``: ``build_handoff`` as text (ADR 0021). The text
+    is for a model and is no contract. ``--json`` prints the document with sorted keys:
+    a lead stream's with ``kind: lead`` (ADR 0055), a work stream's with ``kind: work``.
+    A stream with no events exits 1, as ``position``."""
     conn = connect(resolution.db_path)
     try:
         doc = build_handoff(
@@ -859,20 +866,29 @@ def cmd_handoff(args, resolution: Resolution) -> int:
         )
     finally:
         conn.close()
-    print(render_handoff(doc))
+    if args.json:
+        print(json.dumps(doc, sort_keys=True))
+    else:
+        print(render_handoff(doc))
     return EXIT_OK
 
 
 def cmd_digest(args, resolution: Resolution) -> int:
     """``digest --stream <s> [--all] [--json]``: ``build_digest`` for one stream (ADR
     0030). ``--json`` is the contract; the text is for people. A stream with no events
-    exits 1, as ``position``."""
+    exits 1, as ``position``. A lead stream prints one line, ``lead_digest`` (ADR 0055
+    point 5), and exits 0."""
     conn = connect(resolution.db_path)
     try:
-        doc = build_digest(conn, args.stream, resolution.project_dir,
-                           artifact_homes(resolution.sidecar))
+        lead = lead_digest(conn, args.stream)
+        if lead is None:
+            doc = build_digest(conn, args.stream, resolution.project_dir,
+                               artifact_homes(resolution.sidecar))
     finally:
         conn.close()
+    if lead is not None:
+        print(json.dumps(lead, sort_keys=True) if args.json else render_lead_digest(lead))
+        return EXIT_OK
     if args.json:
         print(json.dumps(doc, sort_keys=True))
     else:
@@ -1027,7 +1043,7 @@ def open_streams(conn: sqlite3.Connection, session: Optional[str],
         if lifecycle == "terminal" or (dormant_only and lifecycle != "dormant"):
             continue
         rows.append({
-            "stream": feature["stream"], "lifecycle": lifecycle,
+            "stream": feature["stream"], "lifecycle": lifecycle, "kind": feature["kind"],
             "phase": feature["phase"], "last_event": feature["last_event"],
             "idle_days": feature["age_days"], "pull_request": feature["pull_request"],
             "other_session": feature["other_session"],
@@ -1037,12 +1053,14 @@ def open_streams(conn: sqlite3.Connection, session: Optional[str],
 
 def render_open_stream(row: Dict[str, Any]) -> str:
     """One ``streams --open`` line. Each value is collapsed to one line, so a stream
-    name cannot add a line."""
+    name cannot add a line. A lead stream prints ``lead`` in place of its phase (ADR
+    0055 point 6)."""
     last = row["last_event"] or {}
     pr = row["pull_request"] or {}
     other = row["other_session"]
     parts = [
-        row["stream"], row["lifecycle"], f"phase {row['phase'] or '—'}",
+        row["stream"], row["lifecycle"],
+        "lead" if row.get("kind") == "lead" else f"phase {row['phase'] or '—'}",
         f"last {last.get('type', '—')} {str(last.get('ts', ''))[:10]}",
         f"idle {'?' if row['idle_days'] is None else row['idle_days']}d",
     ]

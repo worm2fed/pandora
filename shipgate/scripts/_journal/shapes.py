@@ -47,7 +47,8 @@ def normalize_payload(event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
     dropping one of them would discard a value the caller meant to record, and there
     is no way to tell which of the two they meant.
 
-    After the shape, the finding maps of ``LOCATION_KEYED_MAPS`` must hold location
+    After the shape, each ``trimmed`` key is stored trimmed and is not blank
+    (``check_trimmed``), the finding maps of ``LOCATION_KEYED_MAPS`` must hold location
     keys only (``check_location_keys``, ADR 0014 amended 0.23.0), and a verdict's
     ``security_review`` must have read a file (``check_security_review``, #40).
     """
@@ -77,6 +78,7 @@ def normalize_payload(event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
 
     check_open_values(event_type, payload, shape)
     _validate_shape(event_type, payload, shape, "data")
+    check_trimmed(event_type, payload, shape)
     check_location_keys(event_type, payload)
     check_security_review(event_type, payload)
     return payload
@@ -116,6 +118,29 @@ def check_open_values(
             f"{event_type} this is. The plugin's own kinds: {', '.join(known)}; any other "
             f"short slug is accepted.{also} This event was not written: send it again "
             f"with data.{key}" + _shape_hint(event_type)
+        )
+
+
+def check_trimmed(event_type: str, payload: Dict[str, Any], shape: Dict[str, Any]) -> None:
+    """Store each ``trimmed`` key's string trimmed, and refuse one the trim leaves blank.
+
+    A lead names a child stream by its exact name (ADR 0054), so a padded name would
+    make a second child beside the real one. A key that is absent passes; one that is
+    present is not blank, required or not. A payload check, like the shape: ``--force``
+    does not waive it. Runs after ``_validate_shape``, so a required key is not empty
+    and a key of ``strings`` holds a string. A stored row is never checked again.
+    """
+    for key in shape.get("trimmed", []):
+        value = payload.get(key)
+        if not isinstance(value, str):
+            continue
+        if value.strip():
+            payload[key] = value.strip()
+            continue
+        raise GateViolation(
+            f"{event_type}: data.{key} is blank, got {json.dumps(value)} — give it a "
+            "value" + ("" if key in shape.get("required", []) else " or leave it out")
+            + _shape_hint(event_type)
         )
 
 

@@ -36,6 +36,12 @@ from _common import find_project, load_project  # noqa: E402
 from test_journal import (  # noqa: E402
     _EMPTY_CONFIG_DIR, _EMPTY_HOME, isolated_env, load_journal_module,
 )
+from test_hud_contract import (  # noqa: E402
+    build_journal, normalise_text, SCRIPT as CONTRACT_SCRIPT, SESSION as CONTRACT_SESSION,
+)
+from test_journal_status import (  # noqa: E402
+    BOUND_LEAD_PIN, BOUND_LEAD_SCRIPT, LEAD_ROWS, LEAD_SESSION, UNBOUND_LEAD_PINS,
+)
 
 SESSION = "sess-integration-1"
 SLUG = "feat"
@@ -6223,6 +6229,160 @@ class TestAnUnreadableSettingsFileIsNamed(unittest.TestCase):
             self.assert_the_line(context)
         else:
             self.assertIn("reading it failed", context)
+
+
+# ---------------------------------------------------------------------------
+# #138 T040: the hooks over a journal with a lead stream (FR-015, FR-020, SC-004). No
+# hook script changes for a lead stream: the journal decides.
+# ---------------------------------------------------------------------------
+
+BRIEF_HEADER = (
+    "shipgate flow journal — this is the authoritative position for work in this "
+    "project. Route from it; do not re-derive phase by scanning worklog checkboxes.\n\n"
+)
+LEAD_STREAM = "chore/lead"
+
+
+class LeadUmbrellaCase(unittest.TestCase):
+    """The nested layout (#102): an umbrella with a root CLAUDE.md and, once journaled,
+    `.claude/shipgate.json`; the session's working directory is a nested repository on
+    `main`. Each hook runs under a temporary HOME and CLAUDE_CONFIG_DIR (`run_hook`)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        (self.root / "CLAUDE.md").write_text("# The umbrella\n", encoding="utf-8")
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        init_git_checkout(self.repo, "main")
+
+    def settings(self, **keys) -> None:
+        (self.root / ".claude").mkdir(exist_ok=True)
+        (self.root / ".claude" / "shipgate.json").write_text(
+            json.dumps({"version": 2, **keys}), encoding="utf-8")
+
+    def hook(self, name: str, session: str, **fields):
+        result = run_hook(
+            name, {"session_id": session, "cwd": str(self.repo), **fields}, self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+
+class TestSessionStartWithALeadStream(LeadUmbrellaCase):
+    """FR-015, SC-002: SessionStart prints what `status` prints. A session that never wrote
+    the lead stream gets the brief pinned before the change (#138 T002), byte for byte;
+    the lead's own session gets the lead render (#138 T030)."""
+
+    def context(self, script, session: str) -> str:
+        stamps = build_journal(self.root, script)
+        self.settings(db="shipgate.db")
+        context = json.loads(self.hook("session_start", session, source="clear").stdout)[
+            "hookSpecificOutput"]["additionalContext"]
+        roots = sorted({str(self.root), str(self.root.resolve())}, key=len, reverse=True)
+        return normalise_text(context, stamps, roots)
+
+    def test_a_session_with_no_bound_lead_stream_gets_the_brief_of_before(self):
+        self.assertEqual(self.context(LEAD_ROWS + CONTRACT_SCRIPT, CONTRACT_SESSION),
+                         BRIEF_HEADER + UNBOUND_LEAD_PINS["session"].rstrip("\n"))
+
+    def test_the_lead_session_gets_the_lead_render(self):
+        self.assertEqual(self.context(BOUND_LEAD_SCRIPT, LEAD_SESSION),
+                         BRIEF_HEADER + BOUND_LEAD_PIN.rstrip("\n"))
+
+
+class TestStopGateWithALeadStream(LeadUmbrellaCase):
+    """FR-004, SC-004 (ADR 0053 points 3 and 4): the Stop gate reads no mark. A lead's
+    gate-decision ref claims no worklog, so the child's own task-done rows cover the boxes
+    a lead session ticks in the child's worklog. A forced mark on a build stream keeps the
+    claims of its build rows, and the gate still blocks there."""
+
+    WORKLOG = "docs/prd/feat.worklog.md"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.settings(db=".claude/shipgate.db",
+                      artifact_homes={"worklog": "docs/prd/*.worklog.md",
+                                      "prd": "docs/prd/*.md", "adr": "docs/adr/*.md"},
+                      enforce={"stop_gate": True, "auto_capture": True})
+        self.db = self.root / ".claude" / "shipgate.db"
+        self.worklog = self.root / self.WORKLOG
+        self.worklog.parent.mkdir(parents=True)
+        self.worklog.write_text(WORKLOG_UNTICKED, encoding="utf-8")
+        self.assertEqual(journal(self.db, "init").returncode, 0)
+
+    def append(self, stream: str, event_type: str, data: dict, actor: str, *extra: str):
+        result = journal(self.db, "append", "--stream", stream, "--type", event_type,
+                         "--data", json.dumps(data), "--actor", actor, *extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def done(self, stream: str, task_id: str, actor: str) -> None:
+        self.append(stream, "verify-run", {
+            "scope": task_id, "outcome": "pass", "task_ids": [task_id],
+            "commands": [{"cmd": "pytest", "exit": 0, "head": "", "tail": "ok"}]}, actor)
+        self.append(stream, "task-done", {"task_id": task_id}, actor)
+
+    def tick(self, session: str, contents: str) -> None:
+        """SESSION ticks the boxes with its own Edit: an observation gates nobody."""
+        self.worklog.write_text(contents, encoding="utf-8")
+        self.hook("post_tool_use", session, tool_name="Edit",
+                  tool_input={"file_path": str(self.worklog)})
+
+    def test_a_lead_session_that_ticks_a_childs_covered_boxes_is_not_blocked(self):
+        """Before ADR 0053 point 4, the lead's ref bound the worklog by event, which beats
+        the child's slug: the lead stream owned it, held no task-done, and this blocked."""
+        child = "orchestrator@child-1"
+        self.append(STREAM, "flow-started", {"request": "the child's build"}, child)
+        self.append(STREAM, "phase-entered", {"phase": "workspace"}, child)
+        self.done(STREAM, "T001", child)
+        self.done(STREAM, "T002", child)
+        lead = "orchestrator@lead-1"
+        self.append(LEAD_STREAM, "flow-started", {"request": "lead", "kind": "lead"}, lead)
+        self.append(LEAD_STREAM, "gate-decision", {
+            "gate": "design", "question": "accept the child's plan?", "decision": "accepted",
+            "mode": "executive", "stream": STREAM, "refs": [self.WORKLOG]}, lead)
+        self.tick("lead-1", WORKLOG_TWO_TICKED)
+
+        result = self.hook("stop", "lead-1", stop_hook_active=False)
+        self.assertEqual(result.stdout.strip(), "", result.stdout)
+        # The gate judged the worklog: the child owns it and its rows cover both boxes.
+        check = journal(self.db, "check", "--session", "lead-1", "--json", cwd=self.root)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual({k: json.loads(check.stdout)[k] for k in ("findings", "skipped")},
+                         {"findings": [], "skipped": []})
+
+    def test_a_forced_lead_mark_on_a_build_stream_still_blocks(self):
+        build = "orchestrator@build-1"
+        self.append(STREAM, "flow-started", {"request": "a build"}, build)
+        self.append(STREAM, "design-committed", {"worklog": self.WORKLOG}, build)
+        self.append(STREAM, "deviation",
+                    {"kind": "lead-stream", "note": "converted by mistake"},
+                    build, "--force", "--force-reason", "a test of a forced mark")
+        self.tick("build-1", WORKLOG_ONE_TICKED)
+
+        payload = json.loads(self.hook("stop", "build-1", stop_hook_active=False).stdout)
+        self.assertEqual(payload["decision"], "block")
+        self.assertIn("T001", payload["reason"])
+        self.assertIn("task-done", payload["reason"])
+
+
+class TestAnUnjournaledUmbrellaIsInert(LeadUmbrellaCase):
+    """FR-020: with no settings file, SessionStart and Stop from a nested repository print
+    nothing and create nothing."""
+
+    def tree(self) -> list:
+        return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*")
+                      if ".git" not in p.relative_to(self.root).parts)
+
+    def test_session_start_and_stop_are_silent(self):
+        before = self.tree()
+        for name, fields in (("session_start", {"source": "startup"}),
+                             ("stop", {"stop_hook_active": False})):
+            with self.subTest(hook=name):
+                result = self.hook(name, "s-1", **fields)
+                self.assertEqual((result.stdout, result.stderr), ("", ""))
+        self.assertEqual(self.tree(), before)
+        self.assertFalse((self.root / ".claude").exists())
 
 
 if __name__ == "__main__":

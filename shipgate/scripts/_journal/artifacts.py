@@ -18,7 +18,7 @@ from .vocab import (
 from .plugin import _ui
 from .text import _normalized_ref
 from .store import Event, list_streams, read_events
-from .fold import fold_stream, is_work_stream
+from .fold import fold_stream, is_work_stream, stream_kind
 
 
 # --------------------------------------------------------------------------
@@ -479,10 +479,16 @@ def _safe_ref(value: Any) -> Optional[str]:
 
 def _committed_refs(events: Sequence[Event]) -> List[str]:
     """The safe refs of the events that commit or work an artifact, in event order:
-    each event's ``data.worklog``, then ``data.refs``, then ``data.adrs``."""
+    each event's ``data.worklog``, then ``data.refs``, then ``data.adrs``. ``events``
+    are one stream's. On a lead stream a ``gate-decision`` commits nothing: a lead's
+    decisions name its children's artifacts (ADR 0053 point 4). The other types keep
+    their claim on every stream."""
+    lead = stream_kind(events) == "lead"
     refs: List[str] = []
     for event in events:
         if event.type not in POSITION_ARTIFACT_EVENTS:
+            continue
+        if lead and event.type == "gate-decision":
             continue
         values: List[Any] = [event.data.get("worklog")]
         for key in ("refs", "adrs"):

@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, TypedDict
+from typing import Any, Dict, List, Literal, Optional, Set, TypedDict
 
 from .vocab import (
     BRIEF_LINE_CHARS, GATE_WAIVED, SCREENS_WAIVED, SIGNALS_MISSING_KIND, STYLE_MISSING_KIND,
@@ -26,6 +26,7 @@ from .vocab import (
 )
 from .text import _one_line, _round_label, _string_list
 from .store import Event, read_events
+from .fold import is_lead_stream
 from .artifacts import _safe_ref
 from .screens import (
     evidence_root, render_screen_state, screen_state, ScreenState, ScreenTask,
@@ -320,6 +321,38 @@ def build_digest(conn: sqlite3.Connection, stream: str, project_dir: Path,
         "screens": screens,
         "look_here": _look_here(position),
     }
+
+
+# ADR 0055 point 5: a lead stream asks no go of its own, so it has no digest.
+LEAD_DIGEST_NOTE = ("a lead stream has no go digest; each child has its own "
+                    "(journal.py digest --stream <child>)")
+
+
+class LeadDigestDoc(TypedDict):
+    """``digest --stream <lead> --json``."""
+
+    kind: Literal["lead"]
+    stream: str
+    note: str
+
+
+def lead_digest(conn: sqlite3.Connection, stream: str) -> Optional[LeadDigestDoc]:
+    """The digest of a lead stream (ADR 0055 point 5); None for any other stream, whose
+    digest ``build_digest`` builds."""
+    if not is_lead_stream(conn, stream):
+        return None
+    return {"kind": "lead", "stream": stream, "note": LEAD_DIGEST_NOTE}
+
+
+def render_lead_digest(doc: LeadDigestDoc) -> str:
+    """``<stream>: <note>`` on one printable line of at most ``BRIEF_LINE_CHARS``; a
+    long stream name is cut, the note never."""
+    note = _flat(doc["note"])
+    stream = _flat(doc["stream"])
+    room = BRIEF_LINE_CHARS - len(note) - 2
+    if len(stream) > room:
+        stream = stream[: room - 1] + "…"
+    return f"{stream}: {note}"
 
 
 def _flat(text: Any) -> str:

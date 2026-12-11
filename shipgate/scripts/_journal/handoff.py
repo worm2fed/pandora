@@ -8,20 +8,24 @@ import shlex
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, TypedDict
+from typing import Dict, List, Literal, Optional, Sequence, TypedDict, Union
 
-from .vocab import BRIEF_DECISION_LIMIT, PHASE_ORDER
-from .plugin import _config, closeout_command, NO_COMMAND
-from .text import _clip, _one_line, _round_label, _short_ts, _string_list, _string_or_none
+from .vocab import BRIEF_DECISION_LIMIT, BRIEF_LINE_CHARS, InfraError, PHASE_ORDER
+from .plugin import _config, closeout_command, handoff_command, NO_COMMAND
+from .text import (
+    _bounded, _clip, _one_line, _round_label, _short_ts, _string_list, _string_or_none,
+)
 from .project import (
     _config_files, _config_label, project_settings, require_setting, setting_source,
 )
 from .settings import handoff_tokens
 from .store import Event, read_events
-from .fold import _newest_string, pull_request
+from .sessions import _actor_role
+from .fold import _newest_string, fold_stream, is_lead_stream, Lifecycle, pull_request
 from .artifacts import _safe_ref
+from .lead import ChildSummary, lead_counts, lead_summaries, LeadCounts, WaitingReason
 from .screens import task_screen_state
-from .status import _render_decision
+from .status import _every_work_stream, _render_decision
 from .position import build_position, PositionDoc, PositionTask
 
 
@@ -68,8 +72,10 @@ class HandoffSetting(TypedDict):
 
 
 class HandoffDoc(TypedDict):
-    """What ``handoff`` prints: the position plus what a fresh session needs."""
+    """What ``handoff`` prints: the position plus what a fresh session needs. ``kind``
+    tells it from a lead stream's ``LeadHandoffDoc``."""
 
+    kind: Literal["work"]
     position: PositionDoc
     request: Optional[str]
     report_to: Optional[str]
@@ -87,6 +93,55 @@ class HandoffDoc(TypedDict):
     autonomy: HandoffSetting
     # FR-017: the newest `mr-opened`, which makes `render_handoff` name the close-out.
     pull_request: Optional[Dict[str, Optional[str]]]
+
+
+# The lead handoff (ADR 0055 point 1): its decisions and its done and suspended children
+# are capped; every open child prints (point 2).
+LEAD_DECISION_LIMIT = 10
+LEAD_CLOSED_SHOWN = 5
+# The short reason of each waiting class of ADR 0055 point 1 on the lead's line.
+LEAD_WAIT_REASONS: Dict[WaitingReason, str] = {
+    "go-request": "go request", "next-step": "next-step", "ready": "ready, no go asked",
+    "design-committed": "design committed", "new-rows": "new rows",
+}
+
+
+class LeadPlan(TypedDict):
+    """The lead's newest ``next-step`` that names no stream."""
+
+    note: Optional[str]
+    refs: List[str]
+    seq: int
+    ts: str
+
+
+class LeadDecision(TypedDict):
+    """A gate decision on the lead stream: ``stream`` is the child it governs, and
+    ``by_user`` is true for a row whose actor role is ``user`` (a relay)."""
+
+    seq: int
+    stream: Optional[str]
+    by_user: bool
+    text: str
+
+
+class LeadHandoffDoc(TypedDict):
+    """What ``handoff`` prints for a lead stream (ADR 0055 point 1); ``--json`` prints
+    it as it is. ``children`` are ``lead_summaries``, in ``lead_children`` order."""
+
+    kind: Literal["lead"]
+    stream: str
+    version: int
+    lifecycle: Lifecycle
+    request: Optional[str]
+    report_to: Optional[str]
+    children: List[ChildSummary]
+    counts: LeadCounts
+    plan: Optional[LeadPlan]
+    decisions: List[LeadDecision]
+    decisions_earlier: int
+    rules: List[HandoffRule]
+    autonomy: HandoffSetting
 
 
 def _next_phase(position: PositionDoc) -> Optional[str]:
@@ -224,14 +279,17 @@ def build_handoff(
     homes: Dict[str, str],
     now: Optional[datetime] = None,
     start: Optional[Path] = None,
-) -> HandoffDoc:
+) -> Union[HandoffDoc, LeadHandoffDoc]:
     """The handoff brief for ``stream`` (ADR 0021): ``build_position`` plus the request,
     the reporting target, the next phase and task, the open gates, the latest decisions
     and the config rules. It reads the journal, the files the events name, the config
     files and the settings files; nothing from the session that runs it. A stream with
     no events raises ``InfraError``, as ``position`` does. An ``autonomy`` value outside
-    its set in a settings file raises ``UsageError`` (``require_setting``).
+    its set in a settings file raises ``UsageError`` (``require_setting``). A lead
+    stream gets ``build_lead_handoff`` instead (ADR 0055).
     """
+    if is_lead_stream(conn, stream):
+        return build_lead_handoff(conn, stream, project_dir, homes, now=now, start=start)
     position = build_position(conn, stream, project_dir, homes, now=now)
     resolved = project_settings(project_dir, start)
     autonomy = require_setting(resolved, "autonomy")
@@ -248,6 +306,7 @@ def build_handoff(
     shown = decisions[-BRIEF_DECISION_LIMIT:]
     started = [e for e in events if e.type == "flow-started"]
     return {
+        "kind": "work",
         "position": position,
         "request": _string_or_none(started[0].data.get("request")) if started else None,
         "report_to": _newest_string(events, "report_to"),
@@ -264,6 +323,68 @@ def build_handoff(
             "source": setting_source(resolved.get("autonomy"), project_dir),
         },
         "pull_request": pull_request(events),
+    }
+
+
+def build_lead_handoff(
+    conn: sqlite3.Connection,
+    stream: str,
+    project_dir: Path,
+    homes: Dict[str, str],
+    now: Optional[datetime] = None,
+    start: Optional[Path] = None,
+) -> LeadHandoffDoc:
+    """The handoff of a lead stream (ADR 0055 point 1), from its rows and its children's
+    (``lead_summaries``) and the config rules, as ``build_handoff`` reads them. It
+    builds no position: a lead stream has no phase, task or worklog. ``plan`` is the
+    newest ``next-step`` that names no stream; ``decisions`` are the last
+    ``LEAD_DECISION_LIMIT`` gate decisions. A stream with no events raises
+    ``InfraError``. ``homes`` is unused: a lead's own rows name no artifact of its own.
+    """
+    events = read_events(conn, stream=stream)
+    if not events:
+        raise InfraError(
+            f"stream {stream!r} has no events — `journal.py streams` lists the streams"
+        )
+    entry = fold_stream(events, now=now)
+    folded = list(_every_work_stream(conn, [(entry, events)], now))
+    if not any(other["stream"] == stream for other, _ in folded):
+        folded.append((entry, events))
+    children = lead_summaries(stream, folded)
+    resolved = project_settings(project_dir, start)
+    autonomy = require_setting(resolved, "autonomy")
+    steps = [
+        e for e in events if e.type == "next-step"
+        and not (isinstance(e.data.get("stream"), str) and e.data["stream"].strip())
+    ]
+    plan: Optional[LeadPlan] = None
+    if steps:
+        plan = {"note": _string_or_none(steps[-1].data.get("note")),
+                "refs": _string_list(steps[-1].data.get("refs")),
+                "seq": steps[-1].seq, "ts": steps[-1].ts}
+    decisions = [e for e in events if e.type == "gate-decision"]
+    shown = decisions[-LEAD_DECISION_LIMIT:]
+    started = [e for e in events if e.type == "flow-started"]
+    return {
+        "kind": "lead",
+        "stream": stream,
+        "version": entry["version"],
+        "lifecycle": entry["lifecycle"],
+        "request": _string_or_none(started[0].data.get("request")) if started else None,
+        "report_to": _newest_string(events, "report_to"),
+        "children": children,
+        "counts": lead_counts(children),
+        "plan": plan,
+        "decisions": [{
+            "seq": e.seq, "stream": _string_or_none(e.data.get("stream")),
+            "by_user": _actor_role(e) == "user", "text": _render_decision(e.data),
+        } for e in shown],
+        "decisions_earlier": len(decisions) - len(shown),
+        "rules": handoff_rules(project_dir, start),
+        "autonomy": {
+            "value": str(autonomy),
+            "source": setting_source(resolved.get("autonomy"), project_dir),
+        },
     }
 
 
@@ -288,9 +409,12 @@ def _ui_rule(stream: str, task_id: str, widths: Sequence[int]) -> List[str]:
     ]
 
 
-def render_handoff(doc: HandoffDoc) -> str:
+def render_handoff(doc: Union[HandoffDoc, LeadHandoffDoc]) -> str:
     """The brief as text for a model. Every value is collapsed to one line, so a payload
-    cannot add a line, a heading or a section of its own."""
+    cannot add a line, a heading or a section of its own. A lead's document goes to
+    ``render_lead_handoff``."""
+    if doc["kind"] == "lead":
+        return render_lead_handoff(doc)
     position = doc["position"]
     stream = _one_line(position["stream"])
     current = position["current"]
@@ -357,9 +481,15 @@ def render_handoff(doc: HandoffDoc) -> str:
     if doc["next_ui"] and doc["next_task"] is not None:
         lines.extend(_ui_rule(position["stream"], doc["next_task"]["id"],
                               doc["ui_widths"]))
-    for rule in doc["rules"]:
+    lines.extend(_config_rule_lines(doc["rules"], doc["autonomy"]))
+    return "\n".join(lines)
+
+
+def _config_rule_lines(rules: Sequence[HandoffRule], autonomy: HandoffSetting) -> List[str]:
+    """The config sections under "rules that bind", the Autonomy mode first."""
+    lines: List[str] = []
+    for rule in rules:
         if rule["section"] == "Autonomy":
-            autonomy = doc["autonomy"]
             lines.append(f"  Autonomy mode: {_one_line(autonomy['value'])} "
                          f"({_one_line(autonomy['source'])})")
         if rule["source"] is None:
@@ -371,7 +501,136 @@ def render_handoff(doc: HandoffDoc) -> str:
             lines.append(
                 f"    … {rule['more']} more lines in {_one_line(rule['source'])}"
             )
-    return "\n".join(lines)
+    return lines
+
+
+def _packed(label: str, entries: Sequence[str]) -> str:
+    """``<label>: <count> — <entry>; <entry> … +<k> more``: the entries that fit in
+    ``BRIEF_LINE_CHARS`` with the count of the rest; ``<label>: 0`` with none."""
+    head = f"{label}: {len(entries)}"
+    if not entries:
+        return head
+    shown: List[str] = []
+    for entry in entries:
+        rest = len(entries) - len(shown) - 1
+        line = f"{head} — " + "; ".join(shown + [entry]) + (
+            f" … +{rest} more" if rest else "")
+        if len(line) > BRIEF_LINE_CHARS:
+            break
+        shown.append(entry)
+    rest = len(entries) - len(shown)
+    if not shown:
+        return f"{head} — … +{rest} more"
+    return f"{head} — " + "; ".join(shown) + (f" … +{rest} more" if rest else "")
+
+
+def _age(child: ChildSummary) -> str:
+    last = child["last_event"] or {}
+    age = "?" if child["age_days"] is None else child["age_days"]
+    return f"{last.get('type', '—')} {age}d"
+
+
+def _open_child_line(child: ChildSummary) -> str:
+    """One open child (FR-011); a field with no value is left out."""
+    if child["state"] == "not-opened":
+        parts = [child["stream"], "not opened"]
+    else:
+        parts = [child["stream"], child["phase"] or "—", _age(child)]
+        verdict = child["verdict"]
+        if verdict is not None:
+            own = verdict["review_round"]
+            number = verdict["round"] if own is None else own
+            parts.append(f"{verdict['verdict']} r{number}")
+        go = child["go_request"]
+        if go is not None:
+            parts.append(f"go {go['gate']} seq {go['seq']}")
+        pr = child["pull_request"] or {}
+        if pr.get("ref") or pr.get("url"):
+            parts.append(f"PR {pr.get('ref') or pr.get('url')}")
+        step = child["next_step"]
+        if step is not None:
+            parts.append("next" + (f" {step['waits_for']}" if step["waits_for"] else "")
+                         + (f": {step['note']}" if step["note"] else ""))
+    if child["brief"]:
+        parts.append(f"brief {child['brief']}")
+    return "  - " + " · ".join(_one_line(part) for part in parts)
+
+
+def _waiting_entry(child: ChildSummary) -> str:
+    """A waiting child and its reason. ``child_summary`` sets ``waiting_reason`` with
+    ``waiting``, so a child that waits always has one."""
+    stream = _one_line(child["stream"])
+    reason = child["waiting_reason"]
+    go = child["go_request"]
+    if reason == "go-request" and go is not None:
+        return f"{stream} (go {go['gate']} seq {go['seq']})"
+    return f"{stream} ({LEAD_WAIT_REASONS[reason]})"
+
+
+def render_lead_handoff(doc: LeadHandoffDoc) -> str:
+    """The lead handoff as text for a model (ADR 0055 points 1 and 2). Every value is
+    collapsed to one line and every line is at most ``BRIEF_LINE_CHARS`` long. Open
+    children print newest last event first, then the ones with no rows; done and
+    suspended ones print at most ``LEAD_CLOSED_SHOWN``, newest first. It prints no
+    phase, task, worklog, open gate, publish line or build rule."""
+    stream = doc["stream"]
+    children = doc["children"]
+    newest_first = sorted(
+        (c for c in children if c["state"] != "not-opened"),
+        key=lambda c: (c["last_event"] or {}).get("seq", 0), reverse=True)
+    opened = [c for c in newest_first if c["state"] == "open"]
+    opened += [c for c in children if c["state"] == "not-opened"]
+    closed = [c for c in newest_first if c["state"] in ("done", "suspended")]
+    again, command = "Print it again with: ", handoff_command(stream)
+    # A command is never cut: one that would pass the bound gives way to NO_COMMAND.
+    if len(again + command) > BRIEF_LINE_CHARS:
+        command = NO_COMMAND
+    sessions = len(children)
+    plan = doc["plan"]
+    lines = [
+        f"shipgate handoff — {_one_line(stream)}  (v{doc['version']})  · lead",
+        "Built from the flow journal, the artifacts its events name and the project "
+        "config; nothing comes from the session that printed it.",
+        again + command,
+        "",
+        f"role         : the lead of {sessions} session{'' if sessions == 1 else 's'} on "
+        "this project. The user resumes a lead with /shipgate:lead.",
+        "request      : " + (_one_line(doc["request"]) if doc["request"] else "—"),
+        "report to    : " + (_one_line(doc["report_to"]) if doc["report_to"] else "the user"),
+        _packed("waiting on the user",
+                [_waiting_entry(c) for c in opened if c["waiting"] == "user"]),
+        _packed("waiting on the lead",
+                [_waiting_entry(c) for c in opened if c["waiting"] == "lead"]),
+        f"open children: {len(opened)}",
+    ]
+    lines.extend(_open_child_line(child) for child in opened)
+    lines.append(f"done and suspended: {len(closed)}")
+    for child in closed[:LEAD_CLOSED_SHOWN]:
+        lines.append("  - " + " · ".join(
+            _one_line(part) for part in (child["stream"], child["state"], _age(child))))
+    if len(closed) > LEAD_CLOSED_SHOWN:
+        lines.append(f"  … +{len(closed) - LEAD_CLOSED_SHOWN} more")
+    lines.append("plan         : " + (
+        _one_line(plan["note"] or "—") + (
+            f" (refs: {', '.join(_one_line(ref) for ref in plan['refs'])})"
+            if plan["refs"] else "")
+        if plan else "—"))
+    lines.append("decisions    :" + ("" if doc["decisions"] else " —"))
+    for decision in doc["decisions"]:
+        lines.append(
+            f"  - seq {decision['seq']} · "
+            f"{_one_line(decision['stream']) if decision['stream'] else '—'} · "
+            f"{'user' if decision['by_user'] else 'lead'} · {_one_line(decision['text'])}")
+    if doc["decisions_earlier"] > 0:
+        lines.append(f"  … +{doc['decisions_earlier']} earlier")
+    lines.append("rules that bind:")
+    lines.append(
+        "  - The repo's CLAUDE.md files load at session start and stay binding; this "
+        "brief does not copy them."
+    )
+    lines.append("  - The lead's rules: the user starts /shipgate:lead.")
+    lines.extend(_config_rule_lines(doc["rules"], doc["autonomy"]))
+    return "\n".join(_bounded(line) for line in lines)
 
 
 # The context nudge (ADR 0022): the line the PostToolUse hook adds after a phase

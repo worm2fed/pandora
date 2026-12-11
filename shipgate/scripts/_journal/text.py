@@ -29,6 +29,15 @@ def _clip(line: str) -> str:
     return flat[: BRIEF_LINE_CHARS - 1] + "…"
 
 
+def _bounded(line: str) -> str:
+    """``line`` cut to ``BRIEF_LINE_CHARS`` as ``_clip`` cuts, its indent and inner spacing
+    kept: the caller collapsed each value in it to one line when it built the line (the
+    lead render of the status brief and the lead handoff, ADR 0055)."""
+    if len(line) <= BRIEF_LINE_CHARS:
+        return line
+    return line[: BRIEF_LINE_CHARS - 1] + "…"
+
+
 def _short_ts(ts: Any) -> str:
     """Minute precision — the brief is read to orient, never to reconcile.
 
