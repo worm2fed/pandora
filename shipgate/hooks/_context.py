@@ -3,7 +3,8 @@ nudge (ADR 0022) and the SessionEnd record (ADR 0051) share, and the SessionEnd 
 
 A transcript is untrusted input. It is opened non-blocking, read only when it is a regular
 file, and a line is parsed only when it can hold an assistant record's usage. Only numbers
-leave this module.
+and model ids reduced by `public_model_id` (`_common.py`) leave this module: a raw model id
+or a message id never does (ADR 0051, amended by #142).
 """
 
 from __future__ import annotations
@@ -24,9 +25,14 @@ PARSE_BYTES_PER_SECOND = 50 * 1024 * 1024
 # Only `max_context` builds one, so `last <= maximum` holds.
 Measure = namedtuple("Measure", ("maximum", "last"))
 # `measure` is a Measure, or None when the scan read no usage record; `complete` is true
-# only when the scan reached the start of the file.
-ContextScan = namedtuple("ContextScan", ("measure", "complete"))
-NO_MEASURE = ContextScan(None, False)
+# only when the scan reached the start of the file; `models` holds `(id, responses)`
+# pairs, most responses first, at most MAX_MODELS of them.
+ContextScan = namedtuple("ContextScan", ("measure", "complete", "models"))
+NO_MEASURE = ContextScan(None, False, ())
+# With more groups than this, the MAX_MODELS - 1 largest stay and the rest join `other`.
+MAX_MODELS = 4
+# The scan reduces a raw model id once, for this many distinct ids: past it, on each sight.
+MODEL_MEMO_ENTRIES = 16
 
 
 def usage_tokens(record):
@@ -50,8 +56,24 @@ def usage_tokens(record):
     return total or None
 
 
-def _scan(maximum, last, complete):
-    return ContextScan(None if last is None else Measure(maximum, last), complete)
+def _models(counts):
+    """`counts` (public id -> responses, in the order of first sight from the end) as the
+    sorted, folded `models` of a ContextScan. A stable sort keeps a tie in that order,
+    and the folded `other` after the entries it ties with."""
+    from _common import OTHER_MODEL as other
+
+    groups = sorted(counts.items(), key=lambda group: -group[1])
+    if len(groups) <= MAX_MODELS:
+        return tuple(groups)
+    named = [group for group in groups if group[0] != other]
+    kept = named[:MAX_MODELS - 1]
+    rest = counts.get(other, 0) + sum(count for _, count in named[MAX_MODELS - 1:])
+    return tuple(sorted(kept + [(other, rest)], key=lambda group: -group[1]))
+
+
+def _scan(maximum, last, complete, counts):
+    return ContextScan(None if last is None else Measure(maximum, last), complete,
+                       _models(counts))
 
 
 def max_context(path, deadline):
@@ -63,10 +85,16 @@ def max_context(path, deadline):
     line is parsed only when its estimated parse time fits before the deadline. A cut scan
     keeps what it found and says it is not complete. A path that is not an absolute
     `str`, a file that is not regular, and any read error give NO_MEASURE.
+
+    The same records count as responses per public model id: records that share a `str`
+    `message.id` count once, under the model of the first one seen from the end, and a
+    record with no `str` id counts once.
     """
     import json
     import stat
     import time
+
+    from _common import MAX_MODEL_ID_CHARS, public_model_id
 
     if not isinstance(path, str) or not os.path.isabs(path):
         return NO_MEASURE
@@ -77,16 +105,19 @@ def max_context(path, deadline):
         if not stat.S_ISREG(info.st_mode):
             return NO_MEASURE
         maximum = last = None
+        counts = {}
+        seen = set()  # the `str` message ids counted
+        reduced = {}  # raw model id -> public id; only ids the length guard passes
         position = info.st_size
         carry = b""  # the end of a line whose start lies before `position`
         dropping = False  # the line in `carry` passed MAX_CARRY_BYTES
         while position > 0:
             if time.monotonic() >= deadline:
-                return _scan(maximum, last, False)
+                return _scan(maximum, last, False, counts)
             start = max(0, position - CHUNK_BYTES)
             chunk = os.pread(fd, position - start, start)
             if len(chunk) != position - start:
-                return _scan(maximum, last, False)  # the file shrank
+                return _scan(maximum, last, False, counts)  # the file shrank
             position = start
             if dropping:
                 newline = chunk.rfind(b"\n")
@@ -101,20 +132,36 @@ def max_context(path, deadline):
                 if b'"usage"' not in line or b'"assistant"' not in line:
                     continue
                 if time.monotonic() + len(line) / PARSE_BYTES_PER_SECOND >= deadline:
-                    return _scan(maximum, last, False)
+                    return _scan(maximum, last, False, counts)
                 try:
-                    tokens = usage_tokens(json.loads(line.decode("utf-8", "replace")))
+                    record = json.loads(line.decode("utf-8", "replace"))
                 except (ValueError, RecursionError):
                     continue
+                tokens = usage_tokens(record)
                 if tokens is None:
                     continue
+                message = record["message"]
+                message_id = message.get("id")
+                if not isinstance(message_id, str) or message_id not in seen:
+                    if isinstance(message_id, str):
+                        seen.add(message_id)
+                    raw = message.get("model")
+                    if isinstance(raw, str) and len(raw) <= MAX_MODEL_ID_CHARS:
+                        model = reduced.get(raw)
+                        if model is None:
+                            model = public_model_id(raw)
+                            if len(reduced) < MODEL_MEMO_ENTRIES:
+                                reduced[raw] = model
+                    else:
+                        model = public_model_id(raw)
+                    counts[model] = counts.get(model, 0) + 1
                 if last is None:
                     last = tokens
                 if maximum is None or tokens > maximum:
                     maximum = tokens
             if len(carry) > MAX_CARRY_BYTES:
                 carry, dropping = b"", True
-        return _scan(maximum, last, True)
+        return _scan(maximum, last, True, counts)
     except (OSError, ValueError, OverflowError):
         return NO_MEASURE
     finally:

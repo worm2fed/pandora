@@ -35,6 +35,9 @@ def _load_hooks_common():
 # The hooks' sidecar walk, the only one: hooks and scripts must name the same project.
 _hooks_common = _load_hooks_common()
 journaled_root = _hooks_common.journaled_root
+public_model_id = _hooks_common.public_model_id
+OTHER_MODEL = _hooks_common.OTHER_MODEL
+plugin_version = _hooks_common.plugin_version
 SIDECAR_RELPATH = _hooks_common.SIDECAR_RELPATH
 DEFAULT_DB_RELPATH = _hooks_common.DEFAULT_DB_RELPATH
 
@@ -79,16 +82,6 @@ def _load_ui_module():
 
 
 _ui = _load_ui_module()
-
-
-def plugin_version() -> str:
-    manifest = Path(__file__).resolve().parent.parent.parent / ".claude-plugin" / "plugin.json"
-    try:
-        payload = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return "unknown"
-    version = payload.get("version")
-    return str(version) if version else "unknown"
 
 
 # The question text a printed go request leaves to the flow to write. `append` takes

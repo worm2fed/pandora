@@ -660,6 +660,83 @@ class TestSessionEndedShape(JournalTestCase):
         proc = self.end(dict(self.VALID, session=7), rc=GATE)
         self.assertIn("session-ended: data.session must be a string", proc.stderr)
 
+    def test_a_row_of_0_58_0_is_stored_as_written(self):
+        """#142 T007: a row written before 0.59.0 holds no `models` and no `plugin`."""
+        data = {"session": "session-a", "reason": "prompt_input_exit",
+                "context_max": 612345, "context_last": 98765, "complete": True}
+        self.end(data)
+        self.assertEqual(self.events("shipgate")[-1]["data"], data)
+
+    def test_a_row_with_models_and_plugin_is_stored_as_written(self):
+        """#142 T007 (ADR 0051 amendment §5)."""
+        data = dict(self.VALID, plugin="0.59.0", models=[
+            {"id": "claude-opus-5-5", "responses": 212},
+            {"id": "other", "responses": 0},
+        ])
+        self.end(data)
+        self.assertEqual(self.events("shipgate")[-1]["data"], data)
+        self.end(dict(self.VALID, models=[], plugin="x" * 40))
+        self.assertEqual(self.events("shipgate")[-1]["data"]["plugin"], "x" * 40)
+
+    def test_models_that_is_no_list_is_refused(self):
+        for value in ({"id": "other", "responses": 1}, "claude-opus-5-5", 3, None):
+            with self.subTest(models=value):
+                proc = self.end(dict(self.VALID, models=value), rc=GATE)
+                self.assertIn("session-ended: data.models must be a list", proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_an_entry_that_is_no_object_is_refused(self):
+        for value in ("claude-opus-5-5", ["claude-opus-5-5", 3], 3, None):
+            with self.subTest(entry=value):
+                proc = self.end(dict(self.VALID, models=[value]), rc=GATE)
+                self.assertIn("session-ended: data.models[0] must be a JSON object",
+                              proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_an_entry_with_no_id_or_no_responses_is_refused(self):
+        for key in ("id", "responses"):
+            with self.subTest(missing=key):
+                entry = {k: v for k, v in {"id": "other", "responses": 1}.items()
+                         if k != key}
+                proc = self.end(dict(self.VALID, models=[entry]), rc=GATE)
+                self.assertIn("session-ended: data.models[0] is missing required "
+                              "key(s): " + key, proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_an_id_that_is_no_short_string_is_refused(self):
+        good = {"id": "other", "responses": 1}
+        proc = self.end(dict(self.VALID, models=[good, {"id": "x" * 41,
+                                                        "responses": 1}]), rc=GATE)
+        self.assertIn("session-ended: data.models[1].id must be at most 40 characters, "
+                      "got 41", proc.stderr)
+        for value in (7, ["claude-opus-5-5"], {"id": "other"}):
+            with self.subTest(id=value):
+                proc = self.end(dict(self.VALID, models=[{"id": value,
+                                                          "responses": 1}]), rc=GATE)
+                self.assertIn("session-ended: data.models[0].id must be a string",
+                              proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_responses_that_is_no_count_is_refused(self):
+        for value in (-1, True, False, 1.5, "3"):
+            with self.subTest(responses=value):
+                proc = self.end(dict(self.VALID, models=[{"id": "other",
+                                                          "responses": value}]),
+                                rc=GATE)
+                self.assertIn("session-ended: data.models[0].responses must be a "
+                              "non-negative integer", proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_a_plugin_that_is_no_short_string_is_refused(self):
+        proc = self.end(dict(self.VALID, plugin="x" * 41), rc=GATE)
+        self.assertIn("session-ended: data.plugin must be at most 40 characters, got 41",
+                      proc.stderr)
+        for value in (59, ["0.59.0"], {"version": "0.59.0"}, True):
+            with self.subTest(plugin=value):
+                proc = self.end(dict(self.VALID, plugin=value), rc=GATE)
+                self.assertIn("session-ended: data.plugin must be a string", proc.stderr)
+        self.assertEqual(self.events(), [])
+
     def test_vocab_prints_the_shape(self):
         out = self.journal("--db", self.db, "vocab", "--shape", "session-ended",
                            rc=OK).stdout
@@ -667,9 +744,16 @@ class TestSessionEndedShape(JournalTestCase):
             "required": ["session", "complete"],
             "enums": {"reason": ["clear", "resume", "logout", "prompt_input_exit",
                                  "other"]},
-            "strings": ["session"],
+            "strings": ["session", "plugin"],
+            "max_chars": {"plugin": 40},
             "integers": ["context_max", "context_last"],
             "booleans": ["complete"],
+            "list_objects": {"models": {
+                "required": ["id", "responses"],
+                "strings": ["id"],
+                "max_chars": {"id": 40},
+                "integers": ["responses"],
+            }},
         })
 
 

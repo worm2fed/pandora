@@ -2,6 +2,58 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.59.0 — the session row records the session's models and the plugin version, and
+`journal.py retro` splits its counts by session model (#142).
+
+**The session row (ADR 0051, amended).** The SessionEnd hook's `session-ended` row gains two
+optional keys:
+- `models`: the models of the main thread's responses, each with a count, as
+  `[{"id", "responses"}]`. A response is one message id. The list is sorted by count, most
+  first, and holds at most 4 entries: with more models, the 3 largest stay and the rest sum
+  into one `other` entry. It counts the records the context measure counts: no sidechain
+  record, no `<synthetic>` model. `models` is absent when the scan counted no response; a
+  cut scan counts only the part it read.
+- `plugin`: the version in the plugin's own `.claude-plugin/plugin.json` beside the hook,
+  read non-blocking, from a regular file of at most 64 KB, kept only when it matches a
+  version pattern of at most 40 characters. Any failure gives `"unknown"`.
+
+**Only a public model id is stored.** A model id passes only when the whole string, after a
+region prefix, `anthropic.`, a date, a version tag and a literal `[1m]` are cut, is
+`claude-<family>-<major>[-<minor>]` with a family of `opus`, `sonnet`, `haiku` or `fable`.
+Every other value, a non-string one included, is stored as `other`: an inference-profile ARN,
+a gateway alias, an id with a control character, a public id inside a private name. A new
+model family reads as `other` until a release adds it. The row holds no text, path, tool
+input, message id or refused id.
+
+**One version reader.** The hook's bounded reader is the only reader of the plugin's version:
+`hooks/_common.py`'s `plugin_version()`. The journal's meta value `plugin_version`, written at
+`init` and at a schema migration, now reads through it too. For a normal manifest the value
+does not change. A version that is not a string, is over 40 characters or does not match the
+version pattern now gives `"unknown"`, where the old reader stored any value as text.
+
+**The shape.** `session-ended` takes `models` (a list of objects: `id` a string of at most 40
+characters, `responses` a non-negative integer) and `plugin` (a string of at most 40
+characters). Both are optional, so rows written before 0.59.0 stay valid.
+
+**The retro split.** `journal.py retro` gives each session one model: the top entry of its
+`session-ended` row, re-checked by the public-id rule on read. Per window and per model it
+counts the sessions, the verify runs with the observed share, the closed review cycles and
+those closed at the first verdict, the deviations with no kind and per plugin kind, and the
+user decisions before and after implement with the go, spend and close-out gates left out.
+It also counts the sessions with more than one model and the cut rows.
+- `--json` adds `by_model` to each window: an empty object when no event of the window has
+  a known model. **A recount of an old window gains only `by_model: {}`**; every other key
+  keeps its value.
+- The text adds a `by model` block after a journal's lines, only when either window has an
+  event with a known model. A journal with no model row prints the 0.58.0 text byte for
+  byte.
+- The output names only model ids that pass the rule on read, `other` and `unknown`. It
+  prints no plugin value, session id or stream name.
+
+**Unchanged.** In a project with no journal the hook reads no stdin, no transcript and no
+manifest, starts no process and writes nothing. The 0.8 s scan deadline, the 1.5 s budget,
+the fail-open rule, `stats`, the handoff brief and shipgate-hud do not change.
+
 v0.58.0 — a lead session in the journal: a lead stream, a lead handoff computed from its
 child streams, and the lead's rules in a skill that only the user starts (#138).
 
