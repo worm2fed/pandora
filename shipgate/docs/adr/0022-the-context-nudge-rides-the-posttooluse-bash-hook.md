@@ -2,18 +2,20 @@
 type: adr
 title: "0022. The context nudge rides the PostToolUse Bash hook"
 created: 2026-11-20
-updated: 2026-11-20
+updated: 2026-12-08
 tags:
   - adr
   - shipgate
   - hooks
 status: accepted
 date: 2026-11-20
-issue: "#23"
+issue: "#23; amended by #85"
 related:
   - "0021-the-handoff-brief-is-computed-not-written.md"
   - "../prd/phase-handoff.md"
   - "../prd/phase-handoff.worklog.md"
+  - "0051-a-session-records-its-maximum-context-at-its-end.md"
+  - "../../../shipgate-hud/docs/adr/0012-the-context-line-reads-the-mod-runtime.md"
 ---
 
 # 0022. The context nudge rides the PostToolUse Bash hook
@@ -94,3 +96,31 @@ journal `gate-decision` rows with `raised_by: user`). The rest is as proposed.
   swallows stdout) gets no nudge. The skill text still recommends the handoff.
 - **Follow-ups:** shipgate-hud shows the same number against the same threshold (#23, HUD
   part).
+
+## Amendment (2026-12-08, #85): the HUD's number, and the measure shared with the end record
+
+The nudge itself does not change: when it fires, what it reads, what it prints and what it
+costs stay as decided above. One edge changes: a `handoff` value too large for a float (a
+400-digit count) now gives the default threshold, as the other bad values do. Before, the
+parser raised `OverflowError`, and the nudge said nothing.
+
+- **The follow-up is closed by HUD ADR 0012.** shipgate-hud shows the session's context in
+  its own status line. It reads the number from the engine (`$.session.usage()` and a
+  `session.measure` hook), not from this hook. The engine's `tokens` is input, cache-write
+  and cache-read tokens of the last main-thread response: the measure this ADR takes from
+  the transcript. The HUD reads the threshold from `journal.py status --json`, whose
+  `settings.handoff` now carries `tokens`. One function computes it for both readers
+  (`handoff_tokens` in `_journal/settings.py`). `status` reads the setting of the project
+  root, while this hook reads the one of the session's directory, so in an umbrella whose
+  nested repo sets its own `handoff` the two can differ (HUD ADR 0012 names that case).
+- **The per-record measure moves to `hooks/_context.py`.** ADR 0051 adds a SessionEnd hook
+  that scans the transcript for the session's maximum context with the same per-record rule
+  (`usage_tokens`: a main-thread, non-synthetic assistant record; the three input counts).
+  So the rule lives in one module, and `_nudge.py` imports it. The nudge's tests pin that
+  its behaviour is unchanged.
+- **A fact found on the way.** A compaction keeps the earlier records in the transcript
+  (a probe on 2026-12-08, Claude Code 2.1.339). Right after a compaction, this hook's tail
+  read still finds the last usage before it, until the next response: the nudge can then
+  report the context before the compaction. That error is on the side of advice, and no
+  boundary event is likely in that one response.
+

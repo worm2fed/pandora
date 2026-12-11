@@ -122,6 +122,40 @@ _PLAIN_KEY = re.compile(r"[A-Za-z0-9_.-]+")
 _DOCTOR_CHARS = 400
 
 
+# The handoff threshold (ADR 0022): the nudge reads it, and `status --json` reports it
+# as the HUD's cap (#85).
+DEFAULT_HANDOFF_TOKENS = 500_000
+_THRESHOLD_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*([km]?)$")
+
+
+def parse_handoff_threshold(value: Optional[str]) -> Optional[int]:
+    """The handoff threshold a `handoff` value names, in tokens; None for `off`.
+
+    `500k`, `1m`, `1.5m` and `250000` read as written, backticks and case ignored. An
+    empty, zero, negative or unreadable value falls back to the default: a nudge too
+    many costs a line, a nudge lost costs the context it was meant to save. So does a
+    count too large for a float: `status` computes this too, and must not fail.
+    """
+    text = (value or "").strip().strip("`").strip().lower()
+    if text == "off":
+        return None
+    match = _THRESHOLD_RE.match(text)
+    if match is None:
+        return DEFAULT_HANDOFF_TOKENS
+    scale = {"": 1, "k": 1_000, "m": 1_000_000}[match.group(2)]
+    try:
+        tokens = int(float(match.group(1)) * scale)
+    except OverflowError:
+        return DEFAULT_HANDOFF_TOKENS
+    return tokens if tokens > 0 else DEFAULT_HANDOFF_TOKENS
+
+
+def handoff_tokens(value: Any) -> Optional[int]:
+    """The `handoff` setting's value in tokens; None for `off`. A settings file may hold
+    an integer (``300000``) or a string (``"500k"``)."""
+    return parse_handoff_threshold(None if value is None else str(value))
+
+
 def _part(text: str, limit: int, tail: bool = False) -> str:
     """One untrusted piece of a brief line: one line, each character that does not
     print shown as `?`, at most LIMIT characters. TAIL keeps the end (a path's file
@@ -172,19 +206,25 @@ def status_settings(project_dir: Path, schema: Optional[Dict[str, Any]] = None,
     """The ``settings`` and ``legacy`` keys of ``status --json``, resolved from the
     project root (the config layers of the root only, never a nested repo's).
 
-    ``settings`` holds the keys of the settings line, then each other leaf with a
-    problem, then each kind of a group that a settings file names with a value outside
-    its set and that is no leaf: ``{value, source, path[, section][, problem]}``. The
-    value is the one every reader uses: on a bad value, the default (None for a kind
-    that is no leaf). ``problem`` is ``{kind, key, path[, value]}``: ``bad-value`` with
-    the key and the value as the file writes them (a group's key when the whole group
-    is bad), or ``not-json`` for a settings file the walk skipped. A path is relative
-    to the project root, or starts with ``~``. ``legacy`` is ``{count, until, ended}``.
+    ``settings`` holds the keys of the settings line, then ``handoff``, then each other
+    leaf with a problem, then each kind of a group that a settings file names with a
+    value outside its set and that is no leaf: ``{value, source, path[, section][,
+    problem]}``. The value is the one every reader uses: on a bad value, the default
+    (None for a kind that is no leaf). ``problem`` is ``{kind, key, path[, value]}``:
+    ``bad-value`` with the key and the value as the file writes them (a group's key
+    when the whole group is bad), or ``not-json`` for a settings file the walk skipped.
+    A path is relative to the project root, or starts with ``~``. ``handoff`` also
+    holds ``tokens``, the threshold as the nudge computes it: None for ``off``, the
+    default for a bad value (#85: the HUD's cap; the settings line does not show it).
+    ``legacy`` is ``{count, until, ended}``.
     """
     resolved = project_settings(project_dir, schema=schema, today=today)
     settings: Dict[str, Any] = {
         key: _entry(resolved.get(key), project_dir) for key in STATUS_KEYS
     }
+    handoff = resolved.get("handoff")
+    settings["handoff"] = dict(_entry(handoff, project_dir),
+                               tokens=handoff_tokens(handoff.value))
     for key, setting in resolved.settings.items():
         if setting.problem is not None and key not in settings:
             settings[key] = _entry(setting, project_dir)

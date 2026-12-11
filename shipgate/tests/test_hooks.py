@@ -3121,7 +3121,7 @@ class TestHookWiring(unittest.TestCase):
         self.assertEqual(prompt[0]["hooks"][0]["timeout"], 10)
         self.assertEqual(sorted(config["hooks"]),
                          ["PostToolUse", "PostToolUseFailure", "PreToolUse",
-                          "SessionStart", "Stop", "UserPromptSubmit"])
+                          "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"])
 
     def test_the_whole_wiring_event_by_event(self):
         """#27 T002: every event, matcher, script and timeout in one list, so a change
@@ -3129,7 +3129,7 @@ class TestHookWiring(unittest.TestCase):
         config = json.loads((HOOKS / "core.json").read_text(encoding="utf-8"))
         wiring = [
             (event, entry.get("matcher"), hook["args"][-1].rsplit("/", 1)[-1],
-             hook["timeout"])
+             hook.get("timeout"))
             for event, entries in config["hooks"].items()
             for entry in entries
             for hook in entry["hooks"]
@@ -3142,7 +3142,16 @@ class TestHookWiring(unittest.TestCase):
             ("PostToolUseFailure", "Bash", "post_tool_use.py", 10),
             ("UserPromptSubmit", None, "reply.py", 10),
             ("Stop", None, "stop.py", 20),
+            ("SessionEnd", None, "session_end.py", None),
         ])
+
+    def test_session_end_keeps_the_default_budget(self):
+        """ADR 0051 §1: no matcher and no `timeout` key, so Claude Code's 1.5 s
+        SessionEnd budget stays; a `timeout` would raise it up to 60 s."""
+        config = json.loads((HOOKS / "core.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["hooks"]["SessionEnd"], [{"hooks": [{
+            "type": "command", "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/session_end.py"]}]}])
 
     def test_pre_tool_use_fires_on_bash(self):
         config = json.loads((HOOKS / "core.json").read_text(encoding="utf-8"))
@@ -5651,6 +5660,34 @@ class TestContextNudge(HookTestCase):
             self.assertIsNone(self.post(stdout, cwd=Path(other).resolve()))
 
 
+class TestContextTokensPin(unittest.TestCase):
+    """#85 T002: the nudge's number on a fixed transcript. The per-record rule moves to
+    `_context.py` (ADR 0051); this pin holds the nudge's measure as it was."""
+
+    def test_the_last_main_thread_record_gives_the_number(self):
+        import _nudge
+
+        main_thread = {"type": "assistant", "isSidechain": False, "message": {
+            "model": "model-x", "usage": {
+                "input_tokens": 7, "cache_creation_input_tokens": 300,
+                "cache_read_input_tokens": 499_000, "output_tokens": 4_000}}}
+        records = [
+            {"type": "user", "message": {"content": "hi"}},
+            usage_record(300_000, model="model-x"),
+            usage_record(450_000, model="model-x"),
+            main_thread,
+            usage_record(20_000, sidechain=True, model="model-x"),
+            usage_record(9_000, model="<synthetic>"),
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "content": "done"}]}},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "transcript.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in records),
+                            encoding="utf-8")
+            self.assertEqual(_nudge.context_tokens(str(path)), 499_307)
+
+
 # --------------------------------------------------------------------------
 # ADR 0028, J2: a settings file marks the project root, and `"db": null` declares no
 # journal. Every hook then acts as in a project with no settings file: exit 0, no output,
@@ -5715,6 +5752,9 @@ def every_hook_event(root: Path, artifact: Path, transcript: Path) -> dict:
             **question_payload("Commit", "Commit")}),
         "FileChanged": ("file_changed", {
             **base, "file_path": str(artifact), "event": "change"}),
+        "SessionEnd": ("session_end", {
+            **base, "hook_event_name": "SessionEnd", "reason": "prompt_input_exit",
+            "transcript_path": str(transcript)}),
         "PreToolUse git commit": ("pre_tool_use", {
             **base, "tool_name": "Bash", "tool_input": {"command": "git commit -m x"}}),
         "PreToolUse git push": ("pre_tool_use", {

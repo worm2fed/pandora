@@ -535,6 +535,12 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
+      },
       "orchestration.explore": {
         "path": null,
         "source": "default",
@@ -1035,6 +1041,12 @@ export const STATUS_GOLDEN = {
         "path": null,
         "source": "default",
         "value": "auto"
+      },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
       },
       "orchestration.explore": {
         "path": null,
@@ -1538,6 +1550,12 @@ export const STATUS_GOLDEN = {
         "path": null,
         "source": "default",
         "value": "auto"
+      },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
       },
       "orchestration.explore": {
         "path": null,
@@ -2043,6 +2061,12 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
+      },
       "orchestration.explore": {
         "path": null,
         "source": "default",
@@ -2543,6 +2567,12 @@ export const STATUS_GOLDEN = {
         "path": null,
         "source": "default",
         "value": "auto"
+      },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
       },
       "orchestration.explore": {
         "path": null,
@@ -3047,6 +3077,12 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
+      },
       "orchestration.explore": {
         "path": null,
         "source": "default",
@@ -3062,6 +3098,509 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "plain"
       }
+    }
+  }
+} as const
+
+/** `STATUS_GOLDEN.branch` as a shipgate from before `settings.handoff` prints it: no cap. */
+export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
+  "branch_match": "feature/golden-flow",
+  "features": [
+    {
+      "age_days": 0,
+      "branch_match": true,
+      "current": {
+        "entered_at": "2026-10-01T11:53:00+00:00",
+        "implied": false,
+        "phase": "implement"
+      },
+      "dormant": false,
+      "feature": "golden-flow",
+      "gate_decision_count": 2,
+      "gate_decisions": [
+        {
+          "decision": "two",
+          "gate": "clarify",
+          "mode": "executive",
+          "question": "one widget or two?",
+          "raised_by": "orchestrator",
+          "rationale": "the PRD asks for both",
+          "ts": "2026-10-01T11:42:00+00:00"
+        },
+        {
+          "decision": "publish",
+          "gate": "publish",
+          "mode": "ask",
+          "question": "open the MR before the second review?",
+          "raised_by": "user",
+          "source": "dialog",
+          "ts": "2026-10-01T11:55:00+00:00"
+        }
+      ],
+      "go": {
+        "commit": {
+          "at": "2026-10-01T11:55:00+00:00",
+          "by": "gate-decision",
+          "kind": "authorized",
+          "seq": 42
+        },
+        "publish": {
+          "at": "2026-10-01T11:55:00+00:00",
+          "by": "gate-decision",
+          "kind": "authorized",
+          "seq": 42
+        }
+      },
+      "implied_phase": false,
+      "last_event": {
+        "seq": 42,
+        "ts": "2026-10-01T11:55:00+00:00",
+        "type": "gate-decision"
+      },
+      "last_verify": {
+        "outcome": "fail",
+        "scope": null,
+        "task_ids": [
+          "T002"
+        ],
+        "ts": "2026-10-01T11:54:00+00:00"
+      },
+      "last_writer": null,
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": "implement",
+      "phase_entered_at": "2026-10-01T11:53:00+00:00",
+      "publish": {
+        "at": "2026-10-01T11:55:00+00:00",
+        "by": "gate-decision",
+        "kind": "authorized",
+        "seq": 42
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "feature/golden-flow",
+      "task_ids": [
+        "T001"
+      ],
+      "tasks_done": 1,
+      "terminal": false,
+      "version": 17
+    },
+    {
+      "age_days": 0,
+      "branch_match": false,
+      "current": {
+        "entered_at": "2026-10-01T11:59:00+00:00",
+        "implied": false,
+        "phase": "workspace"
+      },
+      "dormant": false,
+      "feature": "epic-golden",
+      "gate_decision_count": 0,
+      "gate_decisions": [],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": false,
+      "last_event": {
+        "seq": 46,
+        "ts": "2026-10-01T11:59:00+00:00",
+        "type": "phase-entered"
+      },
+      "last_verify": null,
+      "last_writer": {
+        "session": "session-golden-1",
+        "ts": "2026-10-01T11:59:00+00:00"
+      },
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": "workspace",
+      "phase_entered_at": "2026-10-01T11:59:00+00:00",
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "epic-golden",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 2
+    },
+    {
+      "age_days": 0,
+      "branch_match": false,
+      "current": {
+        "entered_at": "2026-10-01T11:57:00+00:00",
+        "implied": false,
+        "phase": "workspace"
+      },
+      "dormant": false,
+      "feature": "fix/7-golden-nested",
+      "gate_decision_count": 0,
+      "gate_decisions": [],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": false,
+      "last_event": {
+        "seq": 44,
+        "ts": "2026-10-01T11:57:00+00:00",
+        "type": "phase-entered"
+      },
+      "last_verify": null,
+      "last_writer": null,
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": "workspace",
+      "phase_entered_at": "2026-10-01T11:57:00+00:00",
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "fix/7-golden-nested",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 2
+    },
+    {
+      "age_days": 0,
+      "branch_match": false,
+      "current": {
+        "entered_at": "2026-10-01T11:37:00+00:00",
+        "implied": true,
+        "phase": "implement"
+      },
+      "dormant": false,
+      "feature": "golden-named",
+      "gate_decision_count": 0,
+      "gate_decisions": [],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": true,
+      "last_event": {
+        "seq": 25,
+        "ts": "2026-10-01T11:38:00+00:00",
+        "type": "verify-run"
+      },
+      "last_verify": {
+        "outcome": "pass",
+        "scope": "unit",
+        "task_ids": [
+          "T001"
+        ],
+        "ts": "2026-10-01T11:38:00+00:00"
+      },
+      "last_writer": null,
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": "implement",
+      "phase_entered_at": "2026-10-01T11:37:00+00:00",
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "feature/golden-named",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 3
+    },
+    {
+      "age_days": 0,
+      "branch_match": false,
+      "current": null,
+      "dormant": false,
+      "feature": "golden-started",
+      "gate_decision_count": 0,
+      "gate_decisions": [],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": false,
+      "last_event": {
+        "seq": 22,
+        "ts": "2026-10-01T11:35:00+00:00",
+        "type": "flow-started"
+      },
+      "last_verify": null,
+      "last_writer": null,
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": null,
+      "phase_entered_at": null,
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "feature/golden-started",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 1
+    },
+    {
+      "age_days": 0,
+      "branch_match": false,
+      "current": null,
+      "dormant": false,
+      "feature": "golden-user",
+      "gate_decision_count": 1,
+      "gate_decisions": [
+        {
+          "decision": "one",
+          "gate": "scope",
+          "mode": "ask",
+          "question": "one stream or two?",
+          "raised_by": "user",
+          "recorded_by": "session-golden-user",
+          "ts": "2026-10-01T11:29:00+00:00"
+        }
+      ],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": false,
+      "last_event": {
+        "seq": 16,
+        "ts": "2026-10-01T11:29:00+00:00",
+        "type": "gate-decision"
+      },
+      "last_verify": null,
+      "last_writer": {
+        "session": "session-golden-user",
+        "ts": "2026-10-01T11:29:00+00:00"
+      },
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": null,
+      "phase_entered_at": null,
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "feature/golden-user",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 2
+    },
+    {
+      "age_days": 0,
+      "branch_match": false,
+      "current": {
+        "entered_at": "2026-10-01T11:26:00+00:00",
+        "implied": true,
+        "phase": "review"
+      },
+      "dormant": false,
+      "feature": "golden-signals",
+      "gate_decision_count": 0,
+      "gate_decisions": [],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": true,
+      "last_event": {
+        "seq": 14,
+        "ts": "2026-10-01T11:27:00+00:00",
+        "type": "review-verdict"
+      },
+      "last_verify": null,
+      "last_writer": null,
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": "review",
+      "phase_entered_at": "2026-10-01T11:26:00+00:00",
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "feature/golden-signals",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 7
+    },
+    {
+      "age_days": 0,
+      "branch_match": false,
+      "current": {
+        "entered_at": "2026-10-01T11:19:00+00:00",
+        "implied": true,
+        "phase": "review"
+      },
+      "dormant": false,
+      "feature": "golden-dispositions",
+      "gate_decision_count": 0,
+      "gate_decisions": [],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": true,
+      "last_event": {
+        "seq": 7,
+        "ts": "2026-10-01T11:20:00+00:00",
+        "type": "review-verdict"
+      },
+      "last_verify": {
+        "outcome": "pass",
+        "scope": null,
+        "task_ids": [
+          "T001"
+        ],
+        "ts": "2026-10-01T11:18:00+00:00"
+      },
+      "last_writer": null,
+      "lifecycle": "live",
+      "open_designs": [],
+      "other_session": null,
+      "phase": "review",
+      "phase_entered_at": "2026-10-01T11:19:00+00:00",
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "feature/golden-dispositions",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 7
+    },
+    {
+      "age_days": 10,
+      "branch_match": false,
+      "current": {
+        "entered_at": "2026-09-21T11:31:00+00:00",
+        "implied": false,
+        "phase": "workspace"
+      },
+      "dormant": true,
+      "feature": "golden-dormant",
+      "gate_decision_count": 0,
+      "gate_decisions": [],
+      "go": {
+        "commit": {
+          "kind": "held"
+        },
+        "publish": {
+          "kind": "held"
+        }
+      },
+      "implied_phase": false,
+      "last_event": {
+        "seq": 18,
+        "ts": "2026-09-21T11:31:00+00:00",
+        "type": "phase-entered"
+      },
+      "last_verify": null,
+      "last_writer": null,
+      "lifecycle": "dormant",
+      "open_designs": [],
+      "other_session": null,
+      "phase": "workspace",
+      "phase_entered_at": "2026-09-21T11:31:00+00:00",
+      "publish": {
+        "kind": "held"
+      },
+      "pull_request": null,
+      "session_match": false,
+      "stream": "feature/golden-dormant",
+      "task_ids": [],
+      "tasks_done": 0,
+      "terminal": false,
+      "version": 2
+    }
+  ],
+  "hidden_terminal": 1,
+  "ledger": {
+    "entries": 0,
+    "exists": false,
+    "nudge": false,
+    "path": "docs/ledger.md"
+  },
+  "legacy": {
+    "count": 0,
+    "ended": false,
+    "until": "2027-01-23"
+  },
+  "nested_matches": [],
+  "session_match": null,
+  "settings": {
+    "autonomy": {
+      "path": null,
+      "source": "default",
+      "value": "ask"
+    },
+    "code_graph": {
+      "path": null,
+      "source": "default",
+      "value": "auto"
+    },
+    "orchestration.explore": {
+      "path": null,
+      "source": "default",
+      "value": "agents"
+    },
+    "orchestration.review": {
+      "path": null,
+      "source": "default",
+      "value": "agents"
+    },
+    "writing_style": {
+      "path": null,
+      "source": "default",
+      "value": "plain"
     }
   }
 } as const

@@ -5,7 +5,7 @@
 // itself. Generic names only — public repository.
 
 import { mock } from 'claude-code/testing'
-import type { On, ProcessRunResult, RenderSurface } from 'claude-code'
+import type { On, ProcessRunResult, RenderSurface, SessionMeasureInput, SessionUsage, SessionUsageArgs } from 'claude-code'
 import type { MockClock } from 'claude-code/testing'
 
 import { ADR, EXAMPLE_FEATURE, EXAMPLE_POSITION, EXAMPLE_STREAM, PRD, SIDECAR, WORKLOG } from './fixtures'
@@ -62,11 +62,21 @@ export interface EngineWorld {
  * START's, the shell is the root, the id is SESSION_ID and the session draws on the
  * terminal, unless `given` says otherwise. `moveSession` changes the id the engine answers
  * from then on, as `/clear`, `/resume` and `/branch` do; `clock` is the session's clock.
+ * `statuses` holds the text of each `$.ui.status` call that reached the engine, in order
+ * (undefined: the line cleared).
  */
 export function engineWorld(
   on: On,
   given: Partial<EngineWorld> = {},
-): { commands: string[]; opened: string[]; submitted: string[]; prompts: Record<string, unknown>[]; moveSession: (id: string) => void; clock: MockClock } {
+): {
+  commands: string[]
+  opened: string[]
+  submitted: string[]
+  prompts: Record<string, unknown>[]
+  statuses: (string | undefined)[]
+  moveSession: (id: string) => void
+  clock: MockClock
+} {
   const root = given.root ?? START.cwd
   let world: EngineWorld = { root, shell: given.shell ?? root, sessionId: given.sessionId ?? SESSION_ID, surfaces: given.surfaces ?? ['terminal'] }
   const commands: string[] = []
@@ -74,6 +84,7 @@ export function engineWorld(
   const submitted: string[] = []
   // every prompt.submit event that reached the engine, whole (origin, asUser, …)
   const prompts: Record<string, unknown>[] = []
+  const statuses: (string | undefined)[] = []
   const clock = mock.clock(on)
   on('session.start', async (_$, e) => ({ cwd: e.cwd }))
   on('session.cwd', async () => ({ value: world.shell }))
@@ -98,10 +109,14 @@ export function engineWorld(
     prompts.push({ ...e })
     return { text: e.text }
   })
+  on('ui.status', async (_$, e) => {
+    statuses.push(e.text)
+    return { value: undefined }
+  })
   const moveSession = (id: string): void => {
     world = { ...world, sessionId: id }
   }
-  return { commands, opened, submitted, prompts, moveSession, clock }
+  return { commands, opened, submitted, prompts, statuses, moveSession, clock }
 }
 
 /**
@@ -159,6 +174,53 @@ export const statusOver =
       nested_matches: nested,
     }
   }
+
+/** The `settings.handoff` entry `status --json` prints from shipgate 0.56.0: the cap in tokens, or null for `off`. */
+export interface HandoffJson {
+  readonly value: string
+  readonly source: string
+  readonly path: string | null
+  readonly tokens: number | null
+}
+
+/** `status` answers with the `settings.handoff` entry for a cap of `tokens` (null: `off`), as shipgate 0.56.0 prints it. */
+export const withHandoff =
+  (status: (argv: readonly string[]) => StatusJson, tokens: number | null) =>
+  (argv: readonly string[]): StatusJson & { readonly settings: { readonly handoff: HandoffJson } } => ({
+    ...status(argv),
+    settings: { handoff: { value: tokens === null ? 'off' : String(tokens), source: 'project', path: '.claude/shipgate.json', tokens } },
+  })
+
+/** `$.session.usage()`'s answer as the engine gives it: a context of `tokens` in `window`, `tokens` left out when null (no response yet in the live window). */
+export const usageOf = (tokens: number | null, window = 1000000): SessionUsage => ({
+  startedAt: 0,
+  context: tokens === null ? { window } : { tokens, window, percent: Math.round((tokens / window) * 100) },
+  rateLimits: [],
+})
+
+/** A `session.measure` event as the engine raises it after a main-thread turn: the context moved. */
+export const measureOf = (context: SessionMeasureInput['context']): SessionMeasureInput => ({ context, rateLimits: [], changed: ['context'] })
+
+/**
+ * The engine's usage beneath the plugin (HUD ADR 0012): `$.session.usage()` answered from
+ * `answer()` at each call (a test may change it between calls; text: the engine refuses the
+ * call with it), each call's arguments recorded (`usageReads`), and each `session.measure` event
+ * that reached the engine recorded (`measured`), answered as core does: `{ changed }`.
+ */
+export function usageWorld(on: On, answer: () => SessionUsage | string): { usageReads: SessionUsageArgs[]; measured: SessionMeasureInput[] } {
+  const usageReads: SessionUsageArgs[] = []
+  const measured: SessionMeasureInput[] = []
+  on('session.usage', async (_$, e) => {
+    usageReads.push({ ...e })
+    const usage = answer()
+    return typeof usage === 'string' ? { deny: usage } : { value: usage }
+  })
+  on('session.measure', async (_$, e) => {
+    measured.push(e)
+    return { changed: e.changed }
+  })
+  return { usageReads, measured }
+}
 
 /** The journal a journaled world answers from. */
 export interface JournalWorld {

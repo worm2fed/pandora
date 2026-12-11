@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 
 from _common import find_project, run_journal
+from _context import usage_tokens as _usage_tokens
 
 # The appends after which a fresh session pays off. journal.py decides whether a verdict
 # counts (only `not-ready` does) and whether the context is past the threshold. The hook's
@@ -117,27 +118,6 @@ def _read_tail(path, size):
     finally:
         if fd is not None:
             os.close(fd)
-
-
-def _usage_tokens(record):
-    """Context tokens of one main-thread assistant record, or None."""
-    if not isinstance(record, dict) or record.get("type") != "assistant":
-        return None
-    if record.get("isSidechain") is True:
-        return None
-    message = record.get("message")
-    if not isinstance(message, dict) or message.get("model") == "<synthetic>":
-        return None
-    usage = message.get("usage")
-    if not isinstance(usage, dict):
-        return None
-    total = 0
-    for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
-        value = usage.get(key, 0)
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            return None
-        total += value
-    return total or None
 
 
 def context_tokens(transcript_path):

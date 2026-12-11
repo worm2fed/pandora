@@ -699,7 +699,7 @@ class TestStatsObserved(JournalTestCase):
                           totals["verify_contradicted"], totals["verify_unrecorded"]],
                          [0, 0, 0, 3])
         text = self.journal("--db", old, "stats", rc=OK).stdout
-        self.assertEqual(text.splitlines()[-1],
+        self.assertEqual(text.splitlines()[-2],
                          "observed verify runs: 0 of 0 recorded · 0 contradicted · "
                          "3 not recorded")
 
@@ -742,7 +742,7 @@ class TestStatsObserved(JournalTestCase):
         self.assertEqual(cells["feature/x"][at:at + 3], ["6", "2/4", "1"])
         self.assertEqual(cells["feature/y"][at:at + 3], ["4", "1/2", "1"])
         self.assertEqual(cells["TOTAL"][at:at + 3], ["10", "3/6", "2"])
-        self.assertEqual(lines[-1], "observed verify runs: 3 of 6 recorded · "
+        self.assertEqual(lines[-2], "observed verify runs: 3 of 6 recorded · "
                                     "2 contradicted · 4 not recorded")
 
     def test_the_rows_not_observed_by_the_cause_they_store(self):
@@ -779,9 +779,156 @@ class TestStatsObserved(JournalTestCase):
         self.assertEqual(report["totals"]["verify_unobserved_by"],
                          {"no-session": 1, "no-log": 1, "unmatched": 2})
         after = self.journal("--db", self.db, "stats", rc=OK).stdout
-        self.assertEqual(after.splitlines()[-1], "observed verify runs: 4 of 14 recorded · "
+        self.assertEqual(after.splitlines()[-2], "observed verify runs: 4 of 14 recorded · "
                                                  "3 contradicted · 4 not recorded")
         self.assertEqual(len(after.splitlines()), len(before.splitlines()))
+
+
+class TestStatsContext(JournalTestCase):
+    """#85 T035 (FR-017, FR-018, SC-005; shipgate ADR 0051 §8): per stream and in the
+    totals, the median maximum context of the flow sessions, from the `session-ended`
+    rows of the meta stream. A flow session is one `stats` counts for a work stream;
+    measured plus unmeasured is `sessions`."""
+
+    CONTEXT_KEYS = ("context_max_median", "context_measured", "context_unmeasured",
+                    "context_cut")
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        # session-a and session-b drive feature/x; session-b drives feature/y too;
+        # session-c drives feature/x and ends with no measure.
+        for stream, session in (("feature/x", "session-a"), ("feature/x", "session-b"),
+                                ("feature/x", "session-c"), ("feature/y", "session-b")):
+            self.journal("--db", self.db, "append", "--stream", stream,
+                         "--type", "deviation",
+                         "--data", json.dumps({"kind": "scope", "note": session}),
+                         rc=OK, session_env=session)
+        # session-a was resumed: two rows, the larger one counts, not the last one.
+        self.end({"session": "session-a", "reason": "resume", "context_max": 612000,
+                  "context_last": 90000, "complete": True})
+        self.end({"session": "session-a", "reason": "other", "context_max": 200000,
+                  "context_last": 200000, "complete": True})
+        # session-b's scan was cut by the deadline.
+        self.end({"session": "session-b", "reason": "other", "context_max": 400000,
+                  "context_last": 400000, "complete": False})
+        # session-c's row found no usage record: it measures nothing.
+        self.end({"session": "session-c", "reason": "clear", "complete": True})
+        # session-d touched no work stream: no flow session, not counted.
+        self.end({"session": "session-d", "reason": "other", "context_max": 900000,
+                  "context_last": 1000, "complete": True})
+        # Rows an older or an imported journal may hold: each measures nothing.
+        for data in ({"session": "session-c", "context_max": -1, "complete": True},
+                     {"session": "session-c", "context_max": "700000", "complete": True},
+                     {"session": "session-c", "context_max": True, "complete": True},
+                     {"session": "session-c", "context_max": 1.5e6, "complete": True},
+                     {"session": ["session-c"], "context_max": 800000, "complete": True},
+                     {"context_max": 800000, "complete": True}):
+            insert_legacy_row(self.db, "shipgate", "session-ended", data, "hook")
+
+    def end(self, data):
+        self.journal("--db", self.db, "append", "--stream", "shipgate",
+                     "--type", "session-ended", "--data", json.dumps(data),
+                     "--actor", "hook", rc=OK)
+
+    def stats(self, *args):
+        proc = self.journal("--db", self.db, "stats", "--json", *args, rc=OK)
+        return json.loads(proc.stdout)
+
+    def context(self, row):
+        return {key: row[key] for key in self.CONTEXT_KEYS}
+
+    def test_per_stream_and_in_the_totals(self):
+        report = self.stats()
+        rows = {row["stream"]: row for row in report["streams"]}
+        self.assertEqual(sorted(rows), ["feature/x", "feature/y"])
+        # feature/x: a (612000), b (400000, cut), c (no measure).
+        self.assertEqual(self.context(rows["feature/x"]), {
+            "context_max_median": 506000, "context_measured": 2,
+            "context_unmeasured": 1, "context_cut": 1})
+        self.assertEqual(self.context(rows["feature/y"]), {
+            "context_max_median": 400000, "context_measured": 1,
+            "context_unmeasured": 0, "context_cut": 1})
+        # The totals count each session once (session-b drives both streams).
+        self.assertEqual(self.context(report["totals"]), {
+            "context_max_median": 506000, "context_measured": 2,
+            "context_unmeasured": 1, "context_cut": 1})
+
+    def test_measured_and_unmeasured_add_up_to_the_sessions(self):
+        report = self.stats()
+        for row in report["streams"] + [report["totals"]]:
+            with self.subTest(stream=row.get("stream", "TOTAL")):
+                self.assertEqual(row["context_measured"] + row["context_unmeasured"],
+                                 row["sessions"])
+                self.assertLessEqual(row["context_cut"], row["context_measured"])
+        self.assertEqual(report["totals"]["sessions"], 3)
+
+    def test_the_median_of_an_odd_count(self):
+        self.journal("--db", self.db, "append", "--stream", "feature/x",
+                     "--type", "deviation",
+                     "--data", json.dumps({"kind": "scope", "note": "e"}),
+                     rc=OK, session_env="session-e")
+        self.end({"session": "session-e", "context_max": 1200000, "complete": True})
+        row = self.stats("--stream", "feature/x")["streams"][0]
+        self.assertEqual(row["context_max_median"], 612000)
+        self.assertEqual((row["context_measured"], row["context_unmeasured"]), (3, 1))
+
+    def test_a_tie_with_a_complete_row_is_not_cut(self):
+        self.end({"session": "session-b", "context_max": 400000, "complete": True})
+        self.end({"session": "session-b", "context_max": 400000, "complete": False})
+        row = self.stats("--stream", "feature/y")["streams"][0]
+        self.assertEqual((row["context_max_median"], row["context_cut"]), (400000, 0))
+
+    def test_a_named_stream_still_reads_the_meta_rows(self):
+        report = self.stats("--stream", "feature/y")
+        self.assertEqual([row["stream"] for row in report["streams"]], ["feature/y"])
+        self.assertEqual(self.context(report["totals"]), {
+            "context_max_median": 400000, "context_measured": 1,
+            "context_unmeasured": 0, "context_cut": 1})
+        text = self.journal("--db", self.db, "stats", "--stream", "feature/y",
+                            rc=OK).stdout
+        self.assertEqual(text.splitlines()[-1],
+                         "session max context: median 400k over 1 measured flow session "
+                         "· 0 unmeasured · 1 cut")
+
+    def test_since_does_not_drop_the_end_rows(self):
+        """A session counted in the window keeps its end row, however old the row."""
+        stale = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        conn = sqlite3.connect(str(self.db))
+        try:
+            conn.execute("UPDATE events SET ts = ? WHERE stream = 'shipgate'", (stale,))
+            conn.commit()
+        finally:
+            conn.close()
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        report = self.stats("--since", cutoff)
+        self.assertEqual(self.context(report["totals"]), {
+            "context_max_median": 506000, "context_measured": 2,
+            "context_unmeasured": 1, "context_cut": 1})
+
+    def test_the_text_totals_line(self):
+        lines = self.journal("--db", self.db, "stats", rc=OK).stdout.splitlines()
+        self.assertTrue(lines[-2].startswith("observed verify runs: "), lines[-2])
+        self.assertEqual(lines[-1], "session max context: median 506k over 2 measured "
+                                    "flow sessions · 1 unmeasured · 1 cut")
+
+    def test_none_measured(self):
+        db = self.root / "none.db"
+        self.journal("--db", db, "init", rc=OK)
+        for session in ("session-a", "session-b"):
+            self.journal("--db", db, "append", "--stream", "feature/x",
+                         "--type", "deviation",
+                         "--data", json.dumps({"kind": "scope", "note": session}),
+                         rc=OK, session_env=session)
+        report = json.loads(self.journal("--db", db, "stats", "--json", rc=OK).stdout)
+        for row in report["streams"] + [report["totals"]]:
+            with self.subTest(stream=row.get("stream", "TOTAL")):
+                self.assertEqual(self.context(row), {
+                    "context_max_median": None, "context_measured": 0,
+                    "context_unmeasured": 2, "context_cut": 0})
+        text = self.journal("--db", db, "stats", rc=OK).stdout
+        self.assertEqual(text.splitlines()[-1],
+                         "session max context: none measured · 2 unmeasured")
 
 
 # The labels of the doctor report of 0.35.0, in order, for a project with a sidecar and

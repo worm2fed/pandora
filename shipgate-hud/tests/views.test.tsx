@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { EngineInterface, On, ResolveInput } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { EMPTY_TRACE, MIN_SHIPGATE_VERSION, type PositionDoc, criterionId, decodePosition, eventSeq, isoTime, projectPath, streamName, taskId } from '../hooks/journal'
+import { EMPTY_TRACE, MIN_SHIPGATE_VERSION, type PositionDoc, UNKNOWN_CAP, criterionId, decodePosition, eventSeq, isoTime, projectPath, streamName, taskId } from '../hooks/journal'
 import { clock, parseAdr, parseReviewNotes, toPosition } from '../hooks/position'
 import { EMPTY_REVIEW, decodeReviewReturn, markSurvivor, roundId, toReviewBoard } from '../hooks/review'
 import {
@@ -21,6 +21,7 @@ import {
   packSegments,
   paneOf,
   bucketsText,
+  contextLineOf,
   cutHead,
   rankedFileLines,
   reviewCountSegments,
@@ -30,9 +31,10 @@ import {
   sidecarVersionText,
   summaryOf,
   summarySegments,
+  tokensLabel,
   verdictRoundTitle,
 } from '../hooks/views'
-import type { Decision, FoldedDisposition, HudView, IsoTime, OpenRound, Phase, PhaseMark, Position, ReviewBoard, ReviewRound, ReviewState, StreamName, Task } from '../types'
+import type { ContextFigures, Decision, FoldedDisposition, HandoffCap, HudView, IsoTime, OpenRound, Phase, PhaseMark, Position, ReviewBoard, ReviewRound, ReviewState, StreamName, Task } from '../types'
 import { type Gen, bool, forAll, int, listOf, orNull, pick, stringOf } from './arbitrary'
 import { ADR, WORKLOG, WORKLOG_WITH_DIAGRAMS } from './fixtures'
 import { POSITION_GOLDEN } from './fixtures.journal'
@@ -70,9 +72,9 @@ const recording = (pressed: string[]): Actions => ({
   openRound: open => pressed.push(`open ${open.kind === 'round' ? open.id : open.kind}`),
 })
 
-/** The pane's state as the tests draw it: no tab picked, the first section open, no review; the width comes from the mount. */
+/** The pane's state as the tests draw it: no tab picked, the first section open, no review, no context figures; the width comes from the mount. */
 type DrawnState = Omit<PaneState, 'columns'>
-const FRESH: DrawnState = { tab: null, designOpen: null, review: EMPTY_REVIEW, sidecarVersion: null }
+const FRESH: DrawnState = { tab: null, designOpen: null, review: EMPTY_REVIEW, sidecarVersion: null, context: null, cap: UNKNOWN_CAP }
 
 /** Draws `paneOf(view)` beneath the plugin; `pressed` records every action. */
 const drawPane = (on: On, view: HudView, state: DrawnState, pressed: string[] = []): void => {
@@ -810,7 +812,7 @@ const drawReviewTab = (on: On, position: Position, review: ReviewState, pressed:
   on('ui.render', { component: 'Pane', requestId: REVIEW_TAB_ID }, async ($, e) => {
     // cast: the test kit's element table for the surface, as uiOf (register.tsx) narrows it
     const ui = $.ui.resolve(e) as unknown as Ui
-    return TAB_VIEW.review.body(ui, position, { tab: 'review', designOpen: null, columns: e.props.bodyColumns, review, sidecarVersion: null }, actions)
+    return TAB_VIEW.review.body(ui, position, { tab: 'review', designOpen: null, columns: e.props.bodyColumns, review, sidecarVersion: null, context: null, cap: UNKNOWN_CAP }, actions)
   })
 }
 
@@ -1763,6 +1765,136 @@ describe('a stale fixing (HUD ADR 0008, amended): before a ready verdict, drawn 
     const deep = await ui.find({ type: 'Text', text: /^….*file\.ts:7$/ })
     expect([...(deep?.text ?? '')].length).toBeLessThanOrEqual(40 - 'fixing?'.length - 2)
     expect(await ui.find({ type: 'Text', text: /^fixing\?$/ })).toBeDefined()
+    await ui.unmount()
+  })
+})
+
+describe('views: the context line (HUD ADR 0012)', () => {
+  /** The cap at shipgate's default, 500k. */
+  const CAP: HandoffCap = { kind: 'Tokens', tokens: 500000 }
+  const OFF_CAP: HandoffCap = { kind: 'Off' }
+  const UNKNOWN: HandoffCap = { kind: 'Unknown' }
+  /** A context of `tokens` in a 1M window. */
+  const figuresOf = (tokens: number | null): ContextFigures => ({ tokens, window: 1000000 })
+
+  // FR-007: rounded first, then written as k under a million and as M from a million
+  for (const [tokens, label] of [
+    [0, '0k'],
+    [12.5, '0k'],
+    [499, '0k'],
+    [500, '1k'],
+    [1000, '1k'],
+    [200000, '200k'],
+    [312345, '312k'],
+    [999499, '999k'],
+    [999500, '1M'],
+    [999600, '1M'],
+    [1000000, '1M'],
+    [1049999, '1M'],
+    [1050000, '1.1M'],
+    [1200000, '1.2M'],
+    [1960000, '2M'],
+    [10500000, '10.5M'],
+  ] as const) {
+    test(`tokensLabel(${tokens}) is ${label}`, async () => {
+      expect(tokensLabel(tokens)).toBe(label)
+    })
+  }
+
+  test('tokensLabel is total over counts 0 or more: k for less than 999,500, else M with at most one decimal, each within its rounding', async () => {
+    const near = int(0, 2000000)
+    const far = int(0, 10000000000)
+    forAll(20261208, 1000, rng => (bool(rng) ? near(rng) : far(rng)), tokens => {
+      const label = tokensLabel(tokens)
+      const k = /^(\d+)k$/.exec(label)
+      const m = /^(\d+(?:\.\d)?)M$/.exec(label)
+      if (tokens < 999500) return k !== null && Math.abs(tokens / 1000 - Number(k[1])) <= 0.5
+      return m !== null && Math.abs(tokens / 1000000 - Number(m[1])) <= 0.05
+    })
+  })
+
+  test('no figures: no line, whatever the cap', async () => {
+    for (const cap of [CAP, OFF_CAP, UNKNOWN]) expect(contextLineOf(null, cap)).toBeNull()
+  })
+
+  // FR-001 to FR-004: each form, and isPast on the raw numbers (context >= cap, as shipgate's nudge)
+  for (const [name, figures, cap, text, isPast] of [
+    ['under the cap', figuresOf(312345), CAP, 'context 312k · cap 500k · window 1M', false],
+    ['one token under the cap, its label equal to the cap\'s', figuresOf(499999), CAP, 'context 500k · cap 500k · window 1M', false],
+    ['at the cap', figuresOf(500000), CAP, 'context 500k · past cap 500k · window 1M', true],
+    ['past the cap', figuresOf(612000), CAP, 'context 612k · past cap 500k · window 1M', true],
+    ['the cap off', figuresOf(312345), OFF_CAP, 'context 312k · window 1M', false],
+    ['the cap off, a context past any cap', figuresOf(2000000), OFF_CAP, 'context 2M · window 1M', false],
+    ['an older shipgate (the cap unknown)', figuresOf(612000), UNKNOWN, 'context 612k · window 1M', false],
+    ['no response yet in the live window', figuresOf(null), CAP, 'context - · cap 500k · window 1M', false],
+    ['no response yet, the cap off', figuresOf(null), OFF_CAP, 'context - · window 1M', false],
+    ['no response yet, the cap unknown', figuresOf(null), UNKNOWN, 'context - · window 1M', false],
+    ['a 200k window', { tokens: 150000, window: 200000 }, CAP, 'context 150k · cap 500k · window 200k', false],
+  ] as const) {
+    test(`contextLineOf, ${name}: ${text}`, async () => {
+      expect(contextLineOf(figures, cap)).toEqual({ text, isPast })
+    })
+  }
+
+  // FR-006: the pane's header repeats the line in every view but Off, in the warning colour past the cap
+  for (const [name, figures, text, color] of [
+    ['under the cap', figuresOf(312345), 'context 312k · cap 500k · window 1M', 'text'],
+    ['past the cap', figuresOf(612000), 'context 612k · past cap 500k · window 1M', 'warning'],
+    ['no response yet', figuresOf(null), 'context - · cap 500k · window 1M', 'text'],
+  ] as const) {
+    test(`the pane header over a bound view, ${name}: the line, coloured ${color}, above the timeline`, async ($, on) => {
+      drawPane(on, bound(FLOW), { ...FRESH, context: figures, cap: CAP })
+      const ui = await mountOwn($, PANE_DRAW)
+      expect((await ui.find({ type: 'Text', text }))?.props.color).toBe(color)
+      const order = (await ui.findAll({ type: 'Text', text: /^(context | IMP ● )/ })).map(t => t.text)
+      expect(order).toEqual([text, ' IMP ● '])
+      await ui.unmount()
+    })
+  }
+
+  test('the pane header with the cap off: the line with no cap part', async ($, on) => {
+    drawPane(on, bound(FLOW), { ...FRESH, context: figuresOf(312345), cap: OFF_CAP })
+    const ui = await mountOwn($, PANE_DRAW)
+    expect(await ui.find({ type: 'Text', text: 'context 312k · window 1M' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  for (const view of [
+    { kind: 'Unbound', nearby: [] },
+    { kind: 'NoJournalScript' },
+    { kind: 'Outdated', sign: { kind: 'MissingTrace' } },
+    { kind: 'Failed', failure: { kind: 'Truncated' }, stale: null },
+    { kind: 'Failed', failure: { kind: 'Truncated' }, stale: FLOW },
+  ] as const) {
+    test(`the pane header over ${view.kind}${view.kind === 'Failed' ? (view.stale === null ? ' with no stale position' : ' with a stale position') : ''}: the line, then the view's own pane`, async ($, on) => {
+      drawPane(on, view, { ...FRESH, context: figuresOf(612000), cap: CAP })
+      const ui = await mountOwn($, PANE_DRAW)
+      expect((await ui.find({ type: 'Text', text: 'context 612k · past cap 500k · window 1M' }))?.props.color).toBe('warning')
+      await ui.unmount()
+    })
+  }
+
+  test('the pane header and a newer sidecar: the line first, then the warning, then the view', async ($, on) => {
+    drawPane(on, bound(FLOW), { ...FRESH, sidecarVersion: 3, context: figuresOf(312345), cap: CAP })
+    const ui = await mountOwn($, PANE_DRAW)
+    const order = (await ui.findAll({ type: 'Text', text: /^(context |\.claude\/shipgate\.json declares| IMP ● )/ })).map(t => t.text)
+    expect(order).toEqual(['context 312k · cap 500k · window 1M', sidecarVersionText(3), ' IMP ● '])
+    await ui.unmount()
+  })
+
+  test('Off draws no header, even with figures', async ($, on) => {
+    drawPane(on, { kind: 'Off' }, { ...FRESH, context: figuresOf(612000), cap: CAP })
+    const ui = await mountOwn($, PANE_DRAW)
+    expect(await ui.find({ type: 'Text', text: /^context / })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: 'No shipgate journal found in this project.' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('no figures draws no header over a bound view', async ($, on) => {
+    drawPane(on, bound(FLOW), { ...FRESH, cap: CAP })
+    const ui = await mountOwn($, PANE_DRAW)
+    expect(await ui.find({ type: 'Text', text: /^context / })).toBeUndefined()
+    expect(await ui.find({ key: 'tab-flow' })).toBeDefined()
     await ui.unmount()
   })
 })

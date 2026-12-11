@@ -593,6 +593,86 @@ class TestTerminalPayloads(JournalTestCase):
         self.assertEqual(json.loads(out)["strings"], ["reason", "evidence", "url"])
 
 
+class TestSessionEndedShape(JournalTestCase):
+    """#85 T034 (shipgate ADR 0051 §6): the SessionEnd hook's row on the meta stream.
+    `session` and `complete` are required; `reason` is one of Claude Code's five words;
+    `context_max` and `context_last` are integers of 0 or more; `complete` is a JSON
+    boolean."""
+
+    VALID = {"session": "session-a", "reason": "other", "context_max": 612345,
+             "context_last": 98765, "complete": True}
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+
+    def end(self, data, rc=OK):
+        return self.append_event("shipgate", "session-ended", data, "--actor", "hook",
+                                 rc=rc)
+
+    def test_a_valid_row_is_stored_as_written(self):
+        for reason in ("clear", "resume", "logout", "prompt_input_exit", "other"):
+            with self.subTest(reason=reason):
+                self.end(dict(self.VALID, reason=reason))
+                self.assertEqual(self.events("shipgate")[-1]["data"],
+                                 dict(self.VALID, reason=reason))
+
+    def test_a_row_with_no_measure_is_valid(self):
+        """No usage record found, or a transcript that cannot be read."""
+        data = {"session": "session-a", "reason": "clear", "complete": False}
+        self.end(data)
+        self.assertEqual(self.events("shipgate")[-1]["data"], data)
+
+    def test_a_missing_session_or_complete_is_refused(self):
+        for key in ("session", "complete"):
+            with self.subTest(missing=key):
+                data = {k: v for k, v in self.VALID.items() if k != key}
+                proc = self.end(data, rc=GATE)
+                self.assertIn("session-ended is missing required data key(s): " + key,
+                              proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_a_reason_outside_the_five_is_refused(self):
+        for reason in ("exit", "", "Other", ["clear"]):
+            with self.subTest(reason=reason):
+                proc = self.end(dict(self.VALID, reason=reason), rc=GATE)
+                self.assertIn("session-ended: data.reason must be one of", proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_a_context_that_is_no_count_is_refused(self):
+        for key in ("context_max", "context_last"):
+            for value in (-1, "612345", 1.5, True, None):
+                with self.subTest(key=key, value=value):
+                    proc = self.end(dict(self.VALID, **{key: value}), rc=GATE)
+                    self.assertIn(f"session-ended: data.{key} must be a non-negative "
+                                  "integer", proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_complete_must_be_a_json_boolean(self):
+        for value in (1, 0, "true"):
+            with self.subTest(complete=value):
+                proc = self.end(dict(self.VALID, complete=value), rc=GATE)
+                self.assertIn("session-ended: data.complete must be true or false, got "
+                              + json.dumps(value), proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_a_session_that_is_no_string_is_refused(self):
+        proc = self.end(dict(self.VALID, session=7), rc=GATE)
+        self.assertIn("session-ended: data.session must be a string", proc.stderr)
+
+    def test_vocab_prints_the_shape(self):
+        out = self.journal("--db", self.db, "vocab", "--shape", "session-ended",
+                           rc=OK).stdout
+        self.assertEqual(json.loads(out), {
+            "required": ["session", "complete"],
+            "enums": {"reason": ["clear", "resume", "logout", "prompt_input_exit",
+                                 "other"]},
+            "strings": ["session"],
+            "integers": ["context_max", "context_last"],
+            "booleans": ["complete"],
+        })
+
+
 class TestVerifyRunShape(JournalTestCase):
     """#27 T021 (SC-004, ADR 0033): a `verify-run` names its commands, each with `cmd`
     and `exit`; the journal derives `outcome` from the exits and refuses one that

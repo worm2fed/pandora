@@ -2,6 +2,59 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.56.0 — a session records its maximum context at its end, `stats` prints the median, and
+`status --json` gives the handoff cap in tokens (#85).
+
+**The SessionEnd hook records a session's maximum context (ADR 0051).** The tracking issue
+#37 asks for the median maximum context of a flow session. Nothing recorded it: the handoff
+nudge measures the context once, at a phase boundary, and stores nothing. A new hook,
+`hooks/session_end.py`, runs when a session of a journaled project ends: at exit, `/clear`,
+an interactive `/resume`, logout and SIGTERM.
+- It reads the transcript from the end backwards, in 1 MB chunks, and appends one
+  `session-ended` row to the meta stream `shipgate`, actor `hook`:
+  `{"session", "reason", "context_max", "context_last", "complete"}`. The maximum covers
+  every main-thread response, the ones before a compaction included, with the nudge's
+  measure: input, cache-creation and cache-read tokens.
+- Numbers only. The row holds no text of the transcript, no model, no window and no path.
+  The reason is one of Claude Code's five words, else `other`.
+- The hook sets no `timeout`, so Claude Code's 1.5 s budget for SessionEnd hooks stays. The
+  scan stops 0.8 s after the hook starts and the row then says `complete: false`. Measured
+  on the maintainer's machine, median of 15 runs: 159 ms with a 30 MB transcript of 4622
+  responses, 102 ms with an empty one, and 20 ms in a project with no journal (a bare
+  `python3` start is 19 ms).
+- It never blocks and never prints. A bad session id writes no row. A missing, unreadable or
+  malformed transcript writes a row with no context keys. Any failure exits 0.
+- In a project with no sidecar it does one directory walk and exits before it reads its
+  input. With a sidecar that says `"db": null` it also reads its input and the sidecar. In
+  both: no transcript read, no process, no file.
+- `session-ended` gets an event shape: `session` and `complete` required, `reason` one of
+  the five words, `context_max` and `context_last` integers of 0 or more, `complete` a
+  boolean.
+
+**This is a hook-contract change.** Every journaled project gets one more hook, on one more
+event. It adds time to exit, `/clear` and an interactive `/resume`, never past 1.5 s. A
+killed or crashed session records nothing; `stats` counts it as unmeasured.
+
+**`journal.py stats` prints the median maximum context.** Per stream and in the totals,
+`--json` gives `context_max_median` (null when no session has a measure),
+`context_measured`, `context_unmeasured` and `context_cut`. Measured plus unmeasured equals
+`sessions`. A resumed session with several rows counts once, with its largest maximum. The
+text output adds one totals line. The rows are read also when `--stream` names one stream.
+
+**`status --json` gives the handoff cap in tokens (HUD ADR 0012).** `settings.handoff` is
+always present now: the usual entry plus `tokens`, the cap as the nudge computes it, or
+null for `off`. A bad value gives the default, as for the nudge. shipgate-hud 0.13.0 draws
+it in its context line. The text brief does not change. One function, `handoff_tokens` in
+`_journal/settings.py`, computes the cap for `status` and for the nudge.
+`parse_handoff_threshold` and `DEFAULT_HANDOFF_TOKENS` moved there; `journal.py` still
+exposes both names. A `handoff` value too large for a float (a 400-digit count) now gives
+the default, as the nudge's other bad values do. Before, it raised `OverflowError`: the
+nudge then said nothing, and `status` would have failed.
+
+**The per-record measure moved to `hooks/_context.py`.** The nudge and the SessionEnd hook
+share it. The nudge's behaviour does not change, except for the 400-digit value above (ADR
+0022, amended).
+
 v0.55.1 — the other asks in skill text name `AskUserQuestion`, and a session that a lead
 started asks that lead (#110).
 

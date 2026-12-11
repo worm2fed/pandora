@@ -7,6 +7,7 @@ import type { BoxProps, ButtonProps, CodeProps, ElementConstructor, MarkdownProp
 
 import type {
   BoardSurvivor,
+  ContextFigures,
   CriterionId,
   CriterionStatus,
   Decision,
@@ -14,6 +15,7 @@ import type {
   FindingSeverity,
   FindingState,
   FoldedDisposition,
+  HandoffCap,
   HudView,
   Lifecycle,
   OpenRound,
@@ -97,8 +99,9 @@ export interface Actions {
 
 /**
  * The pane's own state: the tab the user picked (null: the phase's default), the open Design
- * section, the width, the review rounds, and the sidecar's version when it is newer than the
- * one this HUD knows (null: it is not).
+ * section, the width, the review rounds, the sidecar's version when it is newer than the
+ * one this HUD knows (null: it is not), and the session's context figures (null: none) and
+ * the handoff cap, which the header line draws (`contextLineOf`, HUD ADR 0012).
  */
 export interface PaneState {
   readonly tab: Tab | null
@@ -106,6 +109,8 @@ export interface PaneState {
   readonly columns: number
   readonly review: ReviewState
   readonly sidecarVersion: number | null
+  readonly context: ContextFigures | null
+  readonly cap: HandoffCap
 }
 
 export const PANE_ID = 'shipgate-hud'
@@ -1279,23 +1284,79 @@ export const TAB_VIEW: Readonly<Record<Tab, TabView>> = {
   review: { label: 'Review', hotkey: '4', body: (ui, position, state, actions) => reviewTab(ui, position, state.review, actions, state.columns) },
 }
 
+/** The context line (HUD ADR 0012): its text, and whether the context is at or past the cap (the pane draws it in the warning colour then). */
+export interface ContextLine {
+  readonly text: string
+  readonly isPast: boolean
+}
+
+/**
+ * A token count as the context line writes it: thousands as `k` under a million, millions as
+ * `M` from a million, rounded first, so `312,345` is `312k`, `999,600` is `1M` and `1,200,000`
+ * is `1.2M`. Total for any number 0 or more.
+ */
+export function tokensLabel(tokens: number): string {
+  const thousands = Math.round(tokens / 1000)
+  // tenths of a million, so the label keeps at most one decimal
+  return thousands < 1000 ? `${thousands}k` : `${Math.round(tokens / 100000) / 10}M`
+}
+
+/** The cap part of the context line, and whether the context is at or past the cap: none for `Off` and `Unknown`, never past with no context yet. */
+function capPartOf(tokens: number | null, cap: HandoffCap): { readonly part: string | null; readonly isPast: boolean } {
+  switch (cap.kind) {
+    case 'Unknown':
+    case 'Off':
+      return { part: null, isPast: false }
+    case 'Tokens': {
+      const isPast = tokens !== null && tokens >= cap.tokens
+      return { part: `${isPast ? 'past cap' : 'cap'} ${tokensLabel(cap.tokens)}`, isPast }
+    }
+    default:
+      return absurd(cap)
+  }
+}
+
+/**
+ * The context line (HUD ADR 0012, FR-001 to FR-004): null without figures. Under the cap
+ * `context 312k · cap 500k · window 1M`; at or past it (`isPast`: tokens ≥ cap, as shipgate's
+ * nudge) `context 612k · past cap 500k · window 1M`; with the cap `Off` or `Unknown`
+ * `context 312k · window 1M`; with `tokens` null the context part is `context -`, never past
+ * the cap.
+ */
+export function contextLineOf(figures: ContextFigures | null, cap: HandoffCap): ContextLine | null {
+  if (figures === null) return null
+  const { part, isPast } = capPartOf(figures.tokens, cap)
+  const context = `context ${figures.tokens === null ? '-' : tokensLabel(figures.tokens)}`
+  const window = `window ${tokensLabel(figures.window)}`
+  return { text: (part === null ? [context, window] : [context, part, window]).join(' · '), isPast }
+}
+
 /** The warning line for a sidecar newer than this HUD: the version it declares, the one the HUD knows, and that the HUD reads only the keys it knows. */
 export function sidecarVersionText(version: number): string {
   return `.claude/shipgate.json declares version ${version}; this HUD knows version ${KNOWN_SIDECAR_VERSION} and reads only the keys it knows`
 }
 
 /**
- * The pane, by view (`viewPaneOf`). While the sidecar declares a version newer than this HUD
- * knows (`state.sidecarVersion`), one warning line sits above the pane of any view but `Off`
- * (`sidecarVersionText`); the view draws as it would without it.
+ * The pane, by view (`viewPaneOf`). Above the pane of any view but `Off`: the context line
+ * while there are figures (`contextLineOf`, HUD ADR 0012), in the warning colour at or past
+ * the cap; then, while the sidecar declares a version newer than this HUD knows
+ * (`state.sidecarVersion`), one warning line (`sidecarVersionText`). The view draws as it
+ * would without them.
  */
 export function paneOf(ui: Ui, view: HudView, state: PaneState, actions: Actions): El {
   const pane = viewPaneOf(ui, view, state, actions)
-  if (view.kind === 'Off' || state.sidecarVersion === null) return pane
-  const { Box } = ui
+  if (view.kind === 'Off') return pane
+  const line = contextLineOf(state.context, state.cap)
+  if (line === null && state.sidecarVersion === null) return pane
+  const { Box, Text } = ui
   return (
     <Box flexDirection="column" rowGap={1}>
-      {warningOf(ui, sidecarVersionText(state.sidecarVersion))}
+      {line === null ? null : (
+        <Text color={line.isPast ? 'warning' : 'text'} wrap="wrap">
+          {line.text}
+        </Text>
+      )}
+      {state.sidecarVersion === null ? null : warningOf(ui, sidecarVersionText(state.sidecarVersion))}
       {pane}
     </Box>
   )

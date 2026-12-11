@@ -9,6 +9,7 @@ import {
   decodePosition,
   decodeSidecarHomes,
   KNOWN_SIDECAR_VERSION,
+  contextFiguresOf,
   declaresNoJournal,
   decodeStatus,
   failureText,
@@ -21,7 +22,7 @@ import {
 import { parseJson } from '../hooks/json'
 import type { ReadFailure, ShapeError } from '../types'
 import { SIDECAR, olderStatus } from './fixtures'
-import { POSITION_GOLDEN, STATUS_GOLDEN } from './fixtures.journal'
+import { POSITION_GOLDEN, STATUS_GOLDEN, STATUS_GOLDEN_WITHOUT_HANDOFF } from './fixtures.journal'
 import { SIDECAR_CASES } from './fixtures.sidecar'
 
 /** A golden document decoded; a thrown error naming the path when it does not decode (the test fails there). */
@@ -100,6 +101,22 @@ describe('journal: decodeStatus', () => {
     expect(statusOf(withFirstFeature({ ...FIRST, last_event: null })).features[0]?.lastEventAt).toBeNull()
   })
 
+  /** A brief's streams and matches: every key but the cap. */
+  const streamsOf = (brief: StatusBrief) => ({ features: brief.features, sessionMatch: brief.sessionMatch, branchMatch: brief.branchMatch, nestedMatches: brief.nestedMatches })
+
+  // pin of today's decoder (#85): it reads no `settings` key; the cap (HUD ADR 0012) reads
+  // `settings.handoff.tokens` only, so each brief below decodes the same before and after it
+  for (const [name, settings] of [
+    ['no settings map', undefined],
+    ['an empty settings map', {}],
+    ['values of types no shipgate prints, and an unknown key', { autonomy: 7, writing_style: null, code_graph: [], 'orchestration.review': { value: false }, unknown_key: 'x' }],
+    ['a handoff entry with no tokens key, as shipgate before 0.56.0 prints a bad value', { ...ALL.settings, handoff: { value: 'lots', source: 'project', path: '.claude/shipgate.json', problem: 'not a size' } }],
+  ] as const) {
+    test(`pin: the settings map is not read: ${name} decodes to the same streams and matches`, async () => {
+      expect(streamsOf(statusOf({ ...ALL, settings }))).toEqual(streamsOf(statusOf(ALL)))
+    })
+  }
+
   // a missing or mistyped key is a shape error naming its path, never a default
   for (const [name, raw, path] of [
     ['not an object', [], '$'],
@@ -139,6 +156,109 @@ describe('journal: decodeStatus', () => {
 
   test('a shape error says what was expected', async () => {
     expect(statusError(withFirstFeature({ ...FIRST, lifecycle: 'asleep' }))?.expected).toMatch(/live.*dormant.*terminal/)
+  })
+})
+
+describe('journal: the handoff cap (HUD ADR 0012)', () => {
+  /** The golden `all` brief with its `settings.handoff` entry replaced (undefined: no entry). */
+  const withHandoff = (handoff: unknown): Record<string, unknown> => ({ ...ALL, settings: { ...ALL.settings, handoff } })
+  /** The golden `all` brief's handoff entry with its `tokens` replaced. */
+  const withTokens = (tokens: unknown): Record<string, unknown> => withHandoff({ ...ALL.settings.handoff, tokens })
+
+  for (const [scenario, raw] of Object.entries(STATUS_GOLDEN)) {
+    test(`the golden ${scenario} brief carries the default cap as journal.py printed it: Tokens 500000`, async () => {
+      expect(raw.settings.handoff.tokens).toBe(500000)
+      expect(statusOf(raw).cap).toEqual({ kind: 'Tokens', tokens: 500000 })
+    })
+  }
+
+  test('the golden brief of a shipgate before settings.handoff decodes, with the cap Unknown', async () => {
+    expect(statusOf(STATUS_GOLDEN_WITHOUT_HANDOFF).cap).toEqual({ kind: 'Unknown' })
+  })
+
+  test('tokens null is Off: the handoff setting is off', async () => {
+    expect(statusOf(withTokens(null)).cap).toEqual({ kind: 'Off' })
+  })
+
+  test('an absent settings map, an absent handoff entry, or a handoff entry with no tokens key is Unknown, and the brief decodes', async () => {
+    const { tokens: _gone, ...noTokens } = ALL.settings.handoff
+    expect(statusOf({ ...ALL, settings: undefined }).cap).toEqual({ kind: 'Unknown' })
+    expect(statusOf(withHandoff(undefined)).cap).toEqual({ kind: 'Unknown' })
+    expect(statusOf(withHandoff({ ...noTokens, problem: 'not a size' })).cap).toEqual({ kind: 'Unknown' })
+  })
+
+  test('any integer above 0 is the cap, with no upper bound: a silly setting never fails the brief', async () => {
+    for (const tokens of [1, 10000, 300000, 1000000, 2 ** 53 + 2, 1e20]) expect(statusOf(withTokens(tokens)).cap).toEqual({ kind: 'Tokens', tokens })
+  })
+
+  for (const [name, raw, path] of [
+    ['tokens as text', withTokens('500k'), '$.settings.handoff.tokens'],
+    ['tokens as digits in text', withTokens('500000'), '$.settings.handoff.tokens'],
+    ['tokens 0', withTokens(0), '$.settings.handoff.tokens'],
+    ['tokens negative', withTokens(-500000), '$.settings.handoff.tokens'],
+    ['tokens a fraction', withTokens(1.5), '$.settings.handoff.tokens'],
+    ['tokens a boolean', withTokens(true), '$.settings.handoff.tokens'],
+    ['tokens an object', withTokens({ value: 500000 }), '$.settings.handoff.tokens'],
+    ['tokens a list', withTokens([500000]), '$.settings.handoff.tokens'],
+    ['tokens infinite', withTokens(Number.POSITIVE_INFINITY), '$.settings.handoff.tokens'],
+    ['tokens not a number', withTokens(Number.NaN), '$.settings.handoff.tokens'],
+    ['a handoff entry that is text', withHandoff('500k'), '$.settings.handoff'],
+    ['a handoff entry that is null', withHandoff(null), '$.settings.handoff'],
+    ['a handoff entry that is a list', withHandoff([]), '$.settings.handoff'],
+    ['a settings map that is text', { ...ALL, settings: 'handoff' }, '$.settings'],
+    ['a settings map that is null', { ...ALL, settings: null }, '$.settings'],
+    ['a settings map that is a list', { ...ALL, settings: [] }, '$.settings'],
+  ] as const) {
+    test(`a shape error at ${path}: ${name}`, async () => {
+      expect(statusError(raw)?.path).toBe(path)
+    })
+  }
+
+  test('a shape error at tokens says what was expected', async () => {
+    expect(statusError(withTokens('500k'))?.expected).toMatch(/integer above 0.*null/)
+  })
+})
+
+describe('journal: contextFiguresOf (HUD ADR 0012)', () => {
+  /** `$.session.usage()`'s answer as the engine gives it, with a context of `context`. */
+  const usageWith = (context: unknown): Record<string, unknown> => ({ startedAt: 1, context, rateLimits: [], cost: { totalUsd: 0.1 } })
+
+  test('the usage answer and a session.measure event give the tokens and the window', async () => {
+    const context = { tokens: 312345, window: 1000000, percent: 31 }
+    expect(contextFiguresOf(usageWith(context))).toEqual({ tokens: 312345, window: 1000000 })
+    expect(contextFiguresOf({ context, rateLimits: [], changed: ['context'] })).toEqual({ tokens: 312345, window: 1000000 })
+  })
+
+  test('no tokens yet (a fresh session, or one just compacted): the window with tokens null', async () => {
+    expect(contextFiguresOf(usageWith({ window: 200000 }))).toEqual({ tokens: null, window: 200000 })
+  })
+
+  test('tokens 0, and a fraction, are kept', async () => {
+    expect(contextFiguresOf(usageWith({ tokens: 0, window: 200000 }))).toEqual({ tokens: 0, window: 200000 })
+    expect(contextFiguresOf(usageWith({ tokens: 12.5, window: 200000 }))).toEqual({ tokens: 12.5, window: 200000 })
+  })
+
+  test('a tokens value that is no finite number 0 or more reads as null; the window still counts', async () => {
+    for (const tokens of [-1, '312k', null, Number.NaN, Number.POSITIVE_INFINITY, true, {}, []]) {
+      expect(contextFiguresOf(usageWith({ tokens, window: 200000 }))).toEqual({ tokens: null, window: 200000 })
+    }
+  })
+
+  test('a window that is no finite number above 0 gives no figures', async () => {
+    for (const window of [0, -1, '1M', null, undefined, Number.NaN, Number.POSITIVE_INFINITY, true, {}]) {
+      expect(contextFiguresOf(usageWith({ tokens: 312345, window }))).toBeNull()
+    }
+  })
+
+  test('no context object, or no object at all, gives no figures', async () => {
+    for (const raw of [null, undefined, 'usage', 3, [], {}, usageWith(null), usageWith([]), usageWith('context'), usageWith(undefined)]) {
+      expect(contextFiguresOf(raw)).toBeNull()
+    }
+  })
+
+  test('every other key, known or unknown, changes nothing', async () => {
+    const context = { tokens: 312345, window: 1000000, percent: 'odd', breakdown: { rows: 'x' }, compactAt: 800000 }
+    expect(contextFiguresOf({ ...usageWith(context), rateLimits: 'odd', newKey: { deep: [1] } })).toEqual({ tokens: 312345, window: 1000000 })
   })
 })
 

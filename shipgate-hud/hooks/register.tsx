@@ -1,10 +1,11 @@
 // The hooks and the side effects: locating journal.py, running it, reading the artifacts,
-// the publish gate's reads. Decoding lives in journal.ts, position mapping in position.ts,
-// the gate's decision in publish.ts and drawing in views.tsx; all are pure. Every function
-// here that receives `$` lives in this file, because `claude plugin validate` follows `$`
-// into functions of the same file only (declarations or consts), never across an import.
-// The casts at the engine's boundaries (`$.ui.resolve`) and the try/catch around a rejected
-// `$` call (`settle`, `settleSync`) live here and nowhere else; a run's stdout is parsed by
+// the publish gate's reads, the engine's context figures and the status line (HUD ADR
+// 0012). Decoding lives in journal.ts, position mapping in position.ts, the gate's decision
+// in publish.ts and drawing in views.tsx; all are pure. Every function here that receives
+// `$` lives in this file, because `claude plugin validate` follows `$` into functions of
+// the same file only (declarations or consts), never across an import. The casts at the
+// engine's boundaries (`$.ui.resolve`) and the try/catch around a rejected `$` call
+// (`settle`, `settleSync`) live here and nowhere else; a run's stdout is parsed by
 // `parseJson` and decoded, never cast.
 
 import { atom, read, update } from 'claude-code'
@@ -14,8 +15,10 @@ import type {
   Adr,
   BindingVia,
   BranchName,
+  ContextFigures,
   CriterionId,
   Decision,
+  HandoffCap,
   HudView,
   IsoTime,
   OpenRound,
@@ -39,7 +42,9 @@ import {
   type SidecarHomes,
   type StatusBrief,
   type StatusFeature,
+  UNKNOWN_CAP,
   branchName,
+  contextFiguresOf,
   decodePosition,
   declaresNoJournal,
   decodeSidecarHomes,
@@ -102,7 +107,7 @@ import {
   toReviewBoard,
   withRestored,
 } from './review'
-import { PANE_ID, bandOf, paneOf } from './views'
+import { PANE_ID, bandOf, contextLineOf, paneOf } from './views'
 import type { Actions, PaneState, Ui } from './views'
 
 export const SIDECAR = '.claude/shipgate.json'
@@ -694,6 +699,17 @@ async function nestedBranches($: Engine, dirs: readonly string[], own: BranchNam
 }
 
 /**
+ * `status --json` with `args`, decoded; a brief that decodes stores its cap (`noteCap`, HUD ADR
+ * 0012), so a failed or outdated read keeps the last one. A cap that cannot be stored never
+ * fails the read.
+ */
+async function runStatus($: Engine, script: string, args: readonly string[]): Promise<Run<StatusBrief>> {
+  const brief = await runJournal($, script, args, decodeStatus)
+  if (brief.ok) await settle(() => noteCap($, brief.value.cap))
+  return brief
+}
+
+/**
  * The session's binding: one `status --json --session --branch` call with the root's branch,
  * then, when it binds nothing, one call with every nested repo's branch (journal.py's 1B rule
  * binds only when they name exactly one live stream). A failed call is a failure, never
@@ -702,7 +718,7 @@ async function nestedBranches($: Engine, dirs: readonly string[], own: BranchNam
 async function bindSession($: Engine, script: string): Promise<Run<Binding>> {
   const own = await branchIn($, null)
   if (!own.ok) return own
-  const brief = await runJournal($, script, statusArgs(await sessionIdOf($), own.value), decodeStatus)
+  const brief = await runStatus($, script, statusArgs(await sessionIdOf($), own.value))
   if (!brief.ok) return brief
   const direct = directBinding(brief.value, own.value)
   if (direct !== null) return direct
@@ -712,7 +728,7 @@ async function bindSession($: Engine, script: string): Promise<Run<Binding>> {
   if (!branches.ok) return branches
   const [first, ...more] = branches.value
   if (first === undefined) return ok({ kind: 'Unbound', nearby: [] })
-  const nested = await runJournal($, script, ['status', '--json', ...branches.value.map(branch => `--nested-branch=${branch}`)], decodeStatus)
+  const nested = await runStatus($, script, ['status', '--json', ...branches.value.map(branch => `--nested-branch=${branch}`)])
   return nested.ok ? nestedBinding(nested.value, [first, ...more]) : nested
 }
 
@@ -812,6 +828,8 @@ const tab = atom({ plugin: 'shipgate-hud', key: 'tab' } as const, null)
 const designOpen = atom({ plugin: 'shipgate-hud', key: 'designOpen' } as const, null)
 const review = atom({ plugin: 'shipgate-hud', key: 'review' } as const, EMPTY_REVIEW, { shape: 'shipgate-hud.review-v2' })
 const sidecarVersion = atom({ plugin: 'shipgate-hud', key: 'sidecarVersion' } as const, null)
+const context = atom({ plugin: 'shipgate-hud', key: 'context' } as const, null, { shape: 'shipgate-hud.context-v1' })
+const cap = atom({ plugin: 'shipgate-hud', key: 'cap' } as const, UNKNOWN_CAP, { shape: 'shipgate-hud.cap-v1' })
 
 const JOURNAL_APPEND = /journal\.py\b[\s\S]*\bappend\b/
 
@@ -882,6 +900,8 @@ let slot: RefreshSlot = IDLE
 let detection: Detection = NEVER_DETECTED
 // the 60 s clock: started once per module load, by the first detection that finds the project
 let isTicking = false
+// the status line's text as last set (HUD ADR 0012); undefined: none on screen
+let statusText: string | undefined = undefined
 
 /** Does the session draw anywhere? Read at each hook, never cached (D5): empty in a plain -p run. */
 const isDrawing = async ($: Engine): Promise<boolean> => (await $.session.surfaces()).length > 0
@@ -902,6 +922,7 @@ async function detect($: Engine): Promise<Result<Rejection, boolean>> {
   if (located.value !== null) return ok(true)
   homes = null
   await update($, view, () => OFF)
+  await settle(() => syncLine($))
   return ok(false)
 }
 
@@ -929,11 +950,19 @@ async function detectSession($: Engine): Promise<Result<Rejection, boolean>> {
   return detectFor($, await sessionIdOf($))
 }
 
-/** One clock period: a detection that is due (`detectionDue`) runs, with its refresh; else one refresh. */
+/**
+ * One clock period: a detection that is due (`detectionDue`) runs, with its refresh and its
+ * usage read; else one refresh, then one usage read (`readUsage`). So each period reads the
+ * usage once, and a compaction, which raises no `session.measure`, shows within one period.
+ */
 async function tick($: Engine): Promise<void> {
   const due = await detectionDue($)
-  if (due.kind === 'Detect') await dueDetection($, due.sessionId)
-  else await refresh($)
+  if (due.kind === 'Detect') {
+    await dueDetection($, due.sessionId)
+    return
+  }
+  await refresh($)
+  await settle(() => readUsage($))
 }
 
 /** Starts the 60 s clock, once per module load: a second call does nothing. */
@@ -955,6 +984,7 @@ async function detectAndRefresh($: Engine, sessionId: string | null): Promise<Re
   if (project.ok && project.value) {
     const refreshed = await refresh($)
     if (refreshed.kind === 'Bound') await restoreBoards($, refreshed.position)
+    await settle(() => readUsage($))
     startTicking($)
   }
   return project
@@ -1077,6 +1107,7 @@ async function readRefresh($: Engine): Promise<Refreshed> {
 async function refreshOnce($: Engine): Promise<Refreshed> {
   const refreshed = await readRefresh($)
   if (refreshed.kind !== 'Cut') await update($, view, before => viewAfter(refreshed, before))
+  await settle(() => syncLine($))
   return refreshed
 }
 
@@ -1089,6 +1120,7 @@ async function refreshSettled($: Engine): Promise<Refreshed> {
   if (settled.ok) return settled.value
   const refreshed = refreshedOf(settled.error)
   if (refreshed.kind !== 'Cut') await settle(() => update($, view, before => viewAfter(refreshed, before)))
+  await settle(() => syncLine($))
   return refreshed
 }
 
@@ -1121,6 +1153,60 @@ async function refresh($: Engine): Promise<Refreshed> {
     default:
       return absurd(slot)
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// The context line (HUD ADR 0012): the engine's figures, the cap from the status brief, and
+// the status line under the prompt. Numbers only; nothing is written outside $.state.
+// ---------------------------------------------------------------------------------------
+
+/** Are two caps the same cap? */
+const isSameCap = (a: HandoffCap, b: HandoffCap): boolean => (a.kind === 'Tokens' && b.kind === 'Tokens' ? a.tokens === b.tokens : a.kind === b.kind)
+
+/** Are two figure values the same figures? */
+const isSameFigures = (a: ContextFigures | null, b: ContextFigures | null): boolean =>
+  a === null || b === null ? a === b : a.tokens === b.tokens && a.window === b.window
+
+/** A decoded brief's cap, written only when it changed; the refresh draws the line at its end (`syncLine`). */
+async function noteCap($: Engine, next: HandoffCap): Promise<void> {
+  if (!isSameCap(await read($, cap), next)) await update($, cap, () => next)
+}
+
+/** The engine's figures (null: none), written only when they changed; then the line. */
+async function noteFigures($: Engine, figures: ContextFigures | null): Promise<void> {
+  if (!isSameFigures(await read($, context), figures)) await update($, context, () => figures)
+  await syncLine($)
+}
+
+/**
+ * The figures read from the engine, at a detection that found a project and at each clock
+ * tick (`tick`), while the view is not `Off` (FR-010): the plain call, no breakdown, so it
+ * costs nothing. A rejection, or an engine without the call, gives no figures: no line and no
+ * error (FR-011).
+ */
+async function readUsage($: Engine): Promise<void> {
+  if (!(await isJournaled($))) return
+  const usage = await settle(() => $.session.usage())
+  await noteFigures($, usage.ok ? contextFiguresOf(usage.value) : null)
+}
+
+/** A `session.measure` event's figures, kept while the view is not `Off`; in `Off` only the view is read (FR-010). */
+async function noteMeasure($: Engine, e: unknown): Promise<void> {
+  if (await isJournaled($)) await noteFigures($, contextFiguresOf(e))
+}
+
+/**
+ * The status line from the view, the figures and the cap (`contextLineOf`): set only when its
+ * text changed (`statusText`), cleared once when there is none. In `Off` there is none and the
+ * figures are dropped (FR-010). `$.ui.status` is synchronous: a throw sets nothing (FR-011).
+ */
+async function syncLine($: Engine): Promise<void> {
+  const shown = await read($, view)
+  if (shown.kind === 'Off' && (await read($, context)) !== null) await update($, context, () => null)
+  const line = shown.kind === 'Off' ? null : contextLineOf(await read($, context), await read($, cap))
+  const text = line === null ? undefined : line.text
+  if (text === statusText) return
+  if (settleSync(() => $.ui.status(text)).ok) statusText = text
 }
 
 /**
@@ -1656,6 +1742,13 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // The engine measured the session after a main-thread turn (HUD ADR 0012): its figures move
+  // the context line. Observed only: the event always passes on, unchanged, also when a store fails.
+  on('session.measure', async ($, e, next) => {
+    await settle(() => noteMeasure($, e))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('command.run', { command: 'hud' }, async $ => {
     const project = await detectSession($)
     if (!project.ok) return {} // cut by the person: nothing to open
@@ -1666,6 +1759,7 @@ export const register: Register = (on, options) => {
     }
     await $.ui.open({ id: PANE_ID, title: 'shipgate', focus: true, closeOnEscape: true })
     await refresh($)
+    await settle(() => readUsage($))
     startTicking($)
     return {}
   })
@@ -1736,6 +1830,8 @@ export const register: Register = (on, options) => {
       columns: e.props.bodyColumns,
       review: decodeReviewState(await read($, review)),
       sidecarVersion: await read($, sidecarVersion),
+      context: await read($, context),
+      cap: await read($, cap),
     }
     return paneOf(uiOf($, e), shown, state, actionsOf($, shown, state.review))
   })
