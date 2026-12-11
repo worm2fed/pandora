@@ -20,6 +20,7 @@ import type {
   Lifecycle,
   OpenRound,
   OutdatedSign,
+  PaneHeader,
   Phase,
   PhaseMark,
   Position,
@@ -37,6 +38,9 @@ import type {
   Task,
   TaskState,
   TickEntry,
+  UsageKind,
+  UsageReading,
+  UsageWindows,
   Verdict,
   WorklogFrom,
 } from '../types'
@@ -60,7 +64,7 @@ import {
 } from './diagram'
 import { absurd, stripControl } from './json'
 import { KNOWN_SIDECAR_VERSION, MIN_SHIPGATE_VERSION, failureText, outdatedText } from './journal'
-import { PHASES, PHASE_SHORT, clock, isVetoable } from './position'
+import { PHASES, PHASE_SHORT, clock, hoursMinutes, isVetoable } from './position'
 import { boardsFor, criterionGlyph, dispositionsFor, dispositionsSince, groupBySeverity, noteFor, roundId, severityLabel, shortLocation, tickOf } from './review'
 
 /** The surface's element table, as `uiOf` (register.tsx) narrows `$.ui.resolve(e)`. */
@@ -100,8 +104,8 @@ export interface Actions {
 /**
  * The pane's own state: the tab the user picked (null: the phase's default), the open Design
  * section, the width, the review rounds, the sidecar's version when it is newer than the
- * one this HUD knows (null: it is not), and the session's context figures (null: none) and
- * the handoff cap, which the header line draws (`contextLineOf`, HUD ADR 0012).
+ * one this HUD knows (null: it is not), and the header line the last line sync computed
+ * (null: none; `paneHeaderOf`, HUD ADR 0012 and 0013).
  */
 export interface PaneState {
   readonly tab: Tab | null
@@ -109,8 +113,7 @@ export interface PaneState {
   readonly columns: number
   readonly review: ReviewState
   readonly sidecarVersion: number | null
-  readonly context: ContextFigures | null
-  readonly cap: HandoffCap
+  readonly header: PaneHeader | null
 }
 
 export const PANE_ID = 'shipgate-hud'
@@ -211,24 +214,16 @@ const phaseOf = (position: Position): string => (position.current === null ? 'no
 /** How many of the tasks are in `state`. */
 const countState = (tasks: readonly Task[], state: TaskState): number => tasks.filter(task => task.state === state).length
 
-/** The segments the position alone gives: stream, phase (or none entered), lifecycle when not live, tasks, verify, veto count. */
+/** The segments the position alone gives: stream, phase (or none entered), lifecycle when not live, tasks, verify. No veto count: the pane's Flow tab has it (#141). */
 function positionSegments(position: Position): readonly string[] {
   const { plan, lastVerify } = position
   const lifecycle = LIFECYCLE_VIEW[position.lifecycle]
   const tasks = plan === null || plan.tasks.length === 0 ? 'no plan' : `tasks ${countState(plan.tasks, 'done')}/${plan.tasks.length}`
   const verify = lastVerify === null ? 'no verify' : `verify ${lastVerify.outcome} ${clock(lastVerify.at)}`
-  const toVeto = position.decisions.filter(isVetoable).length
-  return [
-    position.stream,
-    phaseOf(position),
-    ...(lifecycle === null ? [] : [lifecycle.text]),
-    tasks,
-    verify,
-    ...(toVeto > 0 ? [`${toVeto} to veto`] : []),
-  ]
+  return [position.stream, phaseOf(position), ...(lifecycle === null ? [] : [lifecycle.text]), tasks, verify]
 }
 
-/** The summary the band shows, as its ` · `-separated segments: stream, phase (or none yet), lifecycle when not live, tasks, verify, veto count, open review findings. */
+/** The summary the band shows, as its ` · `-separated segments: stream, phase (or none yet), lifecycle when not live, tasks, verify, open review findings. */
 export function summarySegments(position: Position, review: ReviewState): readonly string[] {
   const open = reviewSegment(position, review)
   return [...positionSegments(position), ...(open === null ? [] : [open])]
@@ -1331,28 +1326,104 @@ export function contextLineOf(figures: ContextFigures | null, cap: HandoffCap): 
   return { text: (part === null ? [context, window] : [context, part, window]).join(' · '), isPast }
 }
 
+/** How a window's part writes its reset time: `Time` the time only, `None` no reset, `Day` with the day when it is not today. */
+type ResetForm = 'Time' | 'None' | 'Day'
+
+/** Each usage window's view (HUD ADR 0013): its label, and how its part writes the reset time. */
+const USAGE_VIEW: Readonly<Record<UsageKind, { readonly label: string; readonly reset: ResetForm }>> = {
+  FiveHour: { label: '5h', reset: 'Time' },
+  SevenDay: { label: '7d', reset: 'None' },
+  SpendLimit: { label: 'spend', reset: 'Day' },
+}
+
+/** The order the usage windows show in (FR-002). */
+export const USAGE_ORDER = ['FiveHour', 'SevenDay', 'SpendLimit'] as const satisfies readonly UsageKind[]
+
+// a UsageKind left out of the order fails here, so its windows cannot vanish in silence
+type UnorderedKind = Exclude<UsageKind, (typeof USAGE_ORDER)[number]>
+const IS_ORDER_TOTAL: [UnorderedKind] extends [never] ? true : never = true
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+const DAY_MS = 86_400_000
+
+/** Local calendar days from `now` to `then` (0: the same day); rounded, so a daylight-saving day counts as one. */
+const daysAhead = (then: Date, now: Date): number =>
+  Math.round((new Date(then.getFullYear(), then.getMonth(), then.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / DAY_MS)
+
+/** A reset time with its day: `01:10` today, `Thu 01:10` 1 to 6 days ahead, `Dec 18 01:10` from 7 days. */
+function resetWithDay(resetsAt: Date, now: Date): string {
+  const days = daysAhead(resetsAt, now)
+  if (days <= 0) return hoursMinutes(resetsAt)
+  if (days < 7) return `${WEEKDAYS[resetsAt.getDay()] ?? ''} ${hoursMinutes(resetsAt)}`
+  return `${MONTHS[resetsAt.getMonth()] ?? ''} ${resetsAt.getDate()} ${hoursMinutes(resetsAt)}`
+}
+
+/** Has the window's reset passed (at or before `now`)? Its share is stale until a new reading (FR-008). */
+const hasReset = (reading: UsageReading, now: number): boolean => reading.resetsAt !== null && reading.resetsAt <= now
+
+/** Is the window full: a share of 100 or more, its reset not passed (FR-009)? */
+const isFull = (reading: UsageReading, now: number): boolean => reading.percent >= 100 && !hasReset(reading, now)
+
+/**
+ * One usage window's part (HUD ADR 0013, FR-002 to FR-004, FR-007, FR-008): `<label> <share>%`,
+ * the share rounded down and kept past 100; ` (resets <time>)` for `5h` (the time only) and
+ * `spend` (with its day when not today) when the window has a reset time; `7d` the share only.
+ * A passed reset (`hasReset`) reads `<label> -`.
+ */
+export function usagePartOf(kind: UsageKind, reading: UsageReading, now: number): string {
+  const { label, reset } = USAGE_VIEW[kind]
+  if (hasReset(reading, now)) return `${label} -`
+  const share = `${label} ${Math.floor(reading.percent)}%`
+  if (reading.resetsAt === null || reset === 'None') return share
+  const resetsAt = new Date(reading.resetsAt)
+  return `${share} (resets ${reset === 'Time' ? hoursMinutes(resetsAt) : resetWithDay(resetsAt, new Date(now))})`
+}
+
+/**
+ * The pane's header line (HUD ADR 0013, FR-001, FR-006, FR-009): the context line, then each
+ * window's part (`usagePartOf`) in `USAGE_ORDER`, joined by ` · `; null with neither. The
+ * warning colour at or past the cap, or when a window is full.
+ */
+export function paneHeaderOf(line: ContextLine | null, windows: UsageWindows, now: number): PaneHeader | null {
+  const shown = USAGE_ORDER.flatMap(kind => {
+    const reading = windows[kind]
+    return reading === undefined ? [] : [{ kind, reading }]
+  })
+  const parts = [...(line === null ? [] : [line.text]), ...shown.map(({ kind, reading }) => usagePartOf(kind, reading, now))]
+  if (parts.length === 0) return null
+  return { text: parts.join(' · '), isWarning: (line?.isPast ?? false) || shown.some(({ reading }) => isFull(reading, now)) }
+}
+
+/**
+ * The line under the prompt (HUD ADR 0013, FR-010): the context line only at or past the cap,
+ * with no usage part; null under the cap, with no cap, before the first response or with no
+ * figures. A full window gives no line.
+ */
+export const promptLineOf = (line: ContextLine | null): string | null => (line !== null && line.isPast ? line.text : null)
+
 /** The warning line for a sidecar newer than this HUD: the version it declares, the one the HUD knows, and that the HUD reads only the keys it knows. */
 export function sidecarVersionText(version: number): string {
   return `.claude/shipgate.json declares version ${version}; this HUD knows version ${KNOWN_SIDECAR_VERSION} and reads only the keys it knows`
 }
 
 /**
- * The pane, by view (`viewPaneOf`). Above the pane of any view but `Off`: the context line
- * while there are figures (`contextLineOf`, HUD ADR 0012), in the warning colour at or past
- * the cap; then, while the sidecar declares a version newer than this HUD knows
+ * The pane, by view (`viewPaneOf`). Above the pane of any view but `Off`: the header line
+ * while there is one (`state.header`, from `paneHeaderOf`, HUD ADR 0012 and 0013), in the
+ * warning colour at or past the cap or at a full window; then, while the sidecar declares a version newer than this HUD knows
  * (`state.sidecarVersion`), one warning line (`sidecarVersionText`). The view draws as it
  * would without them.
  */
 export function paneOf(ui: Ui, view: HudView, state: PaneState, actions: Actions): El {
   const pane = viewPaneOf(ui, view, state, actions)
   if (view.kind === 'Off') return pane
-  const line = contextLineOf(state.context, state.cap)
+  const line = state.header
   if (line === null && state.sidecarVersion === null) return pane
   const { Box, Text } = ui
   return (
     <Box flexDirection="column" rowGap={1}>
       {line === null ? null : (
-        <Text color={line.isPast ? 'warning' : 'text'} wrap="wrap">
+        <Text color={line.isWarning ? 'warning' : 'text'} wrap="wrap">
           {line.text}
         </Text>
       )}

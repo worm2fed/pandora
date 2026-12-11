@@ -2,7 +2,7 @@
 type: adr
 title: "0012. The context line reads the mod runtime and draws the HUD's status line"
 created: 2026-12-08
-updated: 2026-12-10
+updated: 2026-12-11
 tags:
   - adr
   - shipgate-hud
@@ -13,6 +13,7 @@ related:
   - "../prd/hud-context.md"
   - "../prd/hud-context.worklog.md"
   - "0001-sibling-plugin-fed-by-the-journal-cli.md"
+  - "0013-the-usage-windows-join-the-pane-header.md"
   - "../../../shipgate/docs/adr/0022-the-context-nudge-rides-the-posttooluse-bash-hook.md"
   - "../../../shipgate/docs/adr/0051-a-session-records-its-maximum-context-at-its-end.md"
 ---
@@ -71,7 +72,7 @@ which the HUD already runs on every refresh, carried no `handoff` key.
 3. **The place is the HUD's status line** (`$.ui.status`), in every view but `Off`: bound
    or unbound, and also when journal.py is missing, outdated or failing (then with no cap
    part unless a status read gave one). The pane's header repeats the line, in the warning
-   colour past the cap. The band does not change.
+   colour past the cap. The band does not change. (Amended 2026-12-11 by #141, below.)
 4. **The forms** (pure, in `views.tsx`):
    - under the cap: `context 312k · cap 500k · window 1M`;
    - at or past the cap (context ≥ cap, as the nudge): `context 612k · past cap 500k · window 1M`;
@@ -79,8 +80,11 @@ which the HUD already runs on every refresh, carried no `handoff` key.
    - no response yet in the live window: `context - · cap 500k · window 1M`;
    - numbers: thousands as `k` under a million, millions as `M` from a million, rounded
      first (`999,600` is `1M`, `1,200,000` is `1.2M`).
+   (Amended 2026-12-11 by #141, below: each form shows in the pane's header; only the
+   past-cap form shows under the prompt.)
 5. **The HUD sets the line only when its text changes**, and clears it (`$.ui.status(undefined)`)
-   when the view becomes `Off`.
+   when the view becomes `Off`. (Amended 2026-12-11 by #141, below: it also clears the line
+   when the context goes back under the cap.)
 6. **Privacy and the no-op path.** Numbers only. The HUD reads no transcript, and writes no
    file, store entry or journal row for the line. In a project with no sidecar, or with
    `"db": null`, the view is `Off`: no line, no figure kept, no process. The
@@ -137,3 +141,25 @@ user mod, so a mod's hook on them never runs. The user chose the HUD's existing 
 - A failed read gives no line and no error. In `Off` the clock reads only the view.
 - No new hooked event ships: a `session.compact` hook was built, then removed, because no
   live session could show it working.
+
+## Amendment (2026-12-11): the line under the prompt is an alarm (#141)
+
+The engine draws a `$.ui.status` line with a warning mark, the plugin's name and a yellow
+colour, and a mod cannot change that drawing: the call takes the text only. Under the cap the
+line read as an alarm. The user chose (2026-12-11, relayed by the lead; HUD ADR 0013):
+
+- Decision 3: the pane's header carries the line at all times, and after it the usage
+  windows of #141. The line under the prompt shows only at or past the cap. Under the cap,
+  with no cap, or before the first response there is no line under the prompt. The header
+  takes the warning colour at or past the cap, and also when a usage window is at 100% or
+  more.
+- Decision 4: the forms stay; all show in the pane's header, and only the past-cap form
+  (`context 612k · past cap 500k · window 1M`) shows under the prompt, with no usage part.
+- Decision 5: the HUD sets the line under the prompt only when its text changes, and clears
+  it once when the context goes back under the cap, after a compaction, after a failed read,
+  and when the view becomes `Off`. The first sync of a module load outside `Off` sets or
+  clears it, so a line that 0.13.0 pinned under the cap goes after an update. The pane's
+  header is kept in a `header` atom, written only when it changes.
+
+Decisions 1, 2, 6 and 7 stand. HUD ADR 0013 records the usage windows and the options the
+user saw.

@@ -43,6 +43,7 @@ import {
 } from './fixtures.review'
 import { listOf, recordOf } from '../hooks/json'
 import { MIN_SHIPGATE_VERSION, isoTime, streamName } from '../hooks/journal'
+import { clock as localClock } from '../hooks/position'
 import { decodeReviewReturn, decodeReviewState, decodeStoredBoards, encodeStoredBoards, findingPrompt, roundId, toReviewBoard } from '../hooks/review'
 import type { ReviewState } from '../types'
 
@@ -2947,7 +2948,7 @@ describe('register', () => {
     })
   })
 
-  describe('the context line (#85, HUD ADR 0012)', () => {
+  describe('the context line (#85, HUD ADR 0012; the line under the prompt an alarm since #141, HUD ADR 0013)', () => {
     /** The example journal with shipgate 0.56.0's `settings.handoff`: the cap 500k. */
     const CAPPED = withHandoff(statusOver([EXAMPLE_FEATURE]), 500000)
     const NO_CONTEXT_YET = 'context - · cap 500k · window 1M'
@@ -2964,67 +2965,88 @@ describe('register', () => {
       return { ...engine, ...usage, ...journal }
     }
 
-    test('a journaled project sets the line after detection, from one plain usage read: context - before the first response', async ($, on) => {
+    /** The pane's header line as drawn, with its colour; undefined when the pane draws none. */
+    const headerOf = async ($: Engine): Promise<{ text: string; color: unknown } | undefined> => {
+      const pane = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...PANE })
+      const found = await pane.find({ type: 'Text', text: /^(context |5h |7d |spend )/ })
+      await pane.unmount()
+      return found === undefined ? undefined : { text: found.text, color: found.props.color }
+    }
+
+    test('under the cap a journaled project sets no line under the prompt: the first sync of a module load clears once (a line an earlier version pinned goes), from one plain usage read; the pane header shows context -', async ($, on) => {
       const { statuses, usageReads } = await cappedSession($, on)
-      expect(statuses).toEqual([NO_CONTEXT_YET])
+      expect(statuses).toEqual([undefined])
       expect(usageReads.length).toBe(1)
       // the plain call: no breakdown asked, so the read costs nothing
       expect(usageReads.every(args => args.breakdown === undefined)).toBe(true)
+      expect(await headerOf($)).toEqual({ text: NO_CONTEXT_YET, color: 'text' })
     })
 
-    test('a measure event sets the numbers, past the cap reads past cap, and the pane header repeats the line, in the warning colour past it', async ($, on) => {
+    test('a measure event moves the pane header; past the cap one figure write sets the line under the prompt and the warning header', async ($, on) => {
       const { statuses, measured } = await cappedSession($, on)
       await $.session.measure(measureOf({ tokens: 312345, window: 1000000 }))
-      expect(statuses.at(-1)).toBe(UNDER)
+      expect(statuses).toEqual([undefined])
+      expect(await headerOf($)).toEqual({ text: UNDER, color: 'text' })
       expect(await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }))).toEqual({ changed: ['context'] })
-      expect(statuses).toEqual([NO_CONTEXT_YET, UNDER, PAST])
+      expect(statuses).toEqual([undefined, PAST])
       expect(measured.length).toBe(2)
+      expect(await headerOf($)).toEqual({ text: PAST, color: 'warning' })
       const pane = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...PANE })
-      expect((await pane.find({ type: 'Text', text: PAST }))?.props.color).toBe('warning')
       expect(await pane.find({ type: 'Text', text: EXAMPLE_PLAN })).toBeDefined()
       await pane.unmount()
     })
 
-    test('an unchanged text is not set again: the same figures, a count that rounds to the same label, a rate-limit event, a refresh, a tick', async ($, on) => {
-      const { statuses, clock } = await cappedSession($, on, () => usageOf(312345))
-      expect(statuses).toEqual([UNDER])
+    test('back under the cap the line is cleared once; the header stays', async ($, on) => {
+      const { statuses } = await cappedSession($, on, () => usageOf(612000))
+      expect(statuses).toEqual([undefined, PAST])
       await $.session.measure(measureOf({ tokens: 312345, window: 1000000 }))
-      await $.session.measure(measureOf({ tokens: 312400, window: 1000000 }))
-      await $.session.measure({ context: { tokens: 312400, window: 1000000 }, rateLimits: [], changed: ['rateLimits'] })
+      await $.session.measure(measureOf({ tokens: 300000, window: 1000000 }))
+      expect(statuses).toEqual([undefined, PAST, undefined])
+      expect(await headerOf($)).toEqual({ text: 'context 300k · cap 500k · window 1M', color: 'text' })
+    })
+
+    test('an unchanged text is not set again: the same figures, a count that rounds to the same label, a rate-limit event, a refresh, a tick', async ($, on) => {
+      const { statuses, clock } = await cappedSession($, on, () => usageOf(612000))
+      expect(statuses).toEqual([undefined, PAST])
+      await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }))
+      await $.session.measure(measureOf({ tokens: 612400, window: 1000000 }))
+      await $.session.measure({ context: { tokens: 612400, window: 1000000 }, rateLimits: [], changed: ['rateLimits'] })
       await refreshByAppend($)
       await clock.advance(60_000)
-      expect(statuses).toEqual([UNDER])
+      expect(statuses).toEqual([undefined, PAST])
     })
 
     for (const [name, status] of [
       ['an older shipgate (no settings.handoff)', statusOver([EXAMPLE_FEATURE])],
       ['the handoff setting off (tokens null)', withHandoff(statusOver([EXAMPLE_FEATURE]), null)],
     ] as const) {
-      test(`${name}: the line has no cap part`, async ($, on) => {
+      test(`${name}: no line under the prompt, and a header with no cap part`, async ($, on) => {
         const { statuses } = engineWorld(on)
         usageWorld(on, () => usageOf(612000))
         journaledWorld(on, { status })
         await $.session.start(START)
-        expect(statuses).toEqual(['context 612k · window 1M'])
+        expect(statuses).toEqual([undefined])
+        expect(await headerOf($)).toEqual({ text: 'context 612k · window 1M', color: 'text' })
       })
     }
 
-    test('a measure event whose context has no tokens (a compaction) gives context -', async ($, on) => {
-      const { statuses } = await cappedSession($, on, () => usageOf(312345))
+    test('a measure event whose context has no tokens (a compaction) clears the line; the header reads context -', async ($, on) => {
+      const { statuses } = await cappedSession($, on, () => usageOf(612000))
       await $.session.measure(measureOf({ window: 1000000 }))
-      expect(statuses).toEqual([UNDER, NO_CONTEXT_YET])
+      expect(statuses).toEqual([undefined, PAST, undefined])
+      expect(await headerOf($)).toEqual({ text: NO_CONTEXT_YET, color: 'text' })
     })
 
     test('an unknown extra key in the usage answer or a measure event changes nothing', async ($, on) => {
-      const context = { tokens: 312345, window: 1000000, compactAt: 800000 }
-      const extra = { ...usageOf(312345), context, newFigure: { deep: [1] } }
+      const context = { tokens: 612000, window: 1000000, compactAt: 800000 }
+      const extra = { ...usageOf(612000), context, newFigure: { deep: [1] } }
       const { statuses } = await cappedSession($, on, () => extra)
       const event = { ...measureOf(context), newUnit: 'x' }
       await $.session.measure(event)
-      expect(statuses).toEqual([UNDER])
+      expect(statuses).toEqual([undefined, PAST])
     })
 
-    test('a status read that fails keeps the last cap; the line stays', async ($, on) => {
+    test('a status read that fails keeps the last cap; the line comes past it', async ($, on) => {
       let isFailing = false
       const { statuses } = engineWorld(on)
       usageWorld(on, () => usageOf(312345))
@@ -3035,30 +3057,30 @@ describe('register', () => {
       isFailing = true
       await refreshByAppend($)
       await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }))
-      expect(statuses).toEqual([UNDER, PAST])
+      expect(statuses).toEqual([undefined, PAST])
     })
 
-    test('a rejected session.usage gives no line and no error; the band and the pane draw as before; a later measure event sets it', async ($, on) => {
+    test('a rejected session.usage gives no line, no header and no error; the band and the pane draw as before; a later measure event sets them', async ($, on) => {
       const { statuses } = await cappedSession($, on, () => 'usage unavailable')
-      expect(statuses).toEqual([])
+      expect(statuses).toEqual([undefined])
       const band = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...BAND })
       expect((await band.find({ type: 'Text', text: /feat\/example-stream/ }))?.text).toContain('implement')
       await band.unmount()
       const pane = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...PANE })
       expect(await pane.find({ type: 'Text', text: EXAMPLE_PLAN })).toBeDefined()
-      expect(await pane.find({ type: 'Text', text: /^context / })).toBeUndefined()
       await pane.unmount()
-      await $.session.measure(measureOf({ tokens: 312345, window: 1000000 }))
-      expect(statuses).toEqual([UNDER])
+      expect(await headerOf($)).toBeUndefined()
+      await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }))
+      expect(statuses).toEqual([undefined, PAST])
     })
 
     test('a measure event whose figures cannot be stored still passes on, with no error and no line', async ($, on) => {
       // the engine refuses every write of the figures; the usage read is refused too, so none comes before the event
       on('state.set', { key: 'context' }, async () => ({ deny: 'state refused' }))
       const { statuses, measured } = await cappedSession($, on, () => 'usage unavailable')
-      expect(await $.session.measure(measureOf({ tokens: 312345, window: 1000000 }))).toEqual({ changed: ['context'] })
+      expect(await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }))).toEqual({ changed: ['context'] })
       expect(measured.length).toBe(1)
-      expect(statuses).toEqual([])
+      expect(statuses).toEqual([undefined])
       // only the figures were refused: the view was written, and the band draws the stream
       const band = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...BAND })
       expect(await band.find({ type: 'Text', text: /feat\/example-stream/ })).toBeDefined()
@@ -3073,23 +3095,23 @@ describe('register', () => {
       journaledWorld(on, { status: CAPPED, sidecar: () => sidecar })
       appendWorld(on)
       await $.session.start(START)
-      expect(statuses).toEqual([PAST])
+      expect(statuses).toEqual([undefined, PAST])
       sidecar = NO_JOURNAL_SIDECAR
       await $.command.run(HUD_COMMAND)
-      expect(statuses).toEqual([PAST, undefined])
+      expect(statuses).toEqual([undefined, PAST, undefined])
       // Off: no second clear, no usage read, a measure event only passes on
       await $.command.run(HUD_COMMAND)
       await refreshByAppend($)
       await $.session.measure(measureOf({ tokens: 700000, window: 1000000 }))
-      expect(statuses).toEqual([PAST, undefined])
+      expect(statuses).toEqual([undefined, PAST, undefined])
       expect(usageReads.length).toBe(1)
       sidecar = SIDECAR
-      usage = usageOf(100000)
+      usage = usageOf(700000)
       await $.command.run(HUD_COMMAND)
-      expect(statuses).toEqual([PAST, undefined, 'context 100k · cap 500k · window 1M'])
+      expect(statuses).toEqual([undefined, PAST, undefined, 'context 700k · past cap 500k · window 1M'])
     })
 
-    test('FR-005: after /clear the line comes back from a fresh usage read, never with the old session\'s figures', async ($, on) => {
+    test('FR-005: after /clear the line comes from a fresh usage read, never with the old session\'s figures', async ($, on) => {
       let usage = usageOf(612000)
       const { statuses, moveSession } = engineWorld(on)
       const { reset } = stateWorld(on)
@@ -3097,14 +3119,14 @@ describe('register', () => {
       const { usageReads } = usageWorld(on, () => usage)
       journaledWorld(on, { status: CAPPED })
       await $.session.start(START)
-      expect(statuses).toEqual([PAST])
+      expect(statuses).toEqual([undefined, PAST])
       moveSession('session-b')
       reset()
       usage = usageOf(null)
       await $.classic.SessionStart({ source: 'clear' })
       expect(usageReads.length).toBe(2)
-      expect(statuses.at(-1)).toBe(NO_CONTEXT_YET)
-      expect(statuses.slice(1).some(text => text?.includes('612k'))).toBe(false)
+      expect(statuses).toEqual([undefined, PAST, undefined])
+      expect(await headerOf($)).toEqual({ text: NO_CONTEXT_YET, color: 'text' })
     })
 
     // FR-010: no line, no figure, no process where there is no journal; a session with no surface shows nothing
@@ -3117,7 +3139,7 @@ describe('register', () => {
       await $.command.run(HUD_COMMAND)
       await refreshByAppend($)
       await $.prompt.submit({ text: 'go on', origin: { kind: 'composer' }, wait: false })
-      expect(await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }))).toEqual({ changed: ['context'] })
+      expect(await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }, [{ kind: 'five_hour', percentUsed: 100 }]))).toEqual({ changed: ['context', 'rateLimits'] })
       await clock.advance(60_000)
       expect(statuses).toEqual([])
       expect(usageReads).toEqual([])
@@ -3151,39 +3173,39 @@ describe('register', () => {
     // FR-004 after a compaction: the engine raises no session.measure for one, and the
     // session.compact hook never reaches a user mod, so each clock tick reads the usage again
     describe('at a clock tick', () => {
-      const LINE_47K = 'context 47k · cap 500k · window 1M'
-
-      test('a compaction with no measure event (the usage answer loses its tokens): the next tick reads the usage once, and the line reads context -', async ($, on) => {
-        let usage = usageOf(47000)
+      test('a compaction with no measure event (the usage answer loses its tokens): the next tick reads the usage once, clears the line, and the header reads context -', async ($, on) => {
+        let usage = usageOf(612000)
         const { statuses, usageReads, clock } = await cappedSession($, on, () => usage)
-        expect(statuses).toEqual([LINE_47K])
+        expect(statuses).toEqual([undefined, PAST])
         usage = usageOf(null)
         await clock.advance(60_000)
         expect(usageReads.length).toBe(2)
         // the plain call: no breakdown asked, so the read costs nothing
         expect(usageReads.every(args => args.breakdown === undefined)).toBe(true)
-        expect(statuses).toEqual([LINE_47K, NO_CONTEXT_YET])
+        expect(statuses).toEqual([undefined, PAST, undefined])
+        expect(await headerOf($)).toEqual({ text: NO_CONTEXT_YET, color: 'text' })
       })
 
       test('unchanged figures: each tick reads the usage once and sets nothing', async ($, on) => {
-        const { statuses, usageReads, clock } = await cappedSession($, on, () => usageOf(312345))
-        expect(statuses).toEqual([UNDER])
+        const { statuses, usageReads, clock } = await cappedSession($, on, () => usageOf(612000))
+        expect(statuses).toEqual([undefined, PAST])
         await clock.advance(60_000)
         expect(usageReads.length).toBe(2)
         await clock.advance(60_000)
         expect(usageReads.length).toBe(3)
-        expect(statuses).toEqual([UNDER])
+        expect(statuses).toEqual([undefined, PAST])
       })
 
-      test('a rejected usage read: no line and no error; the tick still refreshes, and the band draws', async ($, on) => {
-        let usage: SessionUsage | string = usageOf(47000)
+      test('a rejected usage read: the line cleared, no header and no error; the tick still refreshes, and the band draws', async ($, on) => {
+        let usage: SessionUsage | string = usageOf(612000)
         const { statuses, usageReads, runs, clock } = await cappedSession($, on, () => usage)
         const before = statusRuns(runs).length
         usage = 'usage unavailable'
         await clock.advance(60_000)
         expect(usageReads.length).toBe(2)
         expect(statusRuns(runs).length).toBe(before + 1)
-        expect(statuses).toEqual([LINE_47K, undefined])
+        expect(statuses).toEqual([undefined, PAST, undefined])
+        expect(await headerOf($)).toBeUndefined()
         const band = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...BAND })
         expect((await band.find({ type: 'Text', text: /feat\/example-stream/ }))?.text).toContain('implement')
         await band.unmount()
@@ -3192,30 +3214,95 @@ describe('register', () => {
       test('a tick that runs a due detection (a session change) reads the usage once, at the detection', async ($, on) => {
         const { statuses, moveSession, clock } = engineWorld(on)
         const { reset } = stateWorld(on)
-        const { usageReads } = usageWorld(on, () => usageOf(47000))
+        const { usageReads } = usageWorld(on, () => usageOf(612000))
         journaledWorld(on, { status: CAPPED })
         await $.session.start(START)
         moveSession('session-b')
         reset()
         await clock.advance(60_000)
         expect(usageReads.length).toBe(2)
-        expect(statuses.at(-1)).toBe(LINE_47K)
+        expect(statuses.at(-1)).toBe(PAST)
       })
 
       test('in Off: a tick reads no usage, sets no line and runs no process', async ($, on) => {
         let sidecar: unknown = SIDECAR
         const { statuses, clock } = engineWorld(on)
-        const { usageReads } = usageWorld(on, () => usageOf(47000))
+        const { usageReads } = usageWorld(on, () => usageOf(612000))
         const { runs } = journaledWorld(on, { status: CAPPED, sidecar: () => sidecar })
         await $.session.start(START)
         sidecar = NO_JOURNAL_SIDECAR
         await $.command.run(HUD_COMMAND)
-        expect(statuses).toEqual([LINE_47K, undefined])
+        expect(statuses).toEqual([undefined, PAST, undefined])
         const ran = runs.length
         await clock.advance(60_000)
         expect(usageReads.length).toBe(1)
-        expect(statuses).toEqual([LINE_47K, undefined])
+        expect(statuses).toEqual([undefined, PAST, undefined])
         expect(runs.length).toBe(ran)
+      })
+    })
+
+    describe('the usage windows (#141, HUD ADR 0013)', () => {
+      /** The engine's clock starts at 0: a reset 30 s on, as the pane writes it in the local zone. */
+      const RESET_MS = 30_000
+      const RESET_TIME = localClock(must(isoTime(new Date(RESET_MS).toISOString())))
+      const WINDOWS = [
+        { kind: 'seven_day', percentUsed: 15.5, resetsAt: new Date(RESET_MS + 86_400_000).toISOString() },
+        { kind: 'five_hour', percentUsed: 62, resetsAt: new Date(RESET_MS).toISOString() },
+      ]
+
+      test('a usage read with windows: the pane header shows them after the context part; no line under the prompt', async ($, on) => {
+        const { statuses } = await cappedSession($, on, () => usageOf(312345, 1000000, WINDOWS))
+        expect(statuses).toEqual([undefined])
+        expect(await headerOf($)).toEqual({ text: `${UNDER} · 5h 62% (resets ${RESET_TIME}) · 7d 15%`, color: 'text' })
+      })
+
+      test('a measure event that moves a window moves the header; a full window warns in the header and sets no line', async ($, on) => {
+        const { statuses } = await cappedSession($, on, () => usageOf(312345))
+        expect(await headerOf($)).toEqual({ text: UNDER, color: 'text' })
+        await $.session.measure(measureOf({ tokens: 312345, window: 1000000 }, [{ kind: 'five_hour', percentUsed: 63 }]))
+        expect(await headerOf($)).toEqual({ text: `${UNDER} · 5h 63%`, color: 'text' })
+        await $.session.measure(measureOf({ tokens: 312345, window: 1000000 }, [{ kind: 'five_hour', percentUsed: 100 }]))
+        expect(await headerOf($)).toEqual({ text: `${UNDER} · 5h 100%`, color: 'warning' })
+        expect(statuses).toEqual([undefined])
+      })
+
+      test('a refused header or usage write does not hold the line under the prompt', async ($, on) => {
+        on('state.set', { key: ['header', 'usage'] }, async () => ({ deny: 'state refused' }))
+        const { statuses } = await cappedSession($, on, () => usageOf(312345, 1000000, WINDOWS))
+        await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }, [{ kind: 'five_hour', percentUsed: 70 }]))
+        expect(statuses).toEqual([undefined, PAST])
+      })
+
+      test('a reset that passes reads 5h - after one tick, with no new reading', async ($, on) => {
+        const { usageReads, clock } = await cappedSession($, on, () => usageOf(312345, 1000000, WINDOWS))
+        await clock.advance(60_000)
+        expect(usageReads.length).toBe(2)
+        expect(await headerOf($)).toEqual({ text: `${UNDER} · 5h - · 7d 15%`, color: 'text' })
+      })
+
+      test('an empty list: no usage part, never 0%; windows with no context figures show alone', async ($, on) => {
+        await cappedSession($, on, () => usageOf(312345))
+        expect(await headerOf($)).toEqual({ text: UNDER, color: 'text' })
+        // a context with no window gives no context figures
+        await $.session.measure({ context: { window: 0 }, rateLimits: [{ kind: 'seven_day', percentUsed: 15 }], changed: ['rateLimits'] })
+        expect(await headerOf($)).toEqual({ text: '7d 15%', color: 'text' })
+      })
+
+      test('the view turning Off drops the windows: back in a project with no window, the header has no usage part', async ($, on) => {
+        let sidecar: unknown = SIDECAR
+        let usage: SessionUsage | string = usageOf(312345, 1000000, WINDOWS)
+        engineWorld(on)
+        usageWorld(on, () => usage)
+        journaledWorld(on, { status: CAPPED, sidecar: () => sidecar })
+        appendWorld(on)
+        await $.session.start(START)
+        expect((await headerOf($))?.text).toContain('5h 62%')
+        sidecar = NO_JOURNAL_SIDECAR
+        await $.command.run(HUD_COMMAND)
+        sidecar = SIDECAR
+        usage = 'usage unavailable'
+        await $.command.run(HUD_COMMAND)
+        expect(await headerOf($)).toBeUndefined()
       })
     })
   })

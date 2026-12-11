@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: The session's context line, and its maximum in the journal"
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-11
 tags:
   - prd
   - shipgate-hud
@@ -12,6 +12,8 @@ issue: "#85 (https://github.com/worm2fed/pandora/issues/85)"
 worklog: "./hud-context.worklog.md"
 related:
   - "../adr/0012-the-context-line-reads-the-mod-runtime.md"
+  - "../adr/0013-the-usage-windows-join-the-pane-header.md"
+  - "./hud-usage-windows.md"
   - "../../../shipgate/docs/adr/0051-a-session-records-its-maximum-context-at-its-end.md"
   - "../../../shipgate/docs/adr/0022-the-context-nudge-rides-the-posttooluse-bash-hook.md"
 ---
@@ -65,19 +67,30 @@ the context once at a boundary and stores nothing.
   shows one status line under the prompt: `context 312k · cap 500k · window 1M`. The first
   number is the context the session's last main-thread response was answered over. The
   second is the handoff cap. The third is the context window of the session's model.
+  (Amended 2026-12-11 by #141: the pane's header shows this line at all times; the line under
+  the prompt shows only at or past the cap, FR-002. HUD ADR 0013; PRD `hud-usage-windows`
+  FR-010.)
 - **FR-002** — When the context reaches the cap (context ≥ cap), the line reads
-  `context 612k · past cap 500k · window 1M`.
+  `context 612k · past cap 500k · window 1M`. (Amended 2026-12-11 by #141: this is the only
+  form under the prompt, drawn by the engine with its warning mark, name and colour; HUD ADR
+  0013.)
 - **FR-003** — When the `handoff` setting is `off`, or the shipgate in use does not report
-  the cap, the line has no cap part: `context 312k · window 1M`.
+  the cap, the line has no cap part: `context 312k · window 1M`. (Amended 2026-12-11 by #141:
+  in the pane's header only; with no cap there is never a line under the prompt. HUD ADR
+  0013.)
 - **FR-004** — Before the first response of the live window (a fresh session, or within one
   60 s clock period after a compaction), the context part is `context -`:
   `context - · cap 500k · window 1M`. (Amended 2026-12-10: the engine fires no measure for a
   compaction and passes `session.compact` past user mods; HUD ADR 0012, amendment.)
+  (Amended 2026-12-11 by #141: in the pane's header only; `context -` is never past the cap,
+  so it sets no line under the prompt. HUD ADR 0013.)
 - **FR-005** — The line follows the session: it changes after each main-thread turn, so it is
   at most one main-thread API response old, or one 60 s clock period after a compaction. It
   never shows a figure of another session.
 - **FR-006** — The pane's header repeats the line. Past the cap, the pane draws it in the
-  warning colour.
+  warning colour. (Amended 2026-12-11 by #141: the header carries the line at all times, then
+  the usage windows; it also takes the warning colour when a window is at 100% or more. HUD
+  ADR 0013; PRD `hud-usage-windows` FR-001, FR-009.)
 - **FR-007** — Numbers read as thousands with `k` under a million and as millions with `M`
   from a million, rounded: `312k`, `1M`, `1.2M`.
 - **FR-008** — shipgate computes the cap. `journal.py status --json` reports the resolved
@@ -115,9 +128,13 @@ the context once at a boundary and stores nothing.
 
 - **SC-001** — In a live interactive session of a journaled project, the status line shows
   the three numbers after the first response. The context number equals the number the
-  handoff nudge measures from the transcript for the same response.
+  handoff nudge measures from the transcript for the same response. (Amended 2026-12-11 by
+  #141: the pane's header shows the three numbers; the line under the prompt shows them only
+  past the cap.)
 - **SC-002** — Every form of FR-001 to FR-004 and FR-006 has a view test that draws it, and a
-  live session shows the line under the cap and `-` after `/compact`.
+  live session shows the line under the cap and `-` after `/compact`. (Amended 2026-12-11 by
+  #141: the view tests draw these forms in the pane's header, and `promptLineOf` for the line
+  under the prompt; the live check reads the header.)
 - **SC-003** — In a project with no journal, a test shows that the HUD sets no status line
   and runs no process, and that the shipgate hook reads no transcript and starts no process.
 - **SC-004** — In a journaled project, the session end with a 30 MB transcript takes at most

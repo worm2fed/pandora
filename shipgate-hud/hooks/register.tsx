@@ -23,6 +23,7 @@ import type {
   IsoTime,
   OpenRound,
   OutdatedSign,
+  PaneHeader,
   Position,
   ReadFailure,
   RefreshFailure,
@@ -32,6 +33,9 @@ import type {
   RunFailure,
   StreamName,
   Tab,
+  UsageKind,
+  UsageReading,
+  UsageWindows,
 } from '../types'
 import { type Result, absurd, err, ok, parseJson, recordOf, stringOf } from './json'
 import {
@@ -51,6 +55,7 @@ import {
   decodeStatus,
   isoTime,
   sidecarVersionOf,
+  usageWindowsOf,
 } from './journal'
 import { type MarkdownFile, type PositionInputs, matchesHome, parseAdr, toPosition } from './position'
 import {
@@ -107,7 +112,7 @@ import {
   toReviewBoard,
   withRestored,
 } from './review'
-import { PANE_ID, bandOf, contextLineOf, paneOf } from './views'
+import { PANE_ID, USAGE_ORDER, bandOf, contextLineOf, paneHeaderOf, paneOf, promptLineOf } from './views'
 import type { Actions, PaneState, Ui } from './views'
 
 export const SIDECAR = '.claude/shipgate.json'
@@ -823,6 +828,9 @@ const boundStreamOf = (shown: HudView): StreamName | null => (shown.kind === 'Bo
 /** The view before the first refresh, and after a project loses its sidecar. */
 const OFF: HudView = { kind: 'Off' }
 
+/** No usage window: none read yet, off a subscription, or the view `Off` (HUD ADR 0013). */
+const NO_WINDOWS: UsageWindows = {}
+
 const view = atom({ plugin: 'shipgate-hud', key: 'view' } as const, OFF, { shape: 'shipgate-hud.view-v6' })
 const tab = atom({ plugin: 'shipgate-hud', key: 'tab' } as const, null)
 const designOpen = atom({ plugin: 'shipgate-hud', key: 'designOpen' } as const, null)
@@ -830,6 +838,8 @@ const review = atom({ plugin: 'shipgate-hud', key: 'review' } as const, EMPTY_RE
 const sidecarVersion = atom({ plugin: 'shipgate-hud', key: 'sidecarVersion' } as const, null)
 const context = atom({ plugin: 'shipgate-hud', key: 'context' } as const, null, { shape: 'shipgate-hud.context-v1' })
 const cap = atom({ plugin: 'shipgate-hud', key: 'cap' } as const, UNKNOWN_CAP, { shape: 'shipgate-hud.cap-v1' })
+const usage = atom({ plugin: 'shipgate-hud', key: 'usage' } as const, NO_WINDOWS, { shape: 'shipgate-hud.usage-v1' })
+const header = atom({ plugin: 'shipgate-hud', key: 'header' } as const, null, { shape: 'shipgate-hud.header-v1' })
 
 const JOURNAL_APPEND = /journal\.py\b[\s\S]*\bappend\b/
 
@@ -900,8 +910,10 @@ let slot: RefreshSlot = IDLE
 let detection: Detection = NEVER_DETECTED
 // the 60 s clock: started once per module load, by the first detection that finds the project
 let isTicking = false
-// the status line's text as last set (HUD ADR 0012); undefined: none on screen
-let statusText: string | undefined = undefined
+// the line under the prompt as last set (HUD ADR 0012, 0013): only at or past the cap;
+// undefined: none on screen; null: not known in this module load, so the first sync outside
+// `Off` sets or clears it (a line an earlier load or version pinned may still be on screen)
+let statusText: string | undefined | null = null
 
 /** Does the session draw anywhere? Read at each hook, never cached (D5): empty in a plain -p run. */
 const isDrawing = async ($: Engine): Promise<boolean> => (await $.session.surfaces()).length > 0
@@ -1156,8 +1168,9 @@ async function refresh($: Engine): Promise<Refreshed> {
 }
 
 // ---------------------------------------------------------------------------------------
-// The context line (HUD ADR 0012): the engine's figures, the cap from the status brief, and
-// the status line under the prompt. Numbers only; nothing is written outside $.state.
+// The context line (HUD ADR 0012) and the usage windows (HUD ADR 0013): the engine's figures,
+// the cap from the status brief, the pane's header and the line under the prompt. Numbers
+// only; nothing is written outside $.state.
 // ---------------------------------------------------------------------------------------
 
 /** Are two caps the same cap? */
@@ -1167,46 +1180,87 @@ const isSameCap = (a: HandoffCap, b: HandoffCap): boolean => (a.kind === 'Tokens
 const isSameFigures = (a: ContextFigures | null, b: ContextFigures | null): boolean =>
   a === null || b === null ? a === b : a.tokens === b.tokens && a.window === b.window
 
+/** Are two readings of one window the same, or both absent? */
+const isSameReading = (a: UsageReading | undefined, b: UsageReading | undefined): boolean =>
+  a === undefined || b === undefined ? a === b : a.percent === b.percent && a.resetsAt === b.resetsAt
+
+/** Are two window values the same windows, kind by kind? */
+const isSameWindows = (a: UsageWindows, b: UsageWindows): boolean => USAGE_ORDER.every((kind: UsageKind) => isSameReading(a[kind], b[kind]))
+
+/** Has the value any window? */
+const hasWindows = (windows: UsageWindows): boolean => USAGE_ORDER.some(kind => windows[kind] !== undefined)
+
+/** Are two header values the same header? */
+const isSameHeader = (a: PaneHeader | null, b: PaneHeader | null): boolean =>
+  a === null || b === null ? a === b : a.text === b.text && a.isWarning === b.isWarning
+
+/** One reading of the engine's usage: the context figures (null: none) and the usage windows (`{}`: none). */
+interface EngineReading {
+  readonly figures: ContextFigures | null
+  readonly windows: UsageWindows
+}
+
+/** A rejected read, or none: no figures and no window. */
+const NO_READING: EngineReading = { figures: null, windows: NO_WINDOWS }
+
+/** The reading in a usage answer or a `session.measure` event, read tolerantly (`contextFiguresOf`, `usageWindowsOf`). */
+const readingOf = (raw: unknown): EngineReading => ({ figures: contextFiguresOf(raw), windows: usageWindowsOf(raw) })
+
 /** A decoded brief's cap, written only when it changed; the refresh draws the line at its end (`syncLine`). */
 async function noteCap($: Engine, next: HandoffCap): Promise<void> {
   if (!isSameCap(await read($, cap), next)) await update($, cap, () => next)
 }
 
-/** The engine's figures (null: none), written only when they changed; then the line. */
-async function noteFigures($: Engine, figures: ContextFigures | null): Promise<void> {
-  if (!isSameFigures(await read($, context), figures)) await update($, context, () => figures)
+/** A reading's figures and windows, each written only when it changed; then the line. */
+async function noteReading($: Engine, reading: EngineReading): Promise<void> {
+  if (!isSameFigures(await read($, context), reading.figures)) await update($, context, () => reading.figures)
+  if (!isSameWindows(await read($, usage), reading.windows)) await settle(() => update($, usage, () => reading.windows))
   await syncLine($)
 }
 
 /**
- * The figures read from the engine, at a detection that found a project and at each clock
- * tick (`tick`), while the view is not `Off` (FR-010): the plain call, no breakdown, so it
- * costs nothing. A rejection, or an engine without the call, gives no figures: no line and no
- * error (FR-011).
+ * The figures and the windows read from the engine, at a detection that found a project and
+ * at each clock tick (`tick`), while the view is not `Off` (FR-010): the plain call, no
+ * breakdown, so it costs nothing. A rejection, or an engine without the call, gives no
+ * figures and no window: no line and no error (FR-011).
  */
 async function readUsage($: Engine): Promise<void> {
   if (!(await isJournaled($))) return
-  const usage = await settle(() => $.session.usage())
-  await noteFigures($, usage.ok ? contextFiguresOf(usage.value) : null)
+  const answer = await settle(() => $.session.usage())
+  await noteReading($, answer.ok ? readingOf(answer.value) : NO_READING)
 }
 
-/** A `session.measure` event's figures, kept while the view is not `Off`; in `Off` only the view is read (FR-010). */
+/** A `session.measure` event's reading, kept while the view is not `Off`; in `Off` only the view is read (FR-010). */
 async function noteMeasure($: Engine, e: unknown): Promise<void> {
-  if (await isJournaled($)) await noteFigures($, contextFiguresOf(e))
+  if (await isJournaled($)) await noteReading($, readingOf(e))
 }
 
 /**
- * The status line from the view, the figures and the cap (`contextLineOf`): set only when its
- * text changed (`statusText`), cleared once when there is none. In `Off` there is none and the
- * figures are dropped (FR-010). `$.ui.status` is synchronous: a throw sets nothing (FR-011).
+ * The pane's header and the line under the prompt from the view, the figures, the windows and
+ * the cap; the context line is built once (`contextLineOf`). The header (`paneHeaderOf`, with
+ * the clock's time for the reset times) is written only when it changed, so the pane redraws
+ * on a visible change only; a failed clock read keeps the last header, and a refused write
+ * stops nothing. The line under the prompt (`promptLineOf`), synced first, shows only at or
+ * past the cap; it is set only when its text changed (`statusText`), cleared once when there
+ * is none, and set or cleared at the first sync of a module load. In `Off` there is neither, the figures and the windows are dropped (FR-010),
+ * and neither the clock nor `$.ui.status` is called unless a line is on screen.
+ * `$.ui.status` is synchronous: a throw sets nothing (FR-011).
  */
 async function syncLine($: Engine): Promise<void> {
-  const shown = await read($, view)
-  if (shown.kind === 'Off' && (await read($, context)) !== null) await update($, context, () => null)
-  const line = shown.kind === 'Off' ? null : contextLineOf(await read($, context), await read($, cap))
-  const text = line === null ? undefined : line.text
-  if (text === statusText) return
-  if (settleSync(() => $.ui.status(text)).ok) statusText = text
+  const isOff = (await read($, view)).kind === 'Off'
+  if (isOff && (await read($, context)) !== null) await update($, context, () => null)
+  if (isOff && hasWindows(await read($, usage))) await update($, usage, () => NO_WINDOWS)
+  const figures = isOff ? null : await read($, context)
+  const windows = isOff ? NO_WINDOWS : await read($, usage)
+  const line = contextLineOf(figures, await read($, cap))
+  // the alarm first: a refused header write must not hold the line under the prompt
+  const text = promptLineOf(line) ?? undefined
+  if (text !== statusText && !(isOff && statusText === null) && settleSync(() => $.ui.status(text)).ok) statusText = text
+  // the clock is read only for reset times; a failed read keeps the last header
+  const clockRead = hasWindows(windows) ? await settle(() => $.clock.now()) : null
+  if (clockRead !== null && !clockRead.ok) return
+  const nextHeader = isOff ? null : paneHeaderOf(line, windows, clockRead === null ? 0 : clockRead.value)
+  if (!isSameHeader(await read($, header), nextHeader)) await settle(() => update($, header, () => nextHeader))
 }
 
 /**
@@ -1830,8 +1884,7 @@ export const register: Register = (on, options) => {
       columns: e.props.bodyColumns,
       review: decodeReviewState(await read($, review)),
       sidecarVersion: await read($, sidecarVersion),
-      context: await read($, context),
-      cap: await read($, cap),
+      header: await read($, header),
     }
     return paneOf(uiOf($, e), shown, state, actionsOf($, shown, state.review))
   })
