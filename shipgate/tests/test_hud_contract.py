@@ -347,6 +347,19 @@ def build_golden() -> tuple:
     return status, position, set(stamps.values())
 
 
+# The `status --json` scenario that the golden file also prints as an older shipgate
+# printed it.
+OLDER_STATUS_RUN = "branch"
+
+
+def without_handoff(brief: dict) -> dict:
+    """BRIEF as a shipgate from before `settings.handoff` (#85) prints it, for the HUD's
+    "no cap" case. Derived from the same run, so the two briefs differ in that key only."""
+    older = json.loads(json.dumps(brief))
+    del older["settings"]["handoff"]
+    return older
+
+
 def render_golden(status: dict, position: dict) -> str:
     def literal(value) -> str:
         return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False)
@@ -362,6 +375,11 @@ def render_golden(status: dict, position: dict) -> str:
         "",
         "/** `status --json`, by scenario (the flags are in test_hud_contract.py). */",
         f"export const STATUS_GOLDEN = {literal(status)} as const",
+        "",
+        f"/** `STATUS_GOLDEN.{OLDER_STATUS_RUN}` as a shipgate from before "
+        "`settings.handoff` prints it: no cap. */",
+        "export const STATUS_GOLDEN_WITHOUT_HANDOFF = "
+        f"{literal(without_handoff(status[OLDER_STATUS_RUN]))} as const",
         "",
         "/** `position --stream <s> --json`, by scenario. */",
         f"export const POSITION_GOLDEN = {literal(position)} as const",
@@ -426,6 +444,18 @@ class TestHudContract(unittest.TestCase):
         currents = {f["stream"]: f["current"] for f in self.status["all"]["features"]}
         self.assertIsNone(currents[STARTED])
         self.assertTrue(currents[NAMED]["implied"])
+
+    def test_the_status_runs_cover_the_handoff_cap(self):
+        """#85 (HUD ADR 0012 §2): every brief carries `settings.handoff.tokens`; the
+        older brief is the same brief without `settings.handoff`."""
+        for name, brief in self.status.items():
+            with self.subTest(scenario=name):
+                self.assertEqual(brief["settings"]["handoff"]["tokens"], 500000)
+        older = without_handoff(self.status[OLDER_STATUS_RUN])
+        self.assertNotIn("handoff", older["settings"])
+        self.assertEqual(dict(older, settings=None),
+                         dict(self.status[OLDER_STATUS_RUN], settings=None))
+        self.assertIn("handoff", self.status[OLDER_STATUS_RUN]["settings"])
 
     def test_the_position_runs_cover_every_field(self):
         flow = self.position["flow"]

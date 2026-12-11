@@ -16,6 +16,7 @@ from .text import _clip, _one_line, _round_label, _short_ts, _string_list, _stri
 from .project import (
     _config_files, _config_label, project_settings, require_setting, setting_source,
 )
+from .settings import handoff_tokens
 from .store import Event, read_events
 from .fold import _newest_string, pull_request
 from .artifacts import _safe_ref
@@ -376,26 +377,6 @@ def render_handoff(doc: HandoffDoc) -> str:
 # The context nudge (ADR 0022): the line the PostToolUse hook adds after a phase
 # boundary, past the handoff threshold. The hook measures; this decides.
 NUDGE_EVENTS = ("design-committed", "review-verdict")
-DEFAULT_HANDOFF_TOKENS = 500_000
-_THRESHOLD_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*([km]?)$")
-
-
-def parse_handoff_threshold(value: Optional[str]) -> Optional[int]:
-    """The handoff threshold a `handoff` value names, in tokens; None for `off`.
-
-    `500k`, `1m`, `1.5m` and `250000` read as written, backticks and case ignored. An
-    empty, zero, negative or unreadable value falls back to the default: a nudge too
-    many costs a line, a nudge lost costs the context it was meant to save.
-    """
-    text = (value or "").strip().strip("`").strip().lower()
-    if text == "off":
-        return None
-    match = _THRESHOLD_RE.match(text)
-    if match is None:
-        return DEFAULT_HANDOFF_TOKENS
-    scale = {"": 1, "k": 1_000, "m": 1_000_000}[match.group(2)]
-    tokens = int(float(match.group(1)) * scale)
-    return tokens if tokens > 0 else DEFAULT_HANDOFF_TOKENS
 
 
 def handoff_threshold(project_dir: Path, start: Optional[Path] = None) -> Optional[int]:
@@ -405,8 +386,7 @@ def handoff_threshold(project_dir: Path, start: Optional[Path] = None) -> Option
     the default. A settings file may hold an integer (``300000``) or a string
     (``"500k"``); a legacy ``## Session`` `Handoff:` line still counts.
     """
-    value = project_settings(project_dir, start).value("handoff")
-    return parse_handoff_threshold(None if value is None else str(value))
+    return handoff_tokens(project_settings(project_dir, start).value("handoff"))
 
 
 def _tokens_label(tokens: int) -> str:

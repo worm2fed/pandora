@@ -2,6 +2,44 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.13.0 — a context line under the prompt: the context, the handoff cap and the window (#85).
+
+**The context line (HUD ADR 0012).** On 2026-12-06 a long session reached 1% of its context
+window left, and nothing on screen said so. The HUD now pins one status line under the
+prompt in every session of a journaled project, bound to a stream or not:
+- under the cap: `context 312k · cap 500k · window 1M`;
+- at or past the cap (context ≥ cap, as shipgate's nudge decides): `context 612k · past cap
+  500k · window 1M`;
+- `handoff` set to `off`, or a shipgate older than 0.56.0: `context 312k · window 1M`;
+- before the first response of the live window (a fresh session, or right after a
+  compaction): `context - · cap 500k · window 1M`.
+
+Numbers read as `k` under a million and as `M` from a million, rounded first: `999,600` is
+`1M`, `1,200,000` is `1.2M`. The pane's header repeats the line in every view but `Off`, in
+the warning colour past the cap. The band does not change.
+
+**Where the numbers come from.** The context and the window come from Claude Code itself:
+`$.session.usage()` at each detection, then the `session.measure` hook after each
+main-thread turn. The engine fires no measure for a compaction, and it passes
+`session.compact` past user mods, so the HUD also reads the usage on its 60 s clock: after a
+compaction the line shows `context -` within 60 s, and in a normal session nothing changes.
+So the number is at most one main-thread response old, or 60 s after a compaction, and the
+window is the one of the session's model. The HUD reads only `context.tokens` and
+`context.window` and ignores every other key. The cap comes from `journal.py status --json`
+(`settings.handoff.tokens`, shipgate 0.56.0), decoded strictly: an integer above 0 is the
+cap, `null` is `off`, an absent key is an older shipgate (no cap part), and any other value
+is a shape error. The HUD parses no setting text.
+
+**Numbers only, and no cost without a journal.** For the line, the HUD reads no transcript
+and writes no file, no store entry and no journal row; it keeps the numbers in memory. The
+line is set only when its text changes. In a project with no sidecar, or one whose sidecar
+says `"db": null`, the HUD sets no line, keeps no number and runs no process. A
+`session.measure` event there only passes on. When Claude Code cannot report the numbers,
+there is no line and no error; the band, the pane and the publish gate work as before.
+
+**The dependency stays `shipgate >=0.32.0`.** An older shipgate gives no cap, and the line
+leaves the cap part out.
+
 v0.12.1 — the Review tab prints the verdict's own round, as `digest` does.
 
 **The round header printed the count of verdicts (#129).** A round without a board starts

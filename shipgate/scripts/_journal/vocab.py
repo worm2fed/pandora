@@ -153,6 +153,8 @@ VerifyOutcome = Literal["pass", "fail"]
 NoMatchCause = Literal["no-session", "no-log"]
 UnobservedCause = Literal["no-session", "no-log", "unmatched"]
 ReviewVerdict = Literal["ready", "not-ready"]
+# Why a session ended, as Claude Code's SessionEnd hook names it (ADR 0051).
+SessionEndReason = Literal["clear", "resume", "logout", "prompt_input_exit", "other"]
 # A `review-verdict`'s optional maps (ADR 0009): a PRD success criterion's status, and
 # what the orchestrator did with a review finding. The shape below closes them with
 # `map_enums`.
@@ -371,6 +373,16 @@ EVENT_SHAPES: Dict[str, EventShape] = {
     # Nothing is required, so an append of an older release still works.
     "flow-completed": {"strings": ["reason", "evidence", "url"]},
     "flow-abandoned": {"strings": ["reason", "evidence", "url"]},
+    # ADR 0051: the SessionEnd hook's row on the meta stream. Numbers only: the largest
+    # and the last context in tokens, absent when the scan found no usage record, and
+    # whether the scan read the whole transcript.
+    "session-ended": {
+        "required": ["session", "complete"],
+        "enums": {"reason": list(get_args(SessionEndReason))},
+        "strings": ["session"],
+        "integers": ["context_max", "context_last"],
+        "booleans": ["complete"],
+    },
 }
 
 

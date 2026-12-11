@@ -1343,6 +1343,123 @@ class TestSettingsInStatus(JournalTestCase):
         self.assertIn("code_graph=auto (default)", lines[0])
 
 
+class TestHandoffInStatus(JournalTestCase):
+    """#85 T010 (FR-008): `status --json` carries `settings.handoff`, the usual entry
+    plus `tokens`, the cap as the nudge computes it: null for `off`, the default for a
+    bad value. The text settings line does not change."""
+
+    DEFAULT_LINE = (
+        "settings: autonomy=ask (default) · orchestration.review=agents (default) "
+        "· orchestration.explore=agents (default) · writing_style=plain (default) "
+        "· code_graph=auto (default)")
+
+    def setUp(self):
+        super().setUp()
+        self.user_dir = self.root / "user-config"
+        self.user_dir.mkdir()
+        patcher = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.user_dir)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        (self.root / ".git").mkdir()
+        self.db = self.root / ".claude" / "shipgate.db"
+        self.sidecar()
+        self.journal("init", rc=OK)
+        self.append_event("feature/demo", "flow-started", {"request": "demo"})
+
+    def sidecar(self, **keys):
+        config = {"version": 2, "db": ".claude/shipgate.db"}
+        config.update(keys)
+        self.write(".claude/shipgate.json", json.dumps(config))
+
+    def handoff(self):
+        return json.loads(self.journal("status", "--json", rc=OK).stdout)["settings"][
+            "handoff"]
+
+    def settings_lines(self):
+        proc = self.journal("status", rc=OK)
+        return [line for line in proc.stdout.splitlines() if line.startswith("settings:")]
+
+    def test_the_default_cap(self):
+        self.assertEqual(self.handoff(), {"value": "500k", "source": "default",
+                                          "path": None, "tokens": 500000})
+
+    def test_off_has_no_cap(self):
+        self.sidecar(handoff="off")
+        self.assertEqual(self.handoff(), {"value": "off", "source": "project",
+                                          "path": ".claude/shipgate.json",
+                                          "tokens": None})
+
+    def test_a_count_with_k_and_an_integer(self):
+        for value in ("300k", 300000):
+            with self.subTest(value=value):
+                self.sidecar(handoff=value)
+                self.assertEqual(self.handoff(), {"value": value, "source": "project",
+                                                  "path": ".claude/shipgate.json",
+                                                  "tokens": 300000})
+
+    def test_a_bad_value_gives_the_default_cap_and_names_the_problem(self):
+        self.sidecar(handoff="lots")
+        entry = self.handoff()
+        self.assertEqual(entry["tokens"], 500000)
+        self.assertEqual(entry["value"], "500k")
+        self.assertEqual(entry["problem"], {"kind": "bad-value", "key": "handoff",
+                                            "path": ".claude/shipgate.json",
+                                            "value": "lots"})
+        named = [line for line in self.settings_lines() if "handoff" in line]
+        self.assertEqual(named, ['settings: bad value, so the default applies: '
+                                 'handoff = "lots" (.claude/shipgate.json)'])
+
+    def test_a_value_from_the_user_settings_file(self):
+        (self.user_dir / "shipgate.settings.json").write_text(
+            json.dumps({"handoff": "1m"}), encoding="utf-8")
+        entry = self.handoff()
+        self.assertEqual((entry["value"], entry["source"], entry["tokens"]),
+                         ("1m", "user", 1000000))
+        self.assertTrue(entry["path"].endswith("shipgate.settings.json"), entry)
+
+    def test_status_and_the_nudge_compute_one_cap(self):
+        """`status --json` and the nudge's `handoff_threshold` read the cap through one
+        function, `handoff_tokens`."""
+        module = load_journal_module()
+        cases = ((None, 500000), ("off", None), ("300k", 300000), (300000, 300000),
+                 ("lots", 500000))
+        for value, tokens in cases + (("`1m`", 1000000),):
+            with self.subTest(handoff_tokens=value):
+                self.assertEqual(module.handoff_tokens(value), tokens)
+        for value, tokens in cases:
+            with self.subTest(setting=value):
+                if value is not None:
+                    self.sidecar(handoff=value)
+                self.assertEqual(self.handoff()["tokens"], tokens)
+                self.assertEqual(module.handoff_threshold(self.root), tokens)
+
+    def test_a_count_too_large_for_a_float_gives_the_default(self):
+        """The parser reads through a float: 400 digits overflow it, and `status`, the
+        SessionStart brief included, must not crash on such a settings file. A large
+        count that a float holds keeps its own value."""
+        module = load_journal_module()
+        self.assertEqual(module.parse_handoff_threshold("1" * 400),
+                         module.DEFAULT_HANDOFF_TOKENS)
+        self.assertEqual(module.parse_handoff_threshold("1" * 305 + "m"),
+                         module.DEFAULT_HANDOFF_TOKENS)
+        self.assertEqual(module.parse_handoff_threshold("9" * 20), int(float("9" * 20)))
+        for value in ("1" * 400, int("1" * 400)):
+            with self.subTest(kind=type(value).__name__):
+                self.sidecar(handoff=value)
+                self.assertEqual(self.handoff()["tokens"], 500000)
+                self.assertEqual(self.settings_lines(), [self.DEFAULT_LINE])
+
+    def test_the_text_settings_line_does_not_change(self):
+        self.assertEqual(load_journal_module().STATUS_KEYS, (
+            "autonomy", "orchestration.review", "orchestration.explore", "writing_style",
+            "code_graph"))
+        for value in (None, "off", "300k", 300000):
+            with self.subTest(value=value):
+                if value is not None:
+                    self.sidecar(handoff=value)
+                self.assertEqual(self.settings_lines(), [self.DEFAULT_LINE])
+
+
 class TestBriefPins(_PinStream, JournalTestCase):
     """T002: the bound block and the handoff text, byte for byte (SC-003)."""
 

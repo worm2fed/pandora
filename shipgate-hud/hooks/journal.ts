@@ -6,10 +6,13 @@
 // because HudView stores it). journal.py prints snake_case keys; the decoded shapes are
 // camelCase. Pure: no `$` here, so the decoders run in tests on the golden file.
 // Never stored in $.state: register.tsx maps a decoded value into the stored view.
+// One reader here is not journal.py's: the context figures in the engine's usage
+// (`contextFiguresOf`, HUD ADR 0012), read tolerantly beside the strict decoders.
 
 import type {
   AuthorizedBy,
   BranchName,
+  ContextFigures,
   CriterionId,
   CriterionStatus,
   CurrentPhase,
@@ -19,6 +22,7 @@ import type {
   FindingState,
   FoldedDisposition,
   GateMode,
+  HandoffCap,
   IsoTime,
   Lifecycle,
   OutdatedSign,
@@ -156,6 +160,8 @@ export interface StatusBrief {
   readonly branchMatch: StreamName | null
   /** The live streams the nested branches name, newest first; [] when none was passed or none names a live stream. */
   readonly nestedMatches: readonly StreamName[]
+  /** The handoff cap `settings.handoff.tokens` names (HUD ADR 0012); `Unknown` from a shipgate older than 0.56.0. */
+  readonly cap: HandoffCap
 }
 
 // ---------------------------------------------------------------------------------------
@@ -515,6 +521,36 @@ const listedIn =
     return features.some(feature => feature.stream === stream) ? named : fail(path, 'a stream listed in $.features, or null')
   }
 
+/** The cap before a status brief gives one, and from a shipgate that prints no `settings.handoff.tokens`. */
+export const UNKNOWN_CAP: HandoffCap = { kind: 'Unknown' }
+
+/** One step down the cap's path: absent is `Unknown`; present, an object whose `key` `decode` reads. */
+const capUnder =
+  (key: string, decode: Decoder<HandoffCap>): Decoder<HandoffCap> =>
+  (value, path) => {
+    if (value === undefined) return ok(UNKNOWN_CAP)
+    const raw = decodeRecord(value, path)
+    return raw.ok ? fieldOf(raw.value, path, key, decode) : raw
+  }
+
+/** `settings.handoff.tokens`: absent is `Unknown`, null is `Off`, an integer above 0 is the cap (no upper bound, as `decodeReviewRound`). */
+const decodeCapTokens: Decoder<HandoffCap> = (value, path) => {
+  if (value === undefined) return ok(UNKNOWN_CAP)
+  if (value === null) return ok({ kind: 'Off' })
+  const tokens = numberOf(value)
+  return tokens !== null && Number.isInteger(tokens) && tokens > 0 ? ok({ kind: 'Tokens', tokens }) : fail(path, 'a cap in tokens (an integer above 0) or null')
+}
+
+/**
+ * The handoff cap from the brief's `settings` (HUD ADR 0012), read at `settings.handoff.tokens`
+ * only: an integer above 0 is `Tokens`, null is `Off`. An absent `settings`, `settings.handoff`
+ * or `tokens` key is `Unknown`: shipgate before 0.56.0 prints no `tokens`, and prints a
+ * `handoff` entry without it for a bad setting. Any other `tokens` value is a shape error at
+ * `$.settings.handoff.tokens`; a `settings` or `handoff` present but no object is a shape error
+ * at its own path. Every other key of `settings` stays unread.
+ */
+const decodeHandoffCap: Decoder<HandoffCap> = capUnder('handoff', capUnder('tokens', decodeCapTokens))
+
 /**
  * The status brief from `status --json`. The 0.18 marker is looked for first
  * (`hasStatusMarker`), before any other key is decoded: an older journal.py's brief also lacks
@@ -527,7 +563,11 @@ export function decodeStatus(raw: unknown): Result<DecodeFailure, StatusBrief> {
   return asBadShape(decodeBrief(raw))
 }
 
-/** The status brief's keys, decoded once the marker is found: a missing or mistyped key is an error, never a default. */
+/**
+ * The status brief's keys, decoded once the marker is found: a missing or mistyped key is an
+ * error, never a default (one exception: the cap of a shipgate that prints no
+ * `settings.handoff.tokens` is `Unknown`, `decodeHandoffCap`).
+ */
 function decodeBrief(raw: unknown): Result<JournalShapeError, StatusBrief> {
   const brief = decodeRecord(raw, '$')
   if (!brief.ok) return brief
@@ -540,7 +580,9 @@ function decodeBrief(raw: unknown): Result<JournalShapeError, StatusBrief> {
   // R3: always a list
   const nestedMatches = fieldOf(brief.value, '$', 'nested_matches', listing(decodeStream))
   if (!nestedMatches.ok) return nestedMatches
-  return ok({ features: features.value, sessionMatch: sessionMatch.value, branchMatch: branchMatch.value, nestedMatches: nestedMatches.value })
+  const cap = fieldOf(brief.value, '$', 'settings', decodeHandoffCap)
+  if (!cap.ok) return cap
+  return ok({ features: features.value, sessionMatch: sessionMatch.value, branchMatch: branchMatch.value, nestedMatches: nestedMatches.value, cap: cap.value })
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1014,4 +1056,25 @@ export function decodeSidecarHomes(raw: unknown): Result<JournalShapeError, Side
     DEFAULT_ARTIFACT_HOMES,
   )
   return ok({ globs: Object.values(merged) })
+}
+
+// ---------------------------------------------------------------------------------------
+// The engine's usage (HUD ADR 0012): not journal.py's, and read tolerantly
+// ---------------------------------------------------------------------------------------
+
+/**
+ * The context figures in the engine's usage: `$.session.usage()`'s answer, or a
+ * `session.measure` event. Reads `context.window` (a finite number above 0, else no figures:
+ * null) and `context.tokens` (a finite number 0 or more; absent or any other value: null).
+ * Every other key, known or unknown, is ignored: the live engine adds keys its declarations
+ * lack, and a key it adds must never take the line away.
+ */
+export function contextFiguresOf(raw: unknown): ContextFigures | null {
+  const usage = recordOf(raw)
+  const context = usage === null ? null : recordOf(field(usage, 'context'))
+  if (context === null) return null
+  const window = numberOf(field(context, 'window'))
+  if (window === null || window <= 0) return null
+  const tokens = numberOf(field(context, 'tokens'))
+  return { tokens: tokens !== null && tokens >= 0 ? tokens : null, window }
 }

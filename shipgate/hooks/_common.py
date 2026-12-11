@@ -576,8 +576,9 @@ def run_journal(project, args, stdin_text=None, *, timeout=None, session=None):
         return None
 
 
-def append_event(project, stream, event_type, data):
-    """Append an event, ignoring failure — capture must never block the harness."""
+def append_event(project, stream, event_type, data, *, timeout=None):
+    """Append an event, ignoring failure — capture must never block the harness.
+    `timeout` is `run_journal`'s."""
     import json
 
     run_journal(
@@ -593,6 +594,7 @@ def append_event(project, stream, event_type, data):
             "--actor",
             "hook",
         ],
+        timeout=timeout,
     )
 
 

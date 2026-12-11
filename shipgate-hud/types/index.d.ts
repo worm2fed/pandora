@@ -546,6 +546,32 @@ export type ReviewState = {
 }
 
 // ---------------------------------------------------------------------------------------
+// The context line (HUD ADR 0012): the session's context from the engine, the cap from shipgate
+// ---------------------------------------------------------------------------------------
+
+/**
+ * The handoff cap, as `status --json` prints `settings.handoff.tokens` (shipgate 0.56.0).
+ * `Tokens`: the cap in tokens, an integer above 0. `Off`: the `handoff` setting is `off`
+ * (`tokens` null). `Unknown`: a shipgate that prints no `tokens` (older than 0.56.0), or no
+ * status brief decoded yet. The context line has a cap part for `Tokens` only.
+ */
+export type HandoffCap =
+  | { readonly kind: 'Unknown' }
+  | { readonly kind: 'Off' }
+  | { readonly kind: 'Tokens'; readonly tokens: number }
+
+/**
+ * The session's context as the engine reports it (`$.session.usage()`'s and `session.measure`'s
+ * `context`). `tokens`: the input tokens the last main-thread response was answered over, 0 or
+ * more; null until the first response of the live window (a fresh session, or one just
+ * compacted). `window`: the context window of the session's model, in tokens, above 0.
+ */
+export type ContextFigures = {
+  readonly tokens: number | null
+  readonly window: number
+}
+
+// ---------------------------------------------------------------------------------------
 // Values the hooks share that are never stored
 // ---------------------------------------------------------------------------------------
 
@@ -579,6 +605,17 @@ declare module 'claude-code' {
       review: Shaped<ReviewState>
       /** The sidecar's `version` when it is higher than the one this HUD knows; null otherwise (and with no project). */
       sidecarVersion: number | null
+      /**
+       * The session's context figures from the engine (HUD ADR 0012); null: none (the view is
+       * `Off`, no read yet, or the engine gave none). Stored under the shape tag
+       * `shipgate-hud.context-v1`.
+       */
+      context: Shaped<ContextFigures | null>
+      /**
+       * The handoff cap from the last decoded status brief; `Unknown` before one. A failed or
+       * outdated status read keeps it. Stored under the shape tag `shipgate-hud.cap-v1`.
+       */
+      cap: Shaped<HandoffCap>
     }
   }
 }

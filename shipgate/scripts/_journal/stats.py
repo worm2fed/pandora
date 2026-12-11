@@ -5,12 +5,15 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, get_args
+from typing import (
+    Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, get_args,
+)
 
 from .vocab import (
-    CONTRADICTED_KEY, DecisionSource, OBSERVED_KEY, UNOBSERVED_KEY, UnobservedCause,
-    UsageError,
+    CONTRADICTED_KEY, DecisionSource, META_STREAM, OBSERVED_KEY, UNOBSERVED_KEY,
+    UnobservedCause, UsageError,
 )
+from .text import _count_or_none
 from .store import _parse_ts, Event, read_events
 from .sessions import _actor_role, event_session
 from .approval import _go_gate
@@ -18,6 +21,7 @@ from .fold import fold_stream, is_work_stream
 from .artifacts import artifact_authors
 from .settings import status_settings
 from .status import build_status, render_status
+from .handoff import _tokens_label
 
 
 # --------------------------------------------------------------------------
@@ -58,6 +62,58 @@ def _counted_sessions(events: Iterable[Event]) -> Set[str]:
         if session
     )
     return counted
+
+
+class SessionMeasure(NamedTuple):
+    """A session's measure (ADR 0051 §8): its largest `context_max`, and whether the
+    `session-ended` row that holds it was cut (`complete: false`)."""
+
+    peak: int
+    is_cut: bool
+
+
+def _session_measures(conn: sqlite3.Connection) -> Dict[str, SessionMeasure]:
+    """Per session, its measure from the meta stream's `session-ended` rows, whatever
+    `--since` and `--stream` say: a session counted in the window keeps its end row.
+
+    A resumed session has several rows: the largest `context_max` counts, and on a tie
+    a complete row wins. A row with no `context_max` measures nothing, and so does a row
+    that `append` would refuse (an old or an imported one)."""
+    measures: Dict[str, SessionMeasure] = {}
+    for event in read_events(conn, stream=META_STREAM, types=("session-ended",)):
+        session = event.data.get("session")
+        peak = _count_or_none(event.data.get("context_max"))
+        if not isinstance(session, str) or not session or peak is None:
+            continue
+        known = measures.get(session)
+        if (known is None or peak > known.peak
+                or (peak == known.peak and known.is_cut)):
+            measures[session] = SessionMeasure(
+                peak=peak, is_cut=event.data.get("complete") is False)
+    return measures
+
+
+def _median(values: Sequence[int]) -> Optional[int]:
+    """The median, rounded to the nearest integer; None for no value."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return round((ordered[middle - 1] + ordered[middle]) / 2)
+
+
+def _context_stats(sessions: Set[str],
+                   measures: Dict[str, SessionMeasure]) -> Dict[str, Any]:
+    """The context keys of a stats row, over SESSIONS, the counted ones."""
+    measured = [measures[session] for session in sessions if session in measures]
+    return {
+        "context_max_median": _median([measure.peak for measure in measured]),
+        "context_measured": len(measured),
+        "context_unmeasured": len(sessions) - len(measured),
+        "context_cut": sum(1 for measure in measured if measure.is_cut),
+    }
 
 
 # The trace of #10 and #11: did the flow name the style skills, and which signals fed
@@ -141,7 +197,8 @@ def _trace_totals(rows: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Dict[st
 
 
 def _stream_stats(
-    stream: str, events: Sequence[Event], now: Optional[datetime] = None
+    stream: str, events: Sequence[Event], now: Optional[datetime] = None,
+    measures: Optional[Dict[str, SessionMeasure]] = None,
 ) -> Dict[str, Any]:
     by_role: Dict[str, int] = {}
     decisions: Dict[str, int] = {}
@@ -200,6 +257,7 @@ def _stream_stats(
             implied += 1
 
     rendered = render_status({"features": [fold_stream(events, now=now)]}, full=True)
+    sessions = _counted_sessions(events)
     return {
         "stream": stream,
         "events": len(events),
@@ -216,7 +274,8 @@ def _stream_stats(
         "tasks_reverified": sum(1 for runs in verified.values() if runs > 1),
         "review_rounds": tallies["review-verdict"],
         "review_feedback": tallies["review-feedback"],
-        "sessions": len(_counted_sessions(events)),
+        "sessions": len(sessions),
+        **_context_stats(sessions, measures or {}),
         "implied_phases": implied,
         "stream_render_bytes": len(rendered.encode()),
         "deviation_kinds": deviation_kinds,
@@ -278,8 +337,9 @@ def build_stats(
                 continue
         grouped.setdefault(event.stream, []).append(event)
 
+    measures = _session_measures(conn)
     rows = [
-        _stream_stats(name, events, now=now)
+        _stream_stats(name, events, now=now, measures=measures)
         for name, events in sorted(grouped.items())
     ]
     totals: Dict[str, Any] = {key: sum(row[key] for row in rows) for key in STATS_SUMS}
@@ -297,9 +357,11 @@ def build_stats(
         **_merge_counts(row["go"] for row in rows),
     }
     totals["trace"] = _trace_totals(rows)
-    totals["sessions"] = len(
-        _counted_sessions(e for events in grouped.values() for e in events)
-    )
+    sessions = _counted_sessions(e for events in grouped.values() for e in events)
+    totals["sessions"] = len(sessions)
+    # Over each flow session once, never a sum of the rows: one session can drive two
+    # streams.
+    totals.update(_context_stats(sessions, measures))
     # The brief is not the sum of its streams: it prints the bound streams in full and
     # counts the rest in one line (ADR 0024), so the only honest total is the brief
     # itself. With no stream named, it measures the brief of a session that drives
@@ -381,7 +443,19 @@ def render_stats(report: Dict[str, Any]) -> str:
     lines.append(f"observed verify runs: {_share(marked, 'yes')} recorded · "
                  f"{totals['verify_contradicted']} contradicted · "
                  f"{totals['verify_unrecorded']} not recorded")
+    lines.append(_context_line(totals))
     return "\n".join(lines)
+
+
+def _context_line(totals: Dict[str, Any]) -> str:
+    """The totals' median maximum context of the flow sessions (ADR 0051 §8)."""
+    measured, unmeasured = totals["context_measured"], totals["context_unmeasured"]
+    if not measured:
+        return f"session max context: none measured · {unmeasured} unmeasured"
+    noun = "session" if measured == 1 else "sessions"
+    return (f"session max context: median {_tokens_label(totals['context_max_median'])} "
+            f"over {measured} measured flow {noun} · {unmeasured} unmeasured · "
+            f"{totals['context_cut']} cut")
 
 
 def _share(counts: Dict[str, int], hit: str) -> str:

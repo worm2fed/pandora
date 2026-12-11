@@ -996,9 +996,10 @@ class TestStatusSettingsLine(StatusSettingsCase):
         self.project_md("## Autonomy\n\n- Mode: executive\n")
         doc = self.doc()
         self.assertEqual(set(doc), {"settings", "legacy"})
+        # `handoff` is the HUD's cap (#85): in the JSON, not on the settings line.
         self.assertEqual(list(doc["settings"]), [
             "autonomy", "orchestration.review", "orchestration.explore", "writing_style",
-            "code_graph"])
+            "code_graph", "handoff"])
         self.assertEqual(doc["settings"]["code_graph"],
                          {"value": "off", "source": "project",
                           "path": ".claude/shipgate.json"})
