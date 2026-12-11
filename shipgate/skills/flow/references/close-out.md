@@ -1,6 +1,6 @@
 # Close-out
 
-> Read by `feature` when the user says the MR/PR merged, when a watcher's `merged` event
+> Read by `flow` when the user says the MR/PR merged, when a watcher's `merged` event
 > names the stream, and for a sweep of dormant streams.
 
 The user's "merged", or a watcher's `merged` event for the stream's MR/PR, starts it. No hook

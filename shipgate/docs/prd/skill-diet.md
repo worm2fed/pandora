@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: A diet for skill bodies and descriptions"
 created: 2026-11-28
-updated: 2026-12-07
+updated: 2026-12-08
 tags:
   - prd
   - shipgate
@@ -156,6 +156,8 @@ every session of every project that enables the plugin. The numbers, counts only
   `model-tiers` (260 lines, 18,647 characters). #29 shrank to two rules, and the skill
   gained two sentences. No eval case judges a cut of this skill, and one stream dispatched workers since
   0.45.0 (ADR 0041 §2).
+  *Amended 2026-12-08 (the user's decision on #137, ADR 0052):* `feature` is renamed `flow`.
+  It is held at its budget by the size test: `flow` (359 lines, 22,227 characters).
 - **SC-004** — In `feature` and `review`, each standing rule the worklog lists appears in the
   first 16,000 characters. A prose test pins the anchors.
 - **SC-005** — After each part, the with arm of each kept case of a changed skill scores within

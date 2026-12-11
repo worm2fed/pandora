@@ -71,7 +71,7 @@ fills, or the config section for an answer in words:
     SQLite corrupts there.
 - **Autonomy** (`autonomy`) — `ask` *(default)*: every gate question goes to the user.
   `executive`: the orchestrator answers routine gate questions itself and records them. It
-  escalates only the cases in `feature`'s executive contract, plus the **Extra escalations**
+  escalates only the cases in `flow`'s executive contract, plus the **Extra escalations**
   line of the config's Autonomy section (words, so it stays in the config).
 - **Worker guardrails** — any hard rules for this repo that a worker must never compress.
   Examples: a build script that belongs to CI, a generated directory never edited by hand, a

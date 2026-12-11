@@ -56,6 +56,6 @@ new phase:
    re-review the whole MR/PR again.
 4. **Push, reply in each thread** with what changed (or why you disagree), and resolve the
    threads you've addressed.
-5. Hand back to the MR watcher (if declared) and wait. On merge, run the close-out (`feature`,
+5. Hand back to the MR watcher (if declared) and wait. On merge, run the close-out (`flow`,
    **Close-out**). Its first step is the residual ledger triage. The main Capture already ran
    when the review verdict landed, so anything new here came from this feedback cycle.

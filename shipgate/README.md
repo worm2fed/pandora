@@ -22,7 +22,7 @@ Ceremony scales to the change: a one-line bugfix goes Workspace → Route & Map 
 feature runs the whole flow. Backward transitions (review → implement, design → clarify) are normal.
 
 Start or resume work with **`/shipgate [description]`**, or just describe a feature/bug and the
-`feature` orchestrator will route it.
+`flow` orchestrator will route it.
 
 ## Configuration
 
@@ -64,7 +64,7 @@ with `/shipgate:setup`; shipgate checks it on every read.
 | `enforce.stop_gate` | `true`, `false` | `true` | the Stop gate | project |
 | `enforce.auto_capture` | `true`, `false` | `true` | the auto-capture of artifact writes | project |
 | `enforce.command_gate` | `true`, `false` | `true` | the command gate; `false` lets a model commit, push and open an MR/PR with no go from you, which an unattended project needs | project |
-| `autonomy` | `ask`, `executive` | `ask` | who answers routine gate questions: you, or the orchestrator, which records each answer and still asks the cases of the executive contract in the `feature` skill | any |
+| `autonomy` | `ask`, `executive` | `ask` | who answers routine gate questions: you, or the orchestrator, which records each answer and still asks the cases of the executive contract in the `flow` skill | any |
 | `clarify_confirm` | `risky`, `off` | `risky` | in `executive` mode, whether clarify puts its risky assumptions to you in one dialog before design; `off` only lists them in the phase summary | any |
 | `ui.globs` | a list of globs on paths from the project root | `[]` | the project's UI files, for visual evidence on UI tasks (ADR 0031); `[]` turns it off | project |
 | `ui.widths` | a list of at least one integer from 200 to 4000 | `[390, 1280]` | the CSS widths in pixels that each UI task shows | project |
@@ -191,17 +191,17 @@ What the sections configure:
 | Code tooling | the library-docs tool/MCP to consult for a dependency's current API (an override), and the LSP tool for symbol navigation | library docs from a context7-style MCP when the session has one, else training knowledge / WebFetch; grep-and-read |
 | Worker guardrails | the repo's own hard rules, pasted verbatim into every worker brief after the built-in worker discipline | only the built-in worker discipline in `model-tiers`: branch check, no staging, the git index, no `--no-verify`, no repo-wide formatter, stop-and-report, comments, evidence |
 | Thinking lenses | which lens *skills* to invoke at which phase, overriding the inline bullet (e.g. one from [cc-thinking-skills](https://github.com/tjboudreaux/cc-thinking-skills)); a large lens plugin costs skill-listing space in every session, so map only what you need | no lens skills invoked — the phase skills apply each lens inline |
-| Autonomy | `Extra escalations`: the cases the orchestrator must still ask about in `executive` mode, on top of the executive contract, which lives in the `feature` skill | none beyond the executive contract |
+| Autonomy | `Extra escalations`: the cases the orchestrator must still ask about in `executive` mode, on top of the executive contract, which lives in the `flow` skill | none beyond the executive contract |
 
 ## What's inside
 
 **Command**
 
-- `/shipgate` — entry point; drives the `feature` orchestrator.
+- `/shipgate` — entry point; drives the `flow` orchestrator.
 
 **Skills**
 
-- `feature` — orchestrator: detects phase from artifacts, routes, owns escape hatches, drives epics issue-by-issue.
+- `flow` — orchestrator: detects phase from artifacts, routes, owns escape hatches, drives epics issue-by-issue. Claude Code has no alias for a plugin skill, so since its rename in 0.57.0 (ADR 0052) a call to `shipgate:feature` fails: call `shipgate:flow`.
 - `setup` — bootstrap: detects the repo's shape, interviews with recommended defaults, writes the settings file `.claude/shipgate.json` and the config `.claude/shipgate.md`, and initializes the flow journal. Re-run to update. It runs only when you invoke it as `/shipgate:setup`: the model does not load it on its own (ADR 0040).
 - `workspace` — the first phase: get onto the right branch (`<type>/<issue-id>-<slug>`) off a clean base before any work; never builds on the wrong checkout — and never on an umbrella repo.
 - `route-and-map` — recalls from the knowledge base, pulls the risk signals and emits an impact map whose primary home quotes the repo's CLAUDE.md rule. Also answers a standalone "what does this change affect?".
@@ -213,7 +213,7 @@ What the sections configure:
 - `model-tiers` _(cross-cutting)_ — the orchestrator never types product code; implementation goes to worker subagents one tier below the session but never below Opus, and only very mechanical sub-work sinks to the cheapest capable tier.
 - `knowledge-base` _(cross-cutting)_ — recall/capture durable knowledge, routed by type to the stores the project config declares (default: repo docs). Named to avoid colliding with Claude's built-in session memory.
 - `structured-debug` — on-demand: evidence-first debugging for bugs, regressions, incidents — a pasted stack trace with no repo access included, and a report that says "just fix it" (the fix still waits for an approved plan). Also answers a standalone "which file has the defect?".
-- `retro` — user-only: runs `journal.py retro` and turns its counts into proposals by a fixed table. Each proposal names its count and the previous value, its kind, a verdict against the follow-up bar (a follow-up is built only when it gives a wrong result or blocks a real flow), the reason and its home: a new issue, an existing issue, the wait list, closed unbuilt, or `sweep`. It acts on nothing: no file edit, no issue opened or closed, no stream closed, no journal append, no network call. It runs only when you invoke it as `/shipgate:retro [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--journal PATH …]`: the model does not load it on its own, and it adds nothing to the skill listing (ADR 0048). The `feature` skill does not route to it.
+- `retro` — user-only: runs `journal.py retro` and turns its counts into proposals by a fixed table. Each proposal names its count and the previous value, its kind, a verdict against the follow-up bar (a follow-up is built only when it gives a wrong result or blocks a real flow), the reason and its home: a new issue, an existing issue, the wait list, closed unbuilt, or `sweep`. It acts on nothing: no file edit, no issue opened or closed, no stream closed, no journal append, no network call. It runs only when you invoke it as `/shipgate:retro [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--journal PATH …]`: the model does not load it on its own, and it adds nothing to the skill listing (ADR 0048). The `flow` skill does not route to it.
 
 Security, simplification, and test-first are folded into the flow rather than living as
 separate skills: the `code-reviewer` agent carries a security + simplicity lens, `implement`
@@ -224,7 +224,7 @@ cover dedicated audits/cleanups.
 each with the condition under which it applies, so they fire at the right moment and cost
 nothing in the skill listing: `design` (reversibility, pre-mortem, steel-manning, second-order,
 via-negativa, TRIZ, margin-of-safety), `structured-debug` (occam's-razor, kepner-tregoe,
-five-whys-plus, map-territory, OODA, systems), `feature` (Cynefin, to scale ceremony by
+five-whys-plus, map-territory, OODA, systems), `flow` (Cynefin, to scale ceremony by
 uncertainty as well as size), `clarify` (jobs-to-be-done, first-principles), `implement`
 (sunk-cost, bounded-rationality), `review` (steel-manning on a disputed finding),
 `knowledge-base` (circle-of-competence), and the `code-reviewer` agent (red-team / inversion).

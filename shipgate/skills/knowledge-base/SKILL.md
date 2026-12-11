@@ -25,7 +25,7 @@ that has a different job.
 > feature. This skill is different. It takes precedence for anything a *teammate or future
 > session* would reuse: domain rules, conventions, decisions. Route those through here, to the
 > store the config maps for their type. Do **not** route them into the personal session-memory
-> store, or team knowledge never accumulates where the team can find it. The `feature`
+> store, or team knowledge never accumulates where the team can find it. The `flow`
 > orchestrator invokes this skill explicitly at the Capture phase. Don't rely on an ambient "I
 > should remember this": that thought summons the built-in memory instead.
 
@@ -182,7 +182,7 @@ no residual triage and no next child issue. Then append `flow-completed` {reason
 after `capture-done`. Make it the second line of the same `append --batch` (stdin form: see
 `verify`). That event lets a finished stream leave every later session's status brief. A
 stream nobody closes is read as live work forever. After `mr-opened`, the close-out writes
-`flow-completed` once the merge is observed, with its evidence (`feature`, **Close-out**).
+`flow-completed` once the merge is observed, with its evidence (`flow`, **Close-out**).
 
 A missing or unreadable database is an infrastructure failure, not a reason to skip the
 append. Surface it loudly. Continue un-journaled only with the user's acknowledgement.

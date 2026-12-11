@@ -193,7 +193,7 @@ the gate**). A confirm item is not a `[NEEDS CLARIFICATION]` marker: a marker wo
 with `kind: scope`; re-check the design parts that depend on it.
 
 In this mode, `[NEEDS CLARIFICATION]` markers are for escalations only. Still ask when a
-question hits a case that `feature`'s executive contract escalates. The config's **Extra
+question hits a case that `flow`'s executive contract escalates. The config's **Extra
 escalations** line adds to those cases. Executive mode changes who answers routine questions.
 It does not change the bar for the consequential ones.
 

@@ -103,7 +103,7 @@ README explain each section; a project's config does not repeat them.
     watcher's watch list. The note must name the held work AND its next action (e.g.
     "unblocks #1234 — rebase + open the request"), so the unblock event arrives as an
     instruction, not trivia. Say what you're registering as you do it.
-  - **feature**, resume detection: a watcher event naming an issue is a valid resume
+  - **flow**, resume detection: a watcher event naming an issue is a valid resume
     trigger. Map it: reviewer comments → the review-feedback cycle (defined in the
     `review` skill); own MR/PR merged → the close-out (`journal.py closeout`), whose first
     step is the residual ledger triage (then the next child issue, if any); a watched one
@@ -237,7 +237,7 @@ broken one. One imperative line per rule, no rationale, no grouping:
 <!-- Default when absent: no extra escalations. The mode is the `autonomy` setting: `ask`
      (the default) sends every gate question to the user; `executive` lets the orchestrator
      answer routine gate questions itself, record them and escalate the rest, by the
-     executive contract in the `feature` skill. The contract is the plugin's, so this
+     executive contract in the `flow` skill. The contract is the plugin's, so this
      section never restates it. Extra escalations add cases to it. -->
 
 - Extra escalations: <decisions that must always go to the user, if any>

@@ -2,6 +2,19 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.57.0 — the orchestrator skill is named `flow`, and its explorer fan is a reference
+(Refs #137).
+
+**The orchestrator skill is `flow`.** Every flow loads the orchestrator, for a bug, a fix,
+an analysis or a close-out as much as for a feature, so its name no longer says `feature`
+(ADR 0052). Its `name:`, its directory (`skills/flow/`) and every live reference changed:
+the other skills, the `/shipgate` command, the config template, the README, the glossary,
+the evals and the tests. Claude Code has no alias for a plugin skill, so a call to
+`shipgate:feature` fails: call `shipgate:flow`. No stub skill keeps the old name. The ADRs,
+PRDs, worklogs, research notes and older entries below keep the old name; there, `feature`
+means this skill. `setup`'s update mode still recognises the template sentences that name
+`feature`, so a config written from an older template leans as before.
+
 v0.56.0 — a session records its maximum context at its end, `stats` prints the median, and
 `status --json` gives the handoff cap in tokens (#85).
 

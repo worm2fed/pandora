@@ -1,9 +1,9 @@
 ---
-name: feature
+name: flow
 description: Orchestrator of the gate-driven flow for a feature or a bug. Finds the phase from the flow journal or the artifacts on disk and routes to the phase skill. Use when the user starts a feature or bug, asks "what's next", resumes work, invokes /shipgate, says the PR or MR merged (it computes the close-out), or asks to close or sweep stale streams. Not for a standalone question that one phase skill answers.
 ---
 
-# Feature orchestrator
+# Flow orchestrator
 
 You coordinate the lean feature flow. You don't do the deep work yourself. You find out
 *where the work stands* and *what should happen next*, and you *route to the phase skill that
@@ -221,7 +221,7 @@ Scale it. A one-service change may need one light explorer or none. A cross-cutt
 warrants the full 2-3.
 
 When the `orchestration.explore` setting is `workflow` (the default is `agents`), read
-`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.md` before the fan and run it
+`${CLAUDE_PLUGIN_ROOT}/skills/flow/references/explore-workflow.md` before the fan and run it
 through the `Workflow` tool as that file says.
 
 ## Detect state, then route
@@ -321,7 +321,7 @@ source in the status brief's `settings:` line and in `journal.py config`.
 ## Close-out
 
 When the user says the MR/PR merged, or a watcher's `merged` event names the stream, read
-`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/close-out.md` and run its steps; a sweep of
+`${CLAUDE_PLUGIN_ROOT}/skills/flow/references/close-out.md` and run its steps; a sweep of
 dormant streams follows the same file.
 
 ## Scale ceremony to the change
@@ -354,6 +354,6 @@ Then the user can pull you back if they wanted more rigor.
 ## Epic mode — one issue at a time
 
 When the work is an epic of child issues, read
-`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/epic-mode.md` before you take the first child
+`${CLAUDE_PLUGIN_ROOT}/skills/flow/references/epic-mode.md` before you take the first child
 issue, at each round boundary (an issue merges or the next one starts), and before you queue
 a design ahead.

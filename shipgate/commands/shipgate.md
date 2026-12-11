@@ -4,7 +4,7 @@ description: Start, resume, or advance a feature/bug through the lean gate-drive
 argument-hint: "[feature or bug description, or leave blank to resume]"
 ---
 
-Drive the feature-development flow using the `feature` orchestrator skill.
+Drive the feature-development flow using the `flow` orchestrator skill.
 
 User input: $ARGUMENTS
 
@@ -24,7 +24,7 @@ project's tooling in words, such as the branching pattern.
 
 Do this:
 
-1. Invoke the **`feature`** skill to orchestrate.
+1. Invoke the **`flow`** skill to orchestrate.
 2. If `$ARGUMENTS` describes a new piece of work, treat it as the starting request. Begin at
    **Workspace**. Establish the right branch (`<type>/<issue-id>-<slug>`) off a clean base; the
    issue-id is optional when there's no tracker. Ask or decide the branch by mode, as
@@ -41,7 +41,7 @@ Do this:
    That status brief is the authoritative position. Route from it, and open only the
    artifacts it names. It prints only the bound streams; with none bound, run
    `journal.py streams --open` before you open a new stream. When the user says the PR/MR
-   merged, route to `feature`'s **Close-out**. Fall back to **inferring** the phase from
+   merged, route to `flow`'s **Close-out**. Fall back to **inferring** the phase from
    the artifacts present only when the project is not journaled, or when the user has
    acknowledged an unreadable database. Look in the PRD, ADR and worklog homes: the
    `artifact_homes.prd`, `.adr` and `.worklog` settings. The defaults are

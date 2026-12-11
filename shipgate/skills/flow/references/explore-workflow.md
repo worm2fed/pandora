@@ -1,13 +1,13 @@
 # The explore fan through the Workflow tool
 
-> Read by `feature` when the `orchestration.explore` setting is `workflow`, before the
+> Read by `flow` when the `orchestration.explore` setting is `workflow`, before the
 > explore fan.
 
 When the `orchestration.explore` setting is `workflow` (the default is `agents`), run that
 fan through the `Workflow` tool instead:
 
 - Copy the script; do not Read it. Run one Bash `cp` of
-  `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/explore-workflow.js` into the scratchpad
+  `${CLAUDE_PLUGIN_ROOT}/skills/flow/references/explore-workflow.js` into the scratchpad
   directory that your session's environment names, as `shipgate-explore-workflow.js`.
   `CLAUDE_PLUGIN_ROOT` is not set in Bash: write the plugin root as an absolute path, the
   part before `skills/` in the path you read this file from. Quote both paths.
