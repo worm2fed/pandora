@@ -2,8 +2,8 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { EngineInterface, On, ResolveInput } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { EMPTY_TRACE, MIN_SHIPGATE_VERSION, type PositionDoc, UNKNOWN_CAP, criterionId, decodePosition, eventSeq, isoTime, projectPath, streamName, taskId } from '../hooks/journal'
-import { clock, parseAdr, parseReviewNotes, toPosition } from '../hooks/position'
+import { EMPTY_TRACE, MIN_SHIPGATE_VERSION, type PositionDoc, criterionId, decodePosition, eventSeq, isoTime, projectPath, streamName, taskId } from '../hooks/journal'
+import { clock, isVetoable, parseAdr, parseReviewNotes, toPosition } from '../hooks/position'
 import { EMPTY_REVIEW, decodeReviewReturn, markSurvivor, roundId, toReviewBoard } from '../hooks/review'
 import {
   type Actions,
@@ -22,6 +22,9 @@ import {
   paneOf,
   bucketsText,
   contextLineOf,
+  paneHeaderOf,
+  promptLineOf,
+  usagePartOf,
   cutHead,
   rankedFileLines,
   reviewCountSegments,
@@ -34,7 +37,7 @@ import {
   tokensLabel,
   verdictRoundTitle,
 } from '../hooks/views'
-import type { ContextFigures, Decision, FoldedDisposition, HandoffCap, HudView, IsoTime, OpenRound, Phase, PhaseMark, Position, ReviewBoard, ReviewRound, ReviewState, StreamName, Task } from '../types'
+import type { ContextFigures, Decision, FoldedDisposition, HandoffCap, HudView, IsoTime, OpenRound, Phase, PhaseMark, Position, ReviewBoard, ReviewRound, ReviewState, StreamName, Task, UsageKind, UsageReading, UsageWindows } from '../types'
 import { type Gen, bool, forAll, int, listOf, orNull, pick, stringOf } from './arbitrary'
 import { ADR, WORKLOG, WORKLOG_WITH_DIAGRAMS } from './fixtures'
 import { POSITION_GOLDEN } from './fixtures.journal'
@@ -74,7 +77,7 @@ const recording = (pressed: string[]): Actions => ({
 
 /** The pane's state as the tests draw it: no tab picked, the first section open, no review, no context figures; the width comes from the mount. */
 type DrawnState = Omit<PaneState, 'columns'>
-const FRESH: DrawnState = { tab: null, designOpen: null, review: EMPTY_REVIEW, sidecarVersion: null, context: null, cap: UNKNOWN_CAP }
+const FRESH: DrawnState = { tab: null, designOpen: null, review: EMPTY_REVIEW, sidecarVersion: null, header: null }
 
 /** Draws `paneOf(view)` beneath the plugin; `pressed` records every action. */
 const drawPane = (on: On, view: HudView, state: DrawnState, pressed: string[] = []): void => {
@@ -123,8 +126,9 @@ const DORMANT = positionOf(POSITION_GOLDEN.dormant)
 const at = (iso: string): string => clock(must(isoTime(iso)))
 
 describe('views: the band', () => {
-  test('the summary: stream, phase, tasks, verify and the veto count', async () => {
-    expect(summaryOf(FLOW)).toBe(`feature/golden-flow · implement · tasks 1/4 · verify fail ${at('2026-10-01T11:54:00+00:00')} · 1 to veto`)
+  test('the summary: stream, phase, tasks and verify; no veto count (#141, the user: it takes a row)', async () => {
+    expect(summaryOf(FLOW)).toBe(`feature/golden-flow · implement · tasks 1/4 · verify fail ${at('2026-10-01T11:54:00+00:00')}`)
+    expect(FLOW.decisions.some(isVetoable)).toBe(true)
     expect(summaryOf(NAMED)).toBe(`feature/golden-named · implement · tasks 0/2 · verify pass ${at('2026-10-01T11:38:00+00:00')}`)
     expect(summaryOf(DORMANT)).toBe('feature/golden-dormant · workspace · dormant · no plan · no verify')
   })
@@ -135,7 +139,8 @@ describe('views: the band', () => {
     const board = { ...toReviewBoard(decoded.value, null, FLOW.stream, must(isoTime('2026-10-01T11:58:00+00:00'))), round: 1 }
     const review: ReviewState = { ...EMPTY_REVIEW, boards: [board] }
     expect(summarySegments(FLOW, review).at(-1)).toBe('review 4 open')
-    expect(summarySegments(FLOW, EMPTY_REVIEW).at(-1)).toBe('1 to veto')
+    expect(summarySegments(FLOW, EMPTY_REVIEW).at(-1)).toBe(`verify fail ${at('2026-10-01T11:54:00+00:00')}`)
+    expect(summarySegments(FLOW, review).some(segment => /to veto/.test(segment))).toBe(false)
     expect(summaryOf(FLOW)).not.toContain('review')
   })
 
@@ -149,8 +154,8 @@ describe('views: the band', () => {
 
   test('the band\'s rows leave the first row room for the hud button', async () => {
     const verify = `verify fail ${at('2026-10-01T11:54:00+00:00')}`
-    expect(bandLines(FLOW, EMPTY_REVIEW, 52)).toEqual(['feature/golden-flow · implement', `tasks 1/4 · ${verify}`, '1 to veto'])
-    expect(bandLines(FLOW, EMPTY_REVIEW, 120)).toEqual([`feature/golden-flow · implement · tasks 1/4 · ${verify} · 1 to veto`])
+    expect(bandLines(FLOW, EMPTY_REVIEW, 52)).toEqual(['feature/golden-flow · implement', `tasks 1/4 · ${verify}`])
+    expect(bandLines(FLOW, EMPTY_REVIEW, 120)).toEqual([`feature/golden-flow · implement · tasks 1/4 · ${verify}`])
   })
 
   test('a narrow band wraps the summary onto more rows instead of cutting it; h opens the pane', async ($, on) => {
@@ -159,7 +164,7 @@ describe('views: the band', () => {
     const ui = await mountOwn($, BAND_DRAW, 'terminal', 52)
     expect((await ui.find({ type: 'Text', text: /feature\/golden-flow/ }))?.text).toBe('feature/golden-flow · implement')
     expect(await ui.find({ type: 'Text', text: /^tasks 1\/4 · verify fail/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '1 to veto' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /to veto/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /…/ })).toBeUndefined()
     await ui.press({ key: 'open-hud' })
     expect(pressed).toEqual(['pane'])
@@ -812,7 +817,7 @@ const drawReviewTab = (on: On, position: Position, review: ReviewState, pressed:
   on('ui.render', { component: 'Pane', requestId: REVIEW_TAB_ID }, async ($, e) => {
     // cast: the test kit's element table for the surface, as uiOf (register.tsx) narrows it
     const ui = $.ui.resolve(e) as unknown as Ui
-    return TAB_VIEW.review.body(ui, position, { tab: 'review', designOpen: null, columns: e.props.bodyColumns, review, sidecarVersion: null, context: null, cap: UNKNOWN_CAP }, actions)
+    return TAB_VIEW.review.body(ui, position, { tab: 'review', designOpen: null, columns: e.props.bodyColumns, review, sidecarVersion: null, header: null }, actions)
   })
 }
 
@@ -1776,6 +1781,8 @@ describe('views: the context line (HUD ADR 0012)', () => {
   const UNKNOWN: HandoffCap = { kind: 'Unknown' }
   /** A context of `tokens` in a 1M window. */
   const figuresOf = (tokens: number | null): ContextFigures => ({ tokens, window: 1000000 })
+  /** The pane header with no usage window, as the line sync computes it. */
+  const headerOf = (figures: ContextFigures, cap: HandoffCap) => paneHeaderOf(contextLineOf(figures, cap), {}, 0)
 
   // FR-007: rounded first, then written as k under a million and as M from a million
   for (const [tokens, label] of [
@@ -1836,14 +1843,14 @@ describe('views: the context line (HUD ADR 0012)', () => {
     })
   }
 
-  // FR-006: the pane's header repeats the line in every view but Off, in the warning colour past the cap
+  // FR-006 (amended by #141): the pane's header shows the line in every view but Off, in the warning colour past the cap
   for (const [name, figures, text, color] of [
     ['under the cap', figuresOf(312345), 'context 312k · cap 500k · window 1M', 'text'],
     ['past the cap', figuresOf(612000), 'context 612k · past cap 500k · window 1M', 'warning'],
     ['no response yet', figuresOf(null), 'context - · cap 500k · window 1M', 'text'],
   ] as const) {
     test(`the pane header over a bound view, ${name}: the line, coloured ${color}, above the timeline`, async ($, on) => {
-      drawPane(on, bound(FLOW), { ...FRESH, context: figures, cap: CAP })
+      drawPane(on, bound(FLOW), { ...FRESH, header: headerOf(figures, CAP) })
       const ui = await mountOwn($, PANE_DRAW)
       expect((await ui.find({ type: 'Text', text }))?.props.color).toBe(color)
       const order = (await ui.findAll({ type: 'Text', text: /^(context | IMP ● )/ })).map(t => t.text)
@@ -1853,7 +1860,7 @@ describe('views: the context line (HUD ADR 0012)', () => {
   }
 
   test('the pane header with the cap off: the line with no cap part', async ($, on) => {
-    drawPane(on, bound(FLOW), { ...FRESH, context: figuresOf(312345), cap: OFF_CAP })
+    drawPane(on, bound(FLOW), { ...FRESH, header: headerOf(figuresOf(312345), OFF_CAP) })
     const ui = await mountOwn($, PANE_DRAW)
     expect(await ui.find({ type: 'Text', text: 'context 312k · window 1M' })).toBeDefined()
     await ui.unmount()
@@ -1867,7 +1874,7 @@ describe('views: the context line (HUD ADR 0012)', () => {
     { kind: 'Failed', failure: { kind: 'Truncated' }, stale: FLOW },
   ] as const) {
     test(`the pane header over ${view.kind}${view.kind === 'Failed' ? (view.stale === null ? ' with no stale position' : ' with a stale position') : ''}: the line, then the view's own pane`, async ($, on) => {
-      drawPane(on, view, { ...FRESH, context: figuresOf(612000), cap: CAP })
+      drawPane(on, view, { ...FRESH, header: headerOf(figuresOf(612000), CAP) })
       const ui = await mountOwn($, PANE_DRAW)
       expect((await ui.find({ type: 'Text', text: 'context 612k · past cap 500k · window 1M' }))?.props.color).toBe('warning')
       await ui.unmount()
@@ -1875,7 +1882,7 @@ describe('views: the context line (HUD ADR 0012)', () => {
   }
 
   test('the pane header and a newer sidecar: the line first, then the warning, then the view', async ($, on) => {
-    drawPane(on, bound(FLOW), { ...FRESH, sidecarVersion: 3, context: figuresOf(312345), cap: CAP })
+    drawPane(on, bound(FLOW), { ...FRESH, sidecarVersion: 3, header: headerOf(figuresOf(312345), CAP) })
     const ui = await mountOwn($, PANE_DRAW)
     const order = (await ui.findAll({ type: 'Text', text: /^(context |\.claude\/shipgate\.json declares| IMP ● )/ })).map(t => t.text)
     expect(order).toEqual(['context 312k · cap 500k · window 1M', sidecarVersionText(3), ' IMP ● '])
@@ -1883,18 +1890,114 @@ describe('views: the context line (HUD ADR 0012)', () => {
   })
 
   test('Off draws no header, even with figures', async ($, on) => {
-    drawPane(on, { kind: 'Off' }, { ...FRESH, context: figuresOf(612000), cap: CAP })
+    drawPane(on, { kind: 'Off' }, { ...FRESH, header: headerOf(figuresOf(612000), CAP) })
     const ui = await mountOwn($, PANE_DRAW)
     expect(await ui.find({ type: 'Text', text: /^context / })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'No shipgate journal found in this project.' })).toBeDefined()
     await ui.unmount()
   })
 
-  test('no figures draws no header over a bound view', async ($, on) => {
-    drawPane(on, bound(FLOW), { ...FRESH, cap: CAP })
+  test('no header draws no header line over a bound view', async ($, on) => {
+    drawPane(on, bound(FLOW), FRESH)
     const ui = await mountOwn($, PANE_DRAW)
     expect(await ui.find({ type: 'Text', text: /^context / })).toBeUndefined()
     expect(await ui.find({ key: 'tab-flow' })).toBeDefined()
     await ui.unmount()
   })
+})
+
+describe('views: the usage windows and the line under the prompt (HUD ADR 0013)', () => {
+  const CAP: HandoffCap = { kind: 'Tokens', tokens: 500000 }
+  const OFF_CAP: HandoffCap = { kind: 'Off' }
+  const UNKNOWN: HandoffCap = { kind: 'Unknown' }
+  const figuresOf = (tokens: number | null): ContextFigures => ({ tokens, window: 1000000 })
+  /** Local times, so each case reads the same in every time zone. Fri 11 Dec 2026, 22:30. */
+  const local = (day: number, hours: number, minutes: number): number => new Date(2026, 11, day, hours, minutes).getTime()
+  const NOW = local(11, 22, 30)
+  const reading = (percent: number, resetsAt: number | null = null): UsageReading => ({ percent, resetsAt })
+  /** The header as the line sync computes it: the context line built once, then the windows. */
+  const headerOf = (figures: ContextFigures | null, cap: HandoffCap, windows: UsageWindows) => paneHeaderOf(contextLineOf(figures, cap), windows, NOW)
+
+  // FR-002 to FR-004, FR-007, FR-008: one window's part
+  for (const [name, kind, read, part] of [
+    ['5h with its reset today', 'FiveHour', reading(62, local(11, 23, 45)), '5h 62% (resets 23:45)'],
+    ['5h with its reset past midnight: still the time only', 'FiveHour', reading(62, local(12, 1, 10)), '5h 62% (resets 01:10)'],
+    ['5h with no reset', 'FiveHour', reading(62), '5h 62%'],
+    ['7d: the share only, never a reset', 'SevenDay', reading(15, local(17, 9, 5)), '7d 15%'],
+    ['7d with no reset', 'SevenDay', reading(15), '7d 15%'],
+    ['spend with its reset today', 'SpendLimit', reading(40, local(11, 23, 45)), 'spend 40% (resets 23:45)'],
+    ['spend with its reset 1 day ahead', 'SpendLimit', reading(40, local(12, 1, 10)), 'spend 40% (resets Sat 01:10)'],
+    ['spend with its reset 6 days ahead', 'SpendLimit', reading(40, local(17, 9, 5)), 'spend 40% (resets Thu 09:05)'],
+    ['spend with its reset 7 days ahead', 'SpendLimit', reading(40, local(18, 1, 10)), 'spend 40% (resets Dec 18 01:10)'],
+    ['spend with its reset in the next year', 'SpendLimit', reading(40, new Date(2027, 0, 2, 8, 0).getTime()), 'spend 40% (resets Jan 2 08:00)'],
+    ['spend past 100 keeps its number', 'SpendLimit', reading(104.2), 'spend 104%'],
+    ['a share rounded down', 'FiveHour', reading(99.6), '5h 99%'],
+    ['a full window', 'FiveHour', reading(100, local(12, 1, 10)), '5h 100% (resets 01:10)'],
+    ['a share of 0', 'FiveHour', reading(0), '5h 0%'],
+    ['a fraction under 1', 'SevenDay', reading(0.4), '7d 0%'],
+    ['5h whose reset has passed', 'FiveHour', reading(62, local(11, 22, 29)), '5h -'],
+    ['5h whose reset is now', 'FiveHour', reading(62, NOW), '5h -'],
+    ['7d whose reset has passed', 'SevenDay', reading(15, local(10, 9, 0)), '7d -'],
+    ['spend whose reset has passed', 'SpendLimit', reading(40, local(11, 1, 0)), 'spend -'],
+  ] as const satisfies readonly (readonly [string, UsageKind, UsageReading, string])[]) {
+    test(`usagePartOf, ${name}: ${part}`, async () => {
+      expect(usagePartOf(kind, read, NOW)).toBe(part)
+    })
+  }
+
+  // FR-001, FR-002 (the order), FR-006, FR-009: the pane header
+  for (const [name, figures, cap, windows, text, isWarning] of [
+    ['under the cap, 5h and 7d', figuresOf(312345), CAP, { FiveHour: reading(62, local(12, 1, 10)), SevenDay: reading(15, local(17, 9, 5)) }, 'context 312k · cap 500k · window 1M · 5h 62% (resets 01:10) · 7d 15%', false],
+    ['all three kinds, in the fixed order', figuresOf(312345), CAP, { SpendLimit: reading(40), SevenDay: reading(15), FiveHour: reading(62) }, 'context 312k · cap 500k · window 1M · 5h 62% · 7d 15% · spend 40%', false],
+    ['past the cap', figuresOf(612000), CAP, { FiveHour: reading(62) }, 'context 612k · past cap 500k · window 1M · 5h 62%', true],
+    ['at the cap', figuresOf(500000), CAP, {}, 'context 500k · past cap 500k · window 1M', true],
+    ['a full 5h window under the cap', figuresOf(312345), CAP, { FiveHour: reading(100) }, 'context 312k · cap 500k · window 1M · 5h 100%', true],
+    ['a full 7d window', figuresOf(312345), OFF_CAP, { FiveHour: reading(3), SevenDay: reading(100) }, 'context 312k · window 1M · 5h 3% · 7d 100%', true],
+    ['an exceeded spend limit', figuresOf(312345), UNKNOWN, { SpendLimit: reading(104.2) }, 'context 312k · window 1M · spend 104%', true],
+    ['a share of 99.6 is not full', figuresOf(312345), CAP, { FiveHour: reading(99.6) }, 'context 312k · cap 500k · window 1M · 5h 99%', false],
+    ['a full window whose reset passed is not full', figuresOf(312345), CAP, { FiveHour: reading(100, local(11, 20, 0)) }, 'context 312k · cap 500k · window 1M · 5h -', false],
+    ['no window: no usage part, never 0%', figuresOf(312345), CAP, {}, 'context 312k · cap 500k · window 1M', false],
+    ['no response yet, with windows', figuresOf(null), CAP, { FiveHour: reading(62) }, 'context - · cap 500k · window 1M · 5h 62%', false],
+    ['windows with no context figures: the usage parts alone', null, CAP, { FiveHour: reading(62), SevenDay: reading(15) }, '5h 62% · 7d 15%', false],
+    ['a passed reset', figuresOf(312345), CAP, { FiveHour: reading(62, local(11, 20, 0)) }, 'context 312k · cap 500k · window 1M · 5h -', false],
+  ] as const satisfies readonly (readonly [string, ContextFigures | null, HandoffCap, UsageWindows, string, boolean])[]) {
+    test(`paneHeaderOf, ${name}: ${text}`, async () => {
+      expect(headerOf(figures, cap, windows)).toEqual({ text, isWarning })
+    })
+  }
+
+  test('paneHeaderOf: no context line and no window give no header', async () => {
+    expect(paneHeaderOf(null, {}, NOW)).toBeNull()
+  })
+
+  // FR-010: the line under the prompt shows only at or past the cap, with the 0.13.0 text and no usage part
+  for (const [name, figures, cap, text] of [
+    ['under the cap', figuresOf(312345), CAP, null],
+    ['one token under the cap', figuresOf(499999), CAP, null],
+    ['at the cap', figuresOf(500000), CAP, 'context 500k · past cap 500k · window 1M'],
+    ['past the cap', figuresOf(612000), CAP, 'context 612k · past cap 500k · window 1M'],
+    ['the cap off', figuresOf(2000000), OFF_CAP, null],
+    ['the cap unknown', figuresOf(612000), UNKNOWN, null],
+    ['no response yet', figuresOf(null), CAP, null],
+    ['no figures', null, CAP, null],
+  ] as const satisfies readonly (readonly [string, ContextFigures | null, HandoffCap, string | null])[]) {
+    test(`promptLineOf, ${name}: ${text ?? 'no line'}`, async () => {
+      expect(promptLineOf(contextLineOf(figures, cap))).toBe(text)
+    })
+  }
+
+  for (const [name, isWarning, color] of [
+    ['no warning', false, 'text'],
+    ['a warning', true, 'warning'],
+  ] as const) {
+    test(`the pane draws the header with ${name} in the ${color} colour, above the timeline`, async ($, on) => {
+      const text = 'context 312k · cap 500k · window 1M · 5h 100% (resets 01:10) · 7d 15%'
+      drawPane(on, bound(FLOW), { ...FRESH, header: { text, isWarning } })
+      const ui = await mountOwn($, PANE_DRAW)
+      expect((await ui.find({ type: 'Text', text }))?.props.color).toBe(color)
+      const order = (await ui.findAll({ type: 'Text', text: /^(context | IMP ● )/ })).map(t => t.text)
+      expect(order).toEqual([text, ' IMP ● '])
+      await ui.unmount()
+    })
+  }
 })

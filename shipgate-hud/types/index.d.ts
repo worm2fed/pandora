@@ -572,6 +572,39 @@ export type ContextFigures = {
 }
 
 // ---------------------------------------------------------------------------------------
+// The usage windows (HUD ADR 0013): the account's rate-limit windows from the engine
+// ---------------------------------------------------------------------------------------
+
+/** The windows the HUD can name: the engine's `five_hour`, `seven_day` and a gateway's `spend_limit`. */
+export type UsageKind = 'FiveHour' | 'SevenDay' | 'SpendLimit'
+
+/**
+ * One usage window's reading, stored under its kind (`UsageWindows`). `percent`: the share
+ * used, a finite number 0 or more (past 100 on an exceeded spend limit). `resetsAt`: when the
+ * window resets, in epoch milliseconds; null when the engine gave none, or one that does not
+ * parse.
+ */
+export type UsageReading = {
+  readonly percent: number
+  readonly resetsAt: number | null
+}
+
+/**
+ * The usage windows of the engine's last reading, at most one per kind: the kind is the key.
+ * `{}`: none. The order the HUD shows them in is the view's (`views.tsx`), not stored.
+ */
+export type UsageWindows = { readonly [K in UsageKind]?: UsageReading }
+
+/**
+ * The pane's header line (HUD ADR 0013): the context part and the usage parts, and whether it
+ * draws in the warning colour (the context at or past the cap, or a window at 100% or more).
+ */
+export type PaneHeader = {
+  readonly text: string
+  readonly isWarning: boolean
+}
+
+// ---------------------------------------------------------------------------------------
 // Values the hooks share that are never stored
 // ---------------------------------------------------------------------------------------
 
@@ -616,6 +649,19 @@ declare module 'claude-code' {
        * outdated status read keeps it. Stored under the shape tag `shipgate-hud.cap-v1`.
        */
       cap: Shaped<HandoffCap>
+      /**
+       * The account's usage windows from the engine's last reading (HUD ADR 0013), at most one
+       * per kind; `{}`: none (the view is `Off`, no read yet, off a subscription). Stored under
+       * the shape tag `shipgate-hud.usage-v1`.
+       */
+      usage: Shaped<UsageWindows>
+      /**
+       * The pane's header line as the last line sync computed it, with the clock's time for
+       * the reset times (HUD ADR 0013); null: none (the view is `Off`, or neither a figure nor a
+       * window). Written
+       * only when it changes. Stored under the shape tag `shipgate-hud.header-v1`.
+       */
+      header: Shaped<PaneHeader | null>
     }
   }
 }

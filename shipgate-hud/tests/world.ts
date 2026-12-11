@@ -5,7 +5,7 @@
 // itself. Generic names only — public repository.
 
 import { mock } from 'claude-code/testing'
-import type { On, ProcessRunResult, RenderSurface, SessionMeasureInput, SessionUsage, SessionUsageArgs } from 'claude-code'
+import type { On, ProcessRunResult, RenderSurface, SessionMeasureInput, SessionRateLimit, SessionUsage, SessionUsageArgs } from 'claude-code'
 import type { MockClock } from 'claude-code/testing'
 
 import { ADR, EXAMPLE_FEATURE, EXAMPLE_POSITION, EXAMPLE_STREAM, PRD, SIDECAR, WORKLOG } from './fixtures'
@@ -191,15 +191,23 @@ export const withHandoff =
     settings: { handoff: { value: tokens === null ? 'off' : String(tokens), source: 'project', path: '.claude/shipgate.json', tokens } },
   })
 
-/** `$.session.usage()`'s answer as the engine gives it: a context of `tokens` in `window`, `tokens` left out when null (no response yet in the live window). */
-export const usageOf = (tokens: number | null, window = 1000000): SessionUsage => ({
+/**
+ * `$.session.usage()`'s answer as the engine gives it: a context of `tokens` in `window`,
+ * `tokens` left out when null (no response yet in the live window), and the usage windows
+ * `rateLimits` (none unless given).
+ */
+export const usageOf = (tokens: number | null, window = 1000000, rateLimits: SessionRateLimit[] = []): SessionUsage => ({
   startedAt: 0,
   context: tokens === null ? { window } : { tokens, window, percent: Math.round((tokens / window) * 100) },
-  rateLimits: [],
+  rateLimits,
 })
 
-/** A `session.measure` event as the engine raises it after a main-thread turn: the context moved. */
-export const measureOf = (context: SessionMeasureInput['context']): SessionMeasureInput => ({ context, rateLimits: [], changed: ['context'] })
+/** A `session.measure` event as the engine raises it after a main-thread turn: the context moved, and the windows when given. */
+export const measureOf = (context: SessionMeasureInput['context'], rateLimits: SessionRateLimit[] = []): SessionMeasureInput => ({
+  context,
+  rateLimits,
+  changed: rateLimits.length === 0 ? ['context'] : ['context', 'rateLimits'],
+})
 
 /**
  * The engine's usage beneath the plugin (HUD ADR 0012): `$.session.usage()` answered from

@@ -2,6 +2,46 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.14.0 — the usage windows in the pane, a line under the prompt only past the cap, and no
+veto count on the band (#141).
+
+**The usage windows (HUD ADR 0013).** A usage limit stopped a multi-session flow for two days
+in December 2026, and nothing in the HUD showed the windows filling. The pane's header now
+shows, after the context part, each usage window the engine reports, with its share used:
+`context 312k · cap 500k · window 1M · 5h 62% (resets 01:10) · 7d 15%`.
+- The labels are `5h`, `7d` and `spend` (a gateway's spend limit), always in that order.
+- The share is a whole number, rounded down, so `100%` shows only for a full window; past
+  100 it keeps its number: `spend 104%`.
+- `5h` adds its reset time, in local time, also past midnight: `(resets 01:10)`. `spend` adds
+  its reset with the day when it is not today: `(resets Thu 01:10)`, or `(resets Dec 18
+  01:10)` from 7 days ahead. `7d` shows the share only.
+- A window whose reset has passed reads `5h -` until a new reading comes. A window of a kind
+  the HUD cannot name, or with a share that is not a number 0 or more, is left out.
+- With no window (off a subscription, or until the engine has a reading) there is no usage part,
+  never `0%`.
+
+The header takes the warning colour at or past the context cap, and also when a window is at
+100% or more. No forecast and no pace: nothing says when a window fills. The windows are this
+session's readings, from its own last response: another session of the account moves them
+too, so an idle session can show a share that is behind.
+
+The windows come from the reads the context line already makes: `$.session.usage()` at
+detection and on the 60 s clock, and the `session.measure` event. Numbers only, kept in
+memory: no file, no store entry, no journal row. In a project with no journal the HUD keeps no
+window and runs no process. A rejected read gives no figures and no error.
+
+**The line under the prompt is an alarm.** Claude Code draws a mod's status line with a
+warning mark, the plugin's name and a yellow colour, and a mod cannot change that. In 0.13.0
+the line showed in every session, so it read as an alarm far under the cap. Now it shows only
+when the context is at or past the cap, with the text of 0.13.0 and no usage part: `context
+612k · past cap 500k · window 1M`. Under the cap the line is gone; the pane's header holds the
+figures. With `handoff` set to `off`, or a shipgate older than 0.56.0, there is no line under
+the prompt (HUD ADR 0012, amended).
+
+**No veto count on the band.** The band above the prompt drops `N to veto`: in a long stream
+it wrapped onto a row of its own. The pane's Flow tab keeps the count
+(`N gate decisions, newest first · N open to veto`) and the Veto buttons.
+
 v0.13.0 — a context line under the prompt: the context, the handoff cap and the window (#85).
 
 **The context line (HUD ADR 0012).** On 2026-12-06 a long session reached 1% of its context

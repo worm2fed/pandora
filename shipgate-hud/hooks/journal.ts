@@ -44,6 +44,9 @@ import type {
   StreamName,
   TaskId,
   Trace,
+  UsageKind,
+  UsageReading,
+  UsageWindows,
   Verdict,
   VerdictValue,
   Verify,
@@ -1077,4 +1080,46 @@ export function contextFiguresOf(raw: unknown): ContextFigures | null {
   if (window === null || window <= 0) return null
   const tokens = numberOf(field(context, 'tokens'))
   return { tokens: tokens !== null && tokens >= 0 ? tokens : null, window }
+}
+
+/** The engine's name of each window kind the HUD names (HUD ADR 0013). */
+const ENGINE_KIND = { five_hour: 'FiveHour', seven_day: 'SevenDay', spend_limit: 'SpendLimit' } as const satisfies Readonly<Record<string, UsageKind>>
+
+// a UsageKind with no engine name fails here, so a new kind cannot be dropped in silence
+type UnnamedKind = Exclude<UsageKind, (typeof ENGINE_KIND)[keyof typeof ENGINE_KIND]>
+const IS_EVERY_KIND_NAMED: [UnnamedKind] extends [never] ? true : never = true
+
+const KIND_BY_NAME: ReadonlyMap<string, UsageKind> = new Map(Object.entries(ENGINE_KIND))
+
+/** One `rateLimits` entry as a kind and its reading; null for an entry that is no object, of a kind the HUD cannot name, or with a share that is no finite number 0 or more. */
+function usageEntryOf(raw: unknown): { readonly kind: UsageKind; readonly reading: UsageReading } | null {
+  const entry = recordOf(raw)
+  if (entry === null) return null
+  const name = stringOf(field(entry, 'kind'))
+  const kind = name === null ? undefined : KIND_BY_NAME.get(name)
+  const percent = numberOf(field(entry, 'percentUsed'))
+  if (kind === undefined || percent === null || percent < 0) return null
+  const resetsText = stringOf(field(entry, 'resetsAt'))
+  const resetsAt = resetsText === null ? Number.NaN : Date.parse(resetsText)
+  return { kind, reading: { percent, resetsAt: Number.isNaN(resetsAt) ? null : resetsAt } }
+}
+
+/**
+ * The usage windows in the engine's usage: `$.session.usage()`'s answer, or a `session.measure`
+ * event (`rateLimits`). Read tolerantly, as `contextFiguresOf`: an absent or non-list
+ * `rateLimits` is no window; an entry that does not read (`usageEntryOf`) is left out; of two
+ * entries of one kind, the first that reads is kept; every unknown key is ignored.
+ */
+export function usageWindowsOf(raw: unknown): UsageWindows {
+  const usage = recordOf(raw)
+  const list = usage === null ? undefined : field(usage, 'rateLimits')
+  if (!Array.isArray(list)) return {}
+  return list.reduce<UsageWindows>((windows, raw) => {
+    const entry = usageEntryOf(raw)
+    if (entry === null || windows[entry.kind] !== undefined) return windows
+    // a typed write per kind: a computed key of a union type would widen to an unchecked index
+    const added: { [K in UsageKind]?: UsageReading } = {}
+    added[entry.kind] = entry.reading
+    return { ...windows, ...added }
+  }, {})
 }

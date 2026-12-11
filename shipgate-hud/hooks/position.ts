@@ -341,11 +341,11 @@ export function isVetoable(decision: Decision): boolean {
   return decision.raisedBy === 'orchestrator' && decision.mode === 'executive'
 }
 
-/** `HH:MM` of an ISO timestamp, in the local zone; the raw text when it does not parse. */
+/** `HH:MM` of a time, in the local zone. */
+export const hoursMinutes = (date: Date): string => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+
+/** `HH:MM` of an ISO timestamp, in the local zone (`hoursMinutes`); the raw text when it does not parse. */
 export function clock(iso: IsoTime): string {
   const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  const hh = String(date.getHours()).padStart(2, '0')
-  const mm = String(date.getMinutes()).padStart(2, '0')
-  return `${hh}:${mm}`
+  return Number.isNaN(date.getTime()) ? iso : hoursMinutes(date)
 }

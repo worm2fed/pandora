@@ -18,6 +18,7 @@ import {
   outdatedText,
   rankingOf,
   sidecarVersionOf,
+  usageWindowsOf,
 } from '../hooks/journal'
 import { parseJson } from '../hooks/json'
 import type { ReadFailure, ShapeError } from '../types'
@@ -726,5 +727,77 @@ describe('journal: rankingOf (HUD ADR 0007)', () => {
     ] as const) {
       expect([label, rankingOf(value)]).toEqual([label, { kind: 'Unreadable' }])
     }
+  })
+})
+
+describe('journal: usageWindowsOf (HUD ADR 0013)', () => {
+  /** `$.session.usage()`'s answer as the engine gives it, with the windows `rateLimits`. */
+  const usageWith = (rateLimits: unknown): Record<string, unknown> => ({ startedAt: 1, context: { tokens: 1, window: 2 }, rateLimits, cost: { totalUsd: 0.1 } })
+  const RESET = '2026-12-12T01:10:00+01:00'
+  const RESET_MS = Date.parse(RESET)
+
+  test('each kind the engine names, from the usage answer and from a session.measure event', async () => {
+    const windows = [
+      { kind: 'five_hour', percentUsed: 62, resetsAt: RESET },
+      { kind: 'seven_day', percentUsed: 15.5, resetsAt: RESET },
+      { kind: 'spend_limit', percentUsed: 104.2 },
+    ]
+    const decoded = {
+      FiveHour: { percent: 62, resetsAt: RESET_MS },
+      SevenDay: { percent: 15.5, resetsAt: RESET_MS },
+      SpendLimit: { percent: 104.2, resetsAt: null },
+    }
+    expect(usageWindowsOf(usageWith(windows))).toEqual(decoded)
+    expect(usageWindowsOf({ context: { window: 2 }, rateLimits: windows, changed: ['rateLimits'] })).toEqual(decoded)
+  })
+
+  test('each window is stored under its kind, whatever the engine\'s order', async () => {
+    const windows = [
+      { kind: 'spend_limit', percentUsed: 1 },
+      { kind: 'seven_day', percentUsed: 2 },
+      { kind: 'five_hour', percentUsed: 3 },
+    ]
+    expect(usageWindowsOf(usageWith(windows))).toEqual({ FiveHour: { percent: 3, resetsAt: null }, SevenDay: { percent: 2, resetsAt: null }, SpendLimit: { percent: 1, resetsAt: null } })
+  })
+
+  test('a missing or unparsable resetsAt gives resetsAt null; the window stays', async () => {
+    for (const resetsAt of [undefined, null, '', 'soon', 1765500000000, true, {}]) {
+      expect(usageWindowsOf(usageWith([{ kind: 'five_hour', percentUsed: 62, resetsAt }]))).toEqual({ FiveHour: { percent: 62, resetsAt: null } })
+    }
+  })
+
+  test('a kind the HUD cannot name is left out', async () => {
+    const windows = [{ kind: 'seven_day_opus', percentUsed: 40 }, { kind: 'FIVE_HOUR', percentUsed: 1 }, { percentUsed: 2 }, { kind: 7, percentUsed: 3 }, { kind: 'five_hour', percentUsed: 62 }]
+    expect(usageWindowsOf(usageWith(windows))).toEqual({ FiveHour: { percent: 62, resetsAt: null } })
+  })
+
+  test('a share that is no finite number 0 or more leaves its window out', async () => {
+    for (const percentUsed of [-1, '62%', '62', null, undefined, Number.NaN, Number.POSITIVE_INFINITY, true, {}]) {
+      expect(usageWindowsOf(usageWith([{ kind: 'five_hour', percentUsed }]))).toEqual({})
+    }
+    expect(usageWindowsOf(usageWith([{ kind: 'five_hour', percentUsed: 0 }]))).toEqual({ FiveHour: { percent: 0, resetsAt: null } })
+  })
+
+  test('an entry that is no object is left out; the others stay', async () => {
+    const windows = [null, 'five_hour', 62, [], { kind: 'seven_day', percentUsed: 15 }]
+    expect(usageWindowsOf(usageWith(windows))).toEqual({ SevenDay: { percent: 15, resetsAt: null } })
+  })
+
+  test('of two windows of one kind, the first that reads is kept', async () => {
+    const windows = [{ kind: 'five_hour', percentUsed: 62 }, { kind: 'five_hour', percentUsed: 99 }]
+    expect(usageWindowsOf(usageWith(windows))).toEqual({ FiveHour: { percent: 62, resetsAt: null } })
+    const badFirst = [{ kind: 'five_hour', percentUsed: 'x' }, { kind: 'five_hour', percentUsed: 62 }]
+    expect(usageWindowsOf(usageWith(badFirst))).toEqual({ FiveHour: { percent: 62, resetsAt: null } })
+  })
+
+  test('an empty list, an absent or non-list rateLimits, or no object at all: no window', async () => {
+    for (const raw of [usageWith([]), usageWith(undefined), usageWith(null), usageWith('five_hour'), usageWith({ kind: 'five_hour', percentUsed: 1 }), null, undefined, 'usage', 3, [], {}]) {
+      expect(usageWindowsOf(raw)).toEqual({})
+    }
+  })
+
+  test('unknown keys in an entry or the answer change nothing', async () => {
+    const windows = [{ kind: 'five_hour', percentUsed: 62, resetsAt: RESET, isLimited: true, overage: { x: 1 } }]
+    expect(usageWindowsOf({ ...usageWith(windows), newKey: [1] })).toEqual({ FiveHour: { percent: 62, resetsAt: RESET_MS } })
   })
 })
