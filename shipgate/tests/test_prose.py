@@ -2253,6 +2253,40 @@ class TestAsksNameTheTool(unittest.TestCase):
                       "user. It asks that lead every question too, in place of "
                       "`AskUserQuestion`.", body)
 
+    def test_the_lead_rule_overrides_every_dialog_sentence(self):
+        """#150: a phase skill's "in both autonomy modes" does not override the lead rule; the
+        commit and publish gos stay with the user."""
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
+                            "## Always-on disciplines"))
+        self.assertIn("The lead rule overrides every `AskUserQuestion` that a shipgate skill "
+                      "names, \"in both autonomy modes\" included. The commit and publish gos "
+                      "stay with the user, and the lead asks for them.", body)
+
+    def test_flow_keeps_the_glossary_term_very_mechanical(self):
+        """The #150 size cuts keep the glossary term (docs/glossary.md, "very mechanical")."""
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
+                            "## Always-on disciplines"))
+        self.assertIn("only very mechanical sub-work sinks to Sonnet.", body)
+
+
+class TestRetroContextLine(unittest.TestCase):
+    """#150: since 0.56.0 the journal records the maximum context; the retro does not count it."""
+
+    def test_step_5_names_where_the_maximum_context_is_counted(self):
+        step = flat(section((SHIPGATE / "skills/retro/SKILL.md").read_text(),
+                            "### 5. Name what the counts cannot show"))
+        self.assertIn("**The maximum context of a flow session.** The retro does not count it. "
+                      "`journal.py stats` prints its median, and the user runs that command, not "
+                      "the retro.", step)
+        self.assertNotIn("The journal does not record it yet", step)
+
+    def test_the_readme_says_where_measure_4_is_counted(self):
+        journal = flat(section((SHIPGATE / "README.md").read_text(), "## Flow journal"))
+        self.assertIn("The command does not count measure 4, the maximum context of a flow "
+                      "session. `journal.py stats` prints its median, and the user runs that "
+                      "command, not the retro.", journal)
+        self.assertNotIn("is in no journal yet", journal)
+
 
 # ADR 0056 point 1 (FR-019, SC-005): the lead's rules, in a skill that only the user starts.
 LEAD_SKILL = "skills/lead/SKILL.md"

@@ -2,6 +2,26 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.59.1 — a session that a lead started asks its lead where a skill names `AskUserQuestion`,
+and retro no longer says the journal does not record the maximum context (#150).
+
+**The lead rule overrides the dialog sentences.** `flow`'s standing rule says that a session
+that a lead's brief started asks its lead every question, in place of `AskUserQuestion`. A new
+sentence after it says that the lead rule overrides every `AskUserQuestion` that a shipgate
+skill names, "in both autonomy modes" included. The commit and publish gos stay with the user,
+and the lead asks for them. Before, a phase-skill sentence such as `workspace`'s dirty-tree ask
+("in both autonomy modes") could read as an override. A session that opened the dialog would
+then wait in a pane that nobody watches. No such case is on record. The phase-skill sentences do not change. To stay within its size
+budget (ADR 0041), `flow` cuts words in the same section, the always-on disciplines; no rule
+changes.
+
+**retro's context line.** Step 5 said that the journal does not record the maximum context of
+a flow session. Since 0.56.0 the `session-ended` row records `context_max`, and
+`journal.py stats` prints its median. The line now says that the retro does not count it, and
+that `journal.py stats` prints its median. The user runs that command, not the retro: the retro's
+**Counts only** rule allows no other `journal.py` command. The README's Flow journal section
+said the same stale thing about measure 4, and now says the same as the retro.
+
 v0.59.0 — the session row records the session's models and the plugin version, and
 `journal.py retro` splits its counts by session model (#142).
 
