@@ -142,8 +142,8 @@ row was checked.
 End the report with these lines:
 
 - **Repeated asks and corrections.** The retro reads no transcript, so it cannot count them.
-- **The maximum context of a flow session.** The journal does not record it yet, so no count
-  shows it.
+- **The maximum context of a flow session.** The retro does not count it. `journal.py stats`
+  prints its median, and the user runs that command, not the retro.
 
 When the user compares the counts with an older retro, a release can change how a count is
 computed. A recount of an old window then changes too, and that release's CHANGELOG entry

@@ -1526,8 +1526,10 @@ SKILL_MAX_CHARS = 18000
 # fan (0.57.0); `review` after part B2 moved its sections, with #87's report rule (0.43.0) and less #87's floor lift (0.45.0) and #87's report step (D5) and less #95's
 # removal of the no-reviewer path (0.50.0) and #117's removal of the shape-text sentence
 # (0.51.0); `model-tiers` for good after #29 (0.52.1): no eval case judges a cut of it, and one
-# stream dispatched workers since 0.45.0.
-SIZE_BUDGETS = {"flow": (317, 19712), "review": (412, 25310), "model-tiers": (260, 18647)}
+# stream dispatched workers since 0.45.0. `flow` rose by 95 characters in #150 (0.59.1): the
+# lead rule's new sentence took words cut from the always-on disciplines, and the user restored
+# two of those cuts word for word.
+SIZE_BUDGETS = {"flow": (317, 19807), "review": (412, 25310), "model-tiers": (260, 18647)}
 ANCHOR_WINDOW = 16000
 # `flow`'s standing rules: the executive contract and the always-on disciplines.
 FLOW_STANDING_RULES = (
@@ -2252,6 +2254,51 @@ class TestAsksNameTheTool(unittest.TestCase):
         self.assertIn("A session that a lead's brief started reports to that lead, not to the "
                       "user. It asks that lead every question too, in place of "
                       "`AskUserQuestion`.", body)
+
+    def test_the_lead_rule_overrides_every_dialog_sentence(self):
+        """#150: a phase skill's "in both autonomy modes" does not override the lead rule; the
+        commit and publish gos stay with the user."""
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
+                            "## Always-on disciplines"))
+        self.assertIn("The lead rule overrides every `AskUserQuestion` that a shipgate skill "
+                      "names, \"in both autonomy modes\" included. The commit and publish gos "
+                      "stay with the user, and the lead asks for them.", body)
+
+    def test_flow_keeps_the_glossary_term_very_mechanical(self):
+        """The #150 size cuts keep the glossary term (docs/glossary.md, "very mechanical")."""
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
+                            "## Always-on disciplines"))
+        self.assertIn("only very mechanical sub-work sinks to Sonnet.", body)
+
+    def test_flow_keeps_the_two_restored_clauses(self):
+        """#150 fix round: the user restored two of the size cuts word for word (35840e7)."""
+        body = flat(section((SHIPGATE / "skills/flow/SKILL.md").read_text(),
+                            "## Always-on disciplines"))
+        for phrase in ("a phase-owning event may write its implied `phase-entered` too, and that "
+                       "transition moves the version as well.",
+                       "may map phases to actual lens skills to invoke (typically the early, "
+                       "judgment-dense phases: clarify, design)."):
+            with self.subTest(phrase=phrase[:40]):
+                self.assertIn(phrase, body)
+
+
+class TestRetroContextLine(unittest.TestCase):
+    """#150: since 0.56.0 the journal records the maximum context; the retro does not count it."""
+
+    def test_step_5_names_where_the_maximum_context_is_counted(self):
+        step = flat(section((SHIPGATE / "skills/retro/SKILL.md").read_text(),
+                            "### 5. Name what the counts cannot show"))
+        self.assertIn("**The maximum context of a flow session.** The retro does not count it. "
+                      "`journal.py stats` prints its median, and the user runs that command, not "
+                      "the retro.", step)
+        self.assertNotIn("The journal does not record it yet", step)
+
+    def test_the_readme_says_where_measure_4_is_counted(self):
+        journal = flat(section((SHIPGATE / "README.md").read_text(), "## Flow journal"))
+        self.assertIn("The command does not count measure 4, the maximum context of a flow "
+                      "session. `journal.py stats` prints its median, and the user runs that "
+                      "command, not the retro.", journal)
+        self.assertNotIn("is in no journal yet", journal)
 
 
 # ADR 0056 point 1 (FR-019, SC-005): the lead's rules, in a skill that only the user starts.

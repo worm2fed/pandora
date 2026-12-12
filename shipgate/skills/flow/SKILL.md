@@ -88,19 +88,20 @@ ones.
 - **Recall early** (`knowledge-base`) at Route & Map and Design. Don't re-derive known
   conventions.
 - **Verify before "done"** (`verify`) at every completion claim, not just at Review.
-- **Record as you go, on journaled projects.** Append every phase you enter, every gate
-  decision you make (especially in `executive` mode) and every verdict when it happens, not in
-  a sweep at the end. The phase skills say which events are theirs.
-  `journal.py vocab --shape <type>` prints the payload each one takes, so no skill has to
-  quote it. Five rules keep the recording cheap and honest:
+- **Record as you go, on journaled projects.** Append every phase you enter, every gate decision
+  you make (especially in `executive` mode) and every verdict when it happens, not in a sweep at
+  the end. The phase skills say which events are theirs. `journal.py vocab --shape <type>` prints
+  the payload each one takes. Five rules keep the recording cheap and honest:
   - **The stream exists before the first event.** The stream is the branch the work takes (the
-    config's **Branching** pattern), whether or not that branch exists yet. When the status
+    config's **Branching** pattern), whether or not that branch exists. When the status
     brief lists no stream of that name, the first phase skill to run opens it. It writes
     `flow-started` in the same append as its own event. The normal case is on `main`, before
-    `workspace` has made the branch. The integration branch is never a stream. "There is no
+    `workspace` makes the branch. The integration branch is never a stream. "There is no
     stream yet" is never a reason to skip an event. A session that a lead's brief started
     reports to that lead, not to the user. It asks that lead every question too, in place of
-    `AskUserQuestion`. Put the lead and the command the brief gives to reach it in
+    `AskUserQuestion`. The lead rule overrides every `AskUserQuestion` that a shipgate skill
+    names, "in both autonomy modes" included. The commit and publish gos stay with the user,
+    and the lead asks for them. Put the lead and the command the brief gives to reach it in
     `flow-started`'s `report_to`. On a stream that exists already, a `deviation` with
     `kind: report-to` and `report_to` records it. `handoff` prints the newest one as `report to`, so
     the session still knows its lead after a `/clear`.
@@ -112,14 +113,13 @@ ones.
     `phase-entered`, so don't type it around them. You still append `phase-entered` for the
     phases no event owns: workspace, route-and-map, explore. You also append it whenever you
     skip a phase, and name the skipped ones in `skipped`.
-  - **One batch per phase boundary.** `append --batch` takes JSONL on stdin. So a boundary
-    that produces two or three events (verify-run + task-done, phase-entered +
-    gate-decision) costs one Bash call (stdin form: see `verify`). When you
-    chain `--expect <version>` across separate appends, read the new `version` back from each
-    append's output. Don't assume +1: a phase-owning event may write its implied
-    `phase-entered` too, and that transition moves the version as well.
+  - **One batch per phase boundary.** `append --batch` takes JSONL on stdin. So a boundary with
+    two or three events (verify-run + task-done, phase-entered + gate-decision) costs one Bash
+    call (stdin form: see `verify`). When you chain `--expect <version>` across separate appends,
+    read each new `version` from its append's output. Don't assume +1: a phase-owning event may
+    write its implied `phase-entered` too, and that transition moves the version as well.
   - **Say who decided.** A `gate-decision` carries `raised_by`. Use `user` when the user
-    raised or corrected the point. Use `orchestrator` when you asked it or decided it
+    raised or corrected the point. Use `orchestrator` when you asked or decided it
     yourself. Pass `--actor user` for a decision the user made, and `--actor orchestrator`
     (or nothing) otherwise. The commit and publish gates are the exception: the recorder
     or the user records the go, never you, in any form (form: `review`, **The user's
@@ -132,8 +132,8 @@ ones.
     and publish gates are the exception: a go request, a witness and a go with the marker
     `question` or `prompt` bind no session (ADR 0023 §13).
 
-  Hooks capture what the harness can see: artifact writes, session start and end. The Stop
-  hook blocks a session that did one of two things:
+  Hooks capture artifact writes, session starts and session ends. The Stop hook blocks a
+  session that did one of two things:
   - ticked build-plan boxes without `task-done`, in a worklog that a live stream owns
     (the stream's events or its slug name the worklog);
   - recorded a forced `task-done` that no passing `verify-run` names.
@@ -143,11 +143,11 @@ ones.
 
   Nothing checks the phase events (`phase-entered`, `bug-reproduced`, `debug-root-cause`,
   `design-committed`, `review-verdict`). The phase skill's own step writes them, in the turn
-  the fact is established, or nobody ever writes them.
+  the fact is established, or nobody writes them.
 - **Match model tier to the work** (`model-tiers`). When the work is big enough to dispatch,
-  the orchestrator does not type product code. Implement-phase code changes go to worker
-  subagents on Opus or above with self-contained briefs, and only very mechanical sub-work
-  sinks to Sonnet. See `model-tiers` for the worker-brief format and delegation rules.
+  the orchestrator does not type product code. Implement-phase code goes to worker subagents
+  on Opus or above with self-contained briefs, and only very mechanical sub-work sinks to Sonnet.
+  See `model-tiers` for the worker-brief format and delegation rules.
 - **Test-first on real behavior.** When you add logic or fix a bug, write the failing test
   before the code (see `implement` / `verify`).
 - **Use `structured-debug`** when the work is a bug, regression, or incident rather than a
@@ -157,11 +157,11 @@ ones.
   The in-flow reviewer security lens is a routine sweep, not a full audit. The command reads
   only commits, so before the commit its diff is empty. `review` (**The security review**)
   says how the pass runs then. The command runs again on the commit, before the push.
-  Built-in `/simplify` is there for standalone cleanup.
+  Built-in `/simplify` does standalone cleanup.
 - **Structured thinking where it pays.** Each phase describes its thinking lens inline and
-  applies the idea by default. The config's **Thinking lenses** section may map phases to
-  actual lens skills to invoke (typically the early, judgment-dense phases: clarify, design).
-  Don't force a thinking lens on routine or trivial work.
+  applies it by default. The config's **Thinking lenses** section may map phases to actual lens
+  skills to invoke (typically the early, judgment-dense phases: clarify, design). Don't force a
+  thinking lens on routine or trivial work.
 
 ## Running the Explore phase
 

@@ -666,10 +666,11 @@ counts need a definition:
 Three lines of the command give measures 1 to 3 of #37's definition of done. Measure 1 is
 the forced events, with the forced `mr-opened` events. Measure 2 is the observed share of
 the verify runs. Measure 3 is the user decisions after implement with the go, spend and
-close-out gates left out. Measure 4, the maximum context of a flow session, is in no
-journal yet. The command's output names no issue, because it runs in every project. A
-release that changes how a count is computed also changes the recount of an old window,
-and its CHANGELOG entry says so.
+close-out gates left out. The command does not count measure 4, the maximum context of a
+flow session. `journal.py stats` prints its median, and the user runs that command, not the
+retro. The command's output names no issue, because it runs in every project. A release
+that changes how a count is computed also changes the recount of an old window, and its
+CHANGELOG entry says so.
 
 ### A lead session
 
