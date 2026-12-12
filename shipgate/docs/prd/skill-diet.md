@@ -159,6 +159,9 @@ every session of every project that enables the plugin. The numbers, counts only
   *Amended 2026-12-08 (the user's decision on #137, ADR 0052):* `feature` is renamed `flow`,
   and its explorer fan moved to a reference. It is held at its budget by the size test:
   `flow` (317 lines, 19,712 characters).
+  *Amended 2026-12-12 (the user's decision on #150):* the lead rule's new sentence took words
+  cut from `flow`'s always-on disciplines. The user restored two of those cuts word for word,
+  and the budget pays for them: `flow` (317 lines, 19,807 characters) (ADR 0041 §2).
 - **SC-004** — In `feature` and `review`, each standing rule the worklog lists appears in the
   first 16,000 characters. A prose test pins the anchors.
 - **SC-005** — After each part, the with arm of each kept case of a changed skill scores within
