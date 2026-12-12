@@ -221,10 +221,13 @@ apart, as accidentally-similar code.
 
 ## Absence: Option end-to-end, null only at the unwrap boundary
 
-**Model absence with `Option` in every domain/application signature, schema, and DTO —
-`null`/`undefined` live only at boundaries (DB rows, external clients, the presentation
-layer).** Keep model and application layers `Option`/`Either`; convert to primitives
-(prefer `null`) only in the presentation layer / non-fp-ts consumers.
+**Model absence with `Option` in every domain/application signature and in every type that
+fp-ts code passes between its own layers — `null`/`undefined` live only at the edge: a DB
+row schema, an external client, a DTO that a non-fp-ts consumer reads (the presentation
+layer).** Keep model and application layers `Option`/`Either`; convert to primitives only
+where a value crosses the edge (a mapper's `toSchema`, a client adapter, the unwrap layer),
+and prefer a required `| null` field there (`domain-modeling.md`, One way to say "no
+value").
 
 **Never unwrap an `Option` just to revert to `null`/`undefined` mid-pipeline** — keep it
 an `Option` and `O.toNullable` in one dedicated unwrap layer at the edge. The whole job of

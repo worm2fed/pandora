@@ -75,7 +75,7 @@ to the valid range.** A `Factor` restricted to `[0,1]` via a prism means an in-s
 `Factor` is provably valid — no use-site check:
 
 ```ts
-export type Factor = Newtype<{ readonly Factor: unique symbol }, Decimal>;
+export interface Factor extends Newtype<{ readonly Factor: unique symbol }, Decimal> {}
 const isFactor = (n: Decimal) => n.gte(0) && n.lte(1);
 const prismFactor = prism<Factor>(isFactor);
 
@@ -300,14 +300,17 @@ scoped names.
 
 ## One way to say "no value"
 
-**Prefer a required `field: X | null` over an optional `field?: X | null` on a model
-type.** The optional-plus-null dual gives a construction site two ways to omit the field
-(`undefined` by absence, `null` explicitly) and forces every reader back onto a loose
-`!= null` check to cover both. A required `| null` field means absence normalizes to
-`null` **once**, at each type's declared boundary, and everything downstream compares with
-strict `=== null` / `!== null`. Spell the boundary out in the field's doc comment ("a raw
-legacy row that lacks the property is normalized to `null` at the boundary — never left
-absent past that point").
+**At the edge, and in code with no fp-ts, prefer a required `field: X | null` over an
+optional `field?: X | null`.** "Absence" in `fp-functional.md` lists the edge; inside fp-ts
+code, absence is `Option` (non-negotiable 2). The optional-plus-null dual gives a
+construction site two ways to omit the field (`undefined` by absence, `null` explicitly)
+and forces every reader back onto a loose `!= null` check to cover both. A required
+`| null` field means absence normalizes to `null` **once**, at each type's declared
+boundary, and every reader of the field compares with strict `=== null` / `!== null`.
+Spell the boundary out in the field's doc comment ("a raw legacy row that lacks the
+property is normalized to `null` at the boundary — never left absent past that point").
+A PATCH input is not this dual: there `undefined` and `null` mean different things ("Mappers
+& DTOs" in `architecture-and-testing.md`).
 
 ## Literal unions replace legacy untyped enum objects, in new code
 
@@ -333,14 +336,15 @@ interface explaining why each delta is safe.
 
 **Encode invariants in smart constructors and type structure — not scattered runtime
 asserts, and not comments alone.** A `[0,1]` bound is the prism; an overlap policy is a
-documented solver, not a use-site check. There is no `throw` in domain code (test fixtures
-aside).
+documented solver, not a use-site check. No `throw` for a business error in domain or
+application code: a small helper may throw on an unmet precondition that its caller guards
+(non-negotiable 3), and a test fixture may throw on an invalid construction.
 
 **Declare every entity, value object, and command as `readonly`** — `readonly` on every
 field and array type.
 
-**`interface` for object/data shapes (entities, VOs, config); `type` reserved for unions,
-aliases, and function signatures.**
+**`interface` for object/data shapes (entities, VOs, config); `type` only for what
+non-negotiable 6 lists.**
 
 ## Curated barrel files
 

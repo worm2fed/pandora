@@ -73,8 +73,8 @@ test needs the testing half of architecture-and-testing.
    `T`-prefix on interfaces/types (even beside legacy declarations that carry
    them — new declarations drop the prefix); string-literal unions over TS
    `enum` for closed string sets. **Structures are declared as `interface`,
-   not `type`** — reserve `type` for unions, intersections, and derived/mapped
-   shapes that `interface` can't express.
+   not `type`** — reserve `type` for unions, intersections, function
+   signatures, and derived/mapped shapes that `interface` can't express.
 7. **Every new code path gets a test in the same commit**, named `*.test.ts`,
    colocated next to the subject. New tests follow the current convention even
    beside legacy `.spec.ts`/`.js` neighbors — naming/extension rules beat

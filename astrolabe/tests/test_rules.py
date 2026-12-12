@@ -106,6 +106,13 @@ class CoreTest(unittest.TestCase):
         self.assertIn("references/domain-modeling.md", item)
         self.assertIn("references/architecture-and-testing.md", item)
 
+    def test_non_negotiable_6_is_the_one_type_list(self):
+        """#151: the core's list is the source; it names function signatures."""
+        item = flat(numbered_item(self.nonneg, 6))
+        self.assertIn("**Structures are declared as `interface`, not `type`**", item)
+        self.assertIn("reserve `type` for unions, intersections, function signatures, and "
+                      "derived/mapped shapes that `interface` can't express", item)
+
     def test_a_signature_writer_is_routed_to_the_shape_rules(self):
         table = section(self.core, "Routing table")
         rows = [r for r in table.splitlines() if r.startswith("|") and "signature" in r]
@@ -147,7 +154,7 @@ class PointerTest(unittest.TestCase):
         core = read(CORE)
         nonneg = section(core, "Non-negotiables (always apply, no reference read needed)")
         checklist = section(read(DOMAIN), "Type review checklist")
-        anchors = {1: "cast", 3: "precondition", 11: "Shape"}
+        anchors = {1: "cast", 2: "Absence", 3: "precondition", 6: "`interface`", 11: "Shape"}
         texts = [core] + [read(p) for p in sorted(REFS.glob("*.md"))]
         found = 0
         for text in texts:
@@ -196,6 +203,41 @@ class DomainModelingTest(unittest.TestCase):
             self.assertIn(phrase, flat(numbered_item(self.checklist, number)), number)
         self.assertIn("return type", flat(numbered_item(self.checklist, 9)))
 
+    def test_the_throw_rule_matches_non_negotiable_3(self):
+        """#151: the reference no longer forbids every `throw`; it says what the core says."""
+        invariants = flat(section(self.text, "Invariants in structure; `interface` vs `type`"))
+        self.assertNotIn("There is no `throw` in domain code", invariants)
+        self.assertIn("No `throw` for a business error in domain or application code", invariants)
+        self.assertIn("may throw on an unmet precondition that its caller guards", invariants)
+        self.assertIn("non-negotiable 3", invariants)
+
+    def test_the_interface_rule_points_at_the_core(self):
+        """#151: the reference keeps `interface` for object shapes and points at the core's
+        list for `type`; it keeps no list of its own."""
+        invariants = flat(section(self.text, "Invariants in structure; `interface` vs `type`"))
+        self.assertIn("`interface` for object/data shapes", invariants)
+        self.assertIn("non-negotiable 6", invariants)
+        self.assertNotIn("aliases", invariants)
+        self.assertNotIn("unions", invariants)
+
+    def test_the_factor_example_declares_its_structure_as_an_interface(self):
+        """#151: a branded Newtype is a structure, declared as `Id` is."""
+        self.assertIn("export interface Factor extends Newtype<{ readonly Factor: unique symbol "
+                      "}, Decimal> {}", self.text)
+        self.assertNotIn("export type Factor =", self.text)
+
+    def test_the_null_field_rule_is_scoped_to_the_edge(self):
+        """#151: a required `| null` field is the edge's form (non-negotiable 2); fp-ts code
+        takes `Option`."""
+        rule = flat(section(self.text, 'One way to say "no value"'))
+        self.assertIn("At the edge, and in code with no fp-ts, prefer a required "
+                      "`field: X | null`", rule)
+        self.assertIn("\"Absence\" in `fp-functional.md` lists the edge", rule)
+        self.assertIn("inside fp-ts code, absence is `Option`", rule)
+        self.assertIn("non-negotiable 2", rule)
+        self.assertIn("every reader of the field compares with strict", rule)
+        self.assertIn("A PATCH input is not this dual", rule)
+
     def test_the_cast_item_points_and_does_not_restate(self):
         item = flat(numbered_item(self.checklist, 10))
         self.assertNotIn("cause", item)
@@ -212,6 +254,17 @@ class FpFunctionalTest(unittest.TestCase):
         block = flat(text[start: text.index("\n## ", start)])
         self.assertIn("spelled twice", block)
         self.assertIn("One definition per concept", block)
+
+    def test_a_row_schema_is_the_edge_not_an_option_site(self):
+        """#151: `Option` is not required in a row schema; `null` lives there, at the edge,
+        as non-negotiable 2 and domain-modeling say."""
+        absence = flat(section(read(FP), "Absence: Option end-to-end, null only at the unwrap boundary"))
+        head, edge, _ = absence.partition("live only at the edge: ")
+        self.assertTrue(edge, "no edge list in Absence")
+        self.assertNotIn("schema", head)
+        self.assertIn("live only at the edge: a DB row schema, an external client, a DTO that a "
+                      "non-fp-ts consumer reads", absence)
+        self.assertIn("convert to primitives only where a value crosses the edge", absence)
 
 
 class ArchitectureTest(unittest.TestCase):
