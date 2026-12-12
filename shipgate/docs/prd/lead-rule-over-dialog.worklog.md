@@ -58,6 +58,8 @@ related:
 - [x] T004 Release 0.59.1: `plugin.json`, `marketplace.json`, the CHANGELOG entry.
 - [x] T005 Review round 1 fixes: F1, F3 to F7 (pins first, red before the edit).
 - [x] T006 F2, on the lead's ruling: the README's measure-4 sentence, with a pin (red first).
+- [x] T007 The user's decision after PR #154 opened: restore two cuts word for word, raise
+  `flow`'s budget to the new size (pin first, red before the edit).
 
 ## What changed
 
@@ -84,3 +86,21 @@ the HIGH finding, which held.
 - `shipgate/skills/flow/SKILL.md:120` (LOW 40): "Don't assume +1" already states that the version can move by more than one; the dropped clause only restated it.
 - `shipgate/skills/flow/SKILL.md:136` (LOW 35): the Hooks sentence names the same three captures as before; "what the harness can see" added no capture.
 - `shipgate/skills/flow/SKILL.md:162` (LOW 35): "map phases to lens skills" in a config section about lenses keeps the purpose; the next sentence names the lens again.
+
+# Fix round after the PR (the user's decision)
+
+The user read the cut list and restored two cuts in `flow` word for word, as at 35840e7:
+
+- the One batch bullet: "a phase-owning event may write its implied `phase-entered` too, and
+  that transition moves the version as well.";
+- the Structured thinking bullet: "may map phases to actual lens skills to invoke (typically
+  the early, judgment-dense phases: clarify, design)".
+
+The other cuts stay. The budget pays for the two: `flow` rises from (317, 19712) to (317, 19807)
+in `SIZE_BUDGETS`, with #150 and the reason in the comment above it. ADR 0041 §2 and the
+skill-diet PRD's SC-003 name each budget, and a test checks them, so both get an amendment.
+Two paragraphs are rewrapped, with no word change, to keep 317 lines: the Record as you go
+lead-in and the One batch bullet. By the ADR's estimate (4 characters a token) `flow` is about
+4,952 tokens of the 5,000 that a compaction keeps: a margin of 193 characters. The always-on
+disciplines still end inside the 16,000-character anchor window. Main moved first (#153, #155);
+the branch took it in with a merge. A pin holds both restored clauses.

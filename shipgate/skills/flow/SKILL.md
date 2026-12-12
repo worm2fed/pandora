@@ -88,11 +88,10 @@ ones.
 - **Recall early** (`knowledge-base`) at Route & Map and Design. Don't re-derive known
   conventions.
 - **Verify before "done"** (`verify`) at every completion claim, not just at Review.
-- **Record as you go, on journaled projects.** Append every phase you enter, every gate
-  decision you make (especially in `executive` mode) and every verdict when it happens, not in
-  a sweep at the end. The phase skills say which events are theirs.
-  `journal.py vocab --shape <type>` prints the payload each one takes. Five rules keep the
-  recording cheap and honest:
+- **Record as you go, on journaled projects.** Append every phase you enter, every gate decision
+  you make (especially in `executive` mode) and every verdict when it happens, not in a sweep at
+  the end. The phase skills say which events are theirs. `journal.py vocab --shape <type>` prints
+  the payload each one takes. Five rules keep the recording cheap and honest:
   - **The stream exists before the first event.** The stream is the branch the work takes (the
     config's **Branching** pattern), whether or not that branch exists. When the status
     brief lists no stream of that name, the first phase skill to run opens it. It writes
@@ -114,11 +113,11 @@ ones.
     `phase-entered`, so don't type it around them. You still append `phase-entered` for the
     phases no event owns: workspace, route-and-map, explore. You also append it whenever you
     skip a phase, and name the skipped ones in `skipped`.
-  - **One batch per phase boundary.** `append --batch` takes JSONL on stdin. So a boundary
-    with two or three events (verify-run + task-done, phase-entered + gate-decision) costs one
-    Bash call (stdin form: see `verify`). When you chain `--expect <version>` across separate
-    appends, read each new `version` from its append's output. Don't assume +1: a
-    phase-owning event may write its implied `phase-entered`.
+  - **One batch per phase boundary.** `append --batch` takes JSONL on stdin. So a boundary with
+    two or three events (verify-run + task-done, phase-entered + gate-decision) costs one Bash
+    call (stdin form: see `verify`). When you chain `--expect <version>` across separate appends,
+    read each new `version` from its append's output. Don't assume +1: a phase-owning event may
+    write its implied `phase-entered` too, and that transition moves the version as well.
   - **Say who decided.** A `gate-decision` carries `raised_by`. Use `user` when the user
     raised or corrected the point. Use `orchestrator` when you asked or decided it
     yourself. Pass `--actor user` for a decision the user made, and `--actor orchestrator`
@@ -160,8 +159,9 @@ ones.
   says how the pass runs then. The command runs again on the commit, before the push.
   Built-in `/simplify` does standalone cleanup.
 - **Structured thinking where it pays.** Each phase describes its thinking lens inline and
-  applies it by default. The config's **Thinking lenses** section may map phases to lens skills
-  (typically clarify and design). Don't force a thinking lens on routine or trivial work.
+  applies it by default. The config's **Thinking lenses** section may map phases to actual lens
+  skills to invoke (typically the early, judgment-dense phases: clarify, design). Don't force a
+  thinking lens on routine or trivial work.
 
 ## Running the Explore phase
 

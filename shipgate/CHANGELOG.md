@@ -11,9 +11,17 @@ sentence after it says that the lead rule overrides every `AskUserQuestion` that
 skill names, "in both autonomy modes" included. The commit and publish gos stay with the user,
 and the lead asks for them. Before, a phase-skill sentence such as `workspace`'s dirty-tree ask
 ("in both autonomy modes") could read as an override. A session that opened the dialog would
-then wait in a pane that nobody watches. No such case is on record. The phase-skill sentences do not change. To stay within its size
-budget (ADR 0041), `flow` cuts words in the same section, the always-on disciplines; no rule
-changes.
+then wait in a pane that nobody watches. No such case is on record. The phase-skill sentences
+do not change.
+
+**flow's size budget.** The new sentence takes words cut from the same section, the always-on
+disciplines; no rule changes, and the glossary term "very mechanical" stays. The user restored
+two of the cuts word for word: "a phase-owning event may write its implied `phase-entered` too,
+and that transition moves the version as well" and "may map phases to actual lens skills to
+invoke (typically the early, judgment-dense phases: clarify, design)". The budget pays for
+them: `flow` rises from (317 lines, 19,712 characters) to (317 lines, 19,807 characters) in
+`SIZE_BUDGETS`, ADR 0041 §2 and the skill-diet PRD's SC-003. By the ADR's estimate of 4
+characters a token, `flow` is about 4,952 tokens of the 5,000 that a compaction keeps.
 
 **retro's context line.** Step 5 said that the journal does not record the maximum context of
 a flow session. Since 0.56.0 the `session-ended` row records `context_max`, and

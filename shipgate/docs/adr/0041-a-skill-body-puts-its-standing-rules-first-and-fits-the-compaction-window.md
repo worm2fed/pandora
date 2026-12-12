@@ -64,6 +64,11 @@ Accepted as an executive decision: each move is reversible, and the guards are c
    *Amended 2026-12-08 (the user's decision on #137, ADR 0052):* `feature` is renamed `flow`,
    and its explorer fan moved to a reference. It is held at its budget by the size test:
    `flow` (317 lines, 19,712 characters).
+   *Amended 2026-12-12 (the user's decision on #150):* the lead rule's new sentence took
+   words cut from `flow`'s always-on disciplines. The user restored two of those cuts word
+   for word, and the budget pays for them: `flow` (317 lines, 19,807 characters). By the
+   estimate of 4 characters a token, that is about 4,952 tokens of the 5,000 a compaction
+   keeps.
 3. **Moves.** `review`: the Workflow path, the security review, the MR/PR with the feedback
    cycle, and the record forms with the go move to four files under
    `skills/review/references/`. The worklog's review-round grammar for the HUD moves into the
