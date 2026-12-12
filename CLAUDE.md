@@ -31,7 +31,13 @@ pattern and its paths; treat a hit as a blocker, not a nit.
 
 - shipgate's tests run with `python3 -m unittest discover -s shipgate/tests` from the repo
   root (never `-t .`: `shipgate/tests` has no `__init__.py`; test modules import each other
-  by plain name). Its scripts stay Python 3.9 compatible (no `match`, no runtime `X | Y`).
+  by plain name). The suite also runs as three parts by file pattern:
+  `-p 'test_[a-i]*.py'`, `-p 'test_j*.py'` and `-p 'test_[k-z]*.py'`. The first part takes
+  about 355 s and the second about 515 s. The main session runs these first two parts
+  itself, with a 600000 ms timeout: a subagent's Bash call that runs past 180 s moves to
+  the background, and the journal then does not observe the run. A run of one module takes
+  seconds and is not limited by this. shipgate's scripts stay Python 3.9 compatible (no
+  `match`, no runtime `X | Y`).
 - astrolabe's tests run with `python3 -m unittest discover -s astrolabe/tests` from the
   repo root. They pin rule headings, each rule's anchor phrase and the pointers between
   files; a reword of an anchor phrase updates its test. Their private-name test checks
@@ -58,11 +64,18 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   nested one. With one directory as both the settings directory and the repository root,
   a test cannot tell them apart (#102; `TestTheStreamRepository` in
   `shipgate/tests/test_closeout.py`).
+- An in-process hook test runs the `_common` that the test process already imported, not
+  the `_common` of a plugin copy. So the test takes a path that `_common` computes (the
+  manifest, the plugin root) from `_common.__file__`, not from the copy
+  (`TestNoManifestRead` in `shipgate/tests/test_session_end.py`).
 - A module of `shipgate/scripts/_journal/` imports at top level only what an earlier
   module of the package already imports, and loads the rest on first use: every
   `journal.py` call, the hooks' calls included, imports every module.
   `TestLinksImportCost` in `shipgate/tests/test_journal_links.py` pins this for `links.py`.
-  Measure a start-time change as an A/B of two copies of the plugin.
+  Measure a start-time change as an A/B of two copies of the plugin. Alternate the two
+  copies, drop a warm-up round, and run the A/B twice: a difference near the bar can flip
+  between runs (#142, a bar of +5 ms: +4.0 ms, then +5.3 ms, on an 11 to 22 ms spread).
+  Before you change code for it, split the cost in-process.
 - A read-only open of a WAL database opens with `mode=ro` and falls back to `immutable=1`
   when the open or its first read fails (`_open_ro` in `shipgate/scripts/_codegraph.py`,
   `open_read_only` in `_journal/store.py`). With no `-wal` and `-shm` file, `mode=ro`
