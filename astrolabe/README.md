@@ -45,6 +45,18 @@ section so every phase (and every worker brief) picks them up:
 
 ## Status
 
+v0.5.1 — the core and the references give one rule each on `throw`, on absence and on
+`interface` against `type`. `domain-modeling.md` no longer forbids every `throw` in domain
+or application code: as non-negotiable 3 says, a small helper may throw on an unmet
+precondition that its caller guards. A required `| null` field is the form at the edge (a
+DB row schema, an external client, a DTO that a non-fp-ts consumer reads), and in code
+with no fp-ts; every type that fp-ts code passes between its own layers takes `Option`
+(non-negotiable 2), and `fp-functional.md` no longer asks for `Option` in a row schema.
+`fp-functional.md` lists the edge once and `domain-modeling.md` points at it.
+Non-negotiable 6 is the one list of what `type` declares, and it now names function
+signatures; `domain-modeling.md` points at it, and its `Factor` example is an `interface`,
+as `Id` is. New tests pin each reconciled sentence.
+
 v0.5.0 — **shape rules** for every signature and shared value, not only for new domain
 types. The core gains non-negotiable 11: a closed set is a union, each value has one owner
 and each concept one definition, a function asks for no more than its body uses, and
