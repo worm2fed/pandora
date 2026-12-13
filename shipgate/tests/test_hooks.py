@@ -80,6 +80,43 @@ def hook_env(extra: dict | None = None) -> dict:
     return env
 
 
+def audit_driver(events) -> str:
+    """The `-c` source of a Python that runs the hook named by argv[1] under an audit hook.
+    It writes to stderr each path that an audit event in EVENTS names, except the hook
+    and the files of the standard library. With a bytecode cache prefix, the standard
+    library's cache files lie in its mirror under the prefix (#144); a cache file of any
+    other module there is still a stray."""
+    return (
+        "import os, runpy, sys, sysconfig\n"
+        "hook = sys.argv[1]\n"
+        "stdlib = {sysconfig.get_paths()[k] for k in ('stdlib', 'platstdlib')}\n"
+        "roots = {os.path.realpath(p) for p in stdlib}\n"
+        "if sys.pycache_prefix:\n"
+        "    cache = os.path.realpath(sys.pycache_prefix)\n"
+        "    roots |= {cache + os.path.abspath(p) for p in stdlib | roots}\n"
+        "seen = []\n"
+        "def audit(event, args):\n"
+        f"    if event in {tuple(events)!r} and args:\n"
+        "        if isinstance(args[0], (str, bytes)):\n"
+        "            seen.append(os.path.realpath(os.fsdecode(args[0])))\n"
+        "sys.addaudithook(audit)\n"
+        "runpy.run_path(hook, run_name='__main__')\n"
+        "stray = [p for p in seen if p != os.path.realpath(hook)\n"
+        "         and not any(p == r or p.startswith(r + os.sep) for r in roots)]\n"
+        "sys.stderr.write('\\n'.join(stray))\n"
+    )
+
+
+def audit_envs():
+    """The environments of an audit run, each with a fresh HOME: the interpreter's own
+    bytecode cache, and a cache prefix that PYTHONPYCACHEPREFIX sets. Every Python honours
+    the variable; Apple's /usr/bin/python3 has a prefix of its own as well, under
+    `$HOME/Library/Caches/com.apple.python` (#144)."""
+    return (("the interpreter's own cache", hook_env()),
+            ("PYTHONPYCACHEPREFIX", hook_env({"PYTHONPYCACHEPREFIX":
+                                         tempfile.mkdtemp(dir=_HOOK_CONFIG_ROOT)})))
+
+
 _REAL_RUNS = _sandbox.inherited(_common.runs_root)
 _REAL_RUNS_BEFORE: set = set()
 
@@ -1234,6 +1271,92 @@ class TestRunLogWriter(RunLogCase):
                                  project)
         self.assertEqual(older.read_bytes(), b"#" * RUNS_FILE_BYTES)
         self.assertEqual(run_log(self.config), [{"i": RUN_ID, "x": 0}])
+
+    OTHER_ROW = {"i": "toolu_other", "x": 0}
+
+    def opens_the_log(self, path, dir_fd):
+        """Whether an `os.open` call is the writer's open of the session's file: by its
+        name, relative to the runs directory."""
+        return dir_fd is not None and path == self.log.name
+
+    def losing_open(self, lost):
+        """A stand-in for `os.open` that loses the create race of the session's file at
+        the file opens whose index is in LOST (#144). On macOS, two processes that
+        `openat(dir_fd, name, O_CREAT)` one new file at once give the loser ENOENT: each
+        lost open first lets the other writer make the file and write OTHER_ROW, then
+        fails so. Every other open is the real one. Returns the stand-in and the list of
+        the file's opens, as `(flags, mode, dir_fd)`."""
+        import errno
+
+        real, opens = os.open, []
+
+        def fake(path, flags, mode=0o777, *, dir_fd=None):
+            if self.opens_the_log(path, dir_fd):
+                opens.append((flags, mode, dir_fd))
+                if len(opens) - 1 in lost:
+                    other = real(path, flags, mode, dir_fd=dir_fd)
+                    os.write(other, (json.dumps(self.OTHER_ROW, separators=(",", ":"))
+                                     + "\n").encode("ascii"))
+                    os.close(other)
+                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
+            return real(path, flags, mode, dir_fd=dir_fd)
+
+        return fake, opens
+
+    def test_a_lost_create_race_opens_the_file_once_more_and_keeps_the_row(self):
+        """#144: the writer that loses the race opens the file the winner made, with the
+        same name, flags, mode and directory descriptor."""
+        from unittest import mock
+
+        fake, opens = self.losing_open({0})
+        with mock.patch.object(self.runs.os, "open", fake):
+            self.end(**passed())
+        self.assertEqual(len(opens), 2)
+        self.assertEqual(opens[1], opens[0])
+        self.assertEqual(opens[0][:2], (self.runs._FILE_FLAGS, 0o600))
+        self.assertEqual(run_log(self.config), [self.OTHER_ROW, {"i": RUN_ID, "x": 0}])
+
+    def test_a_lost_race_after_a_rotation_keeps_the_row_too(self):
+        """#144: the open of the fresh file after a rotation is the same open."""
+        from unittest import mock
+
+        from _common import RUNS_FILE_BYTES
+
+        older = self.runs_dir / f"{RUN_SESSION}.jsonl.1"
+        self.runs_dir.mkdir(parents=True, mode=0o700)
+        self.log.write_bytes(b"#" * RUNS_FILE_BYTES)
+        fake, opens = self.losing_open({1})
+        with mock.patch.object(self.runs.os, "open", fake):
+            self.end(**passed())
+        self.assertEqual(len(opens), 3)
+        self.assertEqual(older.read_bytes(), b"#" * RUNS_FILE_BYTES)
+        self.assertEqual(run_log(self.config), [self.OTHER_ROW, {"i": RUN_ID, "x": 0}])
+
+    def test_the_retry_is_one_open_and_only_after_enoent(self):
+        """#144, the bound: a second ENOENT drops the row as before, with no third open,
+        and any other error of the open is no reason to open again."""
+        import errno
+        from unittest import mock
+
+        fake, opens = self.losing_open({0, 1})
+        with mock.patch.object(self.runs.os, "open", fake):
+            self.end(**passed())
+        self.assertEqual(len(opens), 2)
+        self.assertEqual(run_log(self.config), [self.OTHER_ROW, self.OTHER_ROW])
+
+        self.log.unlink()
+        real, denied = os.open, []
+
+        def deny(path, flags, mode=0o777, *, dir_fd=None):
+            if self.opens_the_log(path, dir_fd):
+                denied.append(flags)
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+            return real(path, flags, mode, dir_fd=dir_fd)
+
+        with mock.patch.object(self.runs.os, "open", deny):
+            self.end(**passed())
+        self.assertEqual(len(denied), 1)
+        self.assertIsNone(run_log(self.config))
 
     def test_the_writer_s_session_rule_is_session_id_pattern(self):
         """Review round 1, F9: `_runs` checks a session id with string methods, to keep
@@ -3287,11 +3410,17 @@ class TestPreToolUseWritesTheStartRow(BashHookCase):
 
     def test_no_absolute_home_writes_nothing_whatever_the_config_dir_says(self):
         """#81: the run log's root is `$HOME/.claude`. With HOME unset, empty or relative
-        there is no root, and the config directory never stands in for it."""
+        there is no root, and the config directory never stands in for it.
+
+        #144: a relative bytecode cache prefix would make `relative/` by itself (Apple's
+        /usr/bin/python3 makes one from a relative HOME); the hooks run with a relative
+        prefix and no bytecode writes, so only a write of a hook can make it."""
         payload = probe_payload("PreToolUse", self.root)
         for home in (None, "", "relative/home"):
             with self.subTest(home=home):
-                env = hook_env({"CLAUDE_CONFIG_DIR": str(self.config)})
+                env = hook_env({"CLAUDE_CONFIG_DIR": str(self.config),
+                                "PYTHONPYCACHEPREFIX": "relative/pycache",
+                                "PYTHONDONTWRITEBYTECODE": "1"})
                 env.pop("HOME")
                 if home is not None:
                     env["HOME"] = home
@@ -4557,31 +4686,18 @@ class TestPreToolUseNoOpPath(PreToolUseCase):
                 self.assertEqual(result.stderr, "")
 
     def test_the_fast_path_reads_no_file(self):
-        driver = (
-            "import os, runpy, sys, sysconfig\n"
-            "hook = sys.argv[1]\n"
-            "roots = {os.path.realpath(sysconfig.get_paths()[k])\n"
-            "         for k in ('stdlib', 'platstdlib')}\n"
-            "seen = []\n"
-            "def audit(event, args):\n"
-            "    if event in ('open', 'os.listdir', 'os.scandir') and args:\n"
-            "        if isinstance(args[0], (str, bytes)):\n"
-            "            seen.append(os.path.realpath(os.fsdecode(args[0])))\n"
-            "sys.addaudithook(audit)\n"
-            "runpy.run_path(hook, run_name='__main__')\n"
-            "stray = [p for p in seen if p != os.path.realpath(hook)\n"
-            "         and not any(p == r or p.startswith(r + os.sep) for r in roots)]\n"
-            "sys.stderr.write('\\n'.join(stray))\n"
-        )
+        driver = audit_driver(("open", "os.listdir", "os.scandir"))
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls -la"}})
-        result = subprocess.run(
-            [sys.executable, "-c", driver, str(HOOKS / "pre_tool_use.py")],
-            input=payload, capture_output=True, text=True, cwd=str(self.cwd),
-            env=hook_env(), timeout=60,
-        )
-        self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, "")
-        self.assertEqual(result.stderr, "", "the fast path opened a file")
+        for name, env in audit_envs():
+            with self.subTest(env=name):
+                result = subprocess.run(
+                    [sys.executable, "-c", driver, str(HOOKS / "pre_tool_use.py")],
+                    input=payload, capture_output=True, text=True, cwd=str(self.cwd),
+                    env=env, timeout=60,
+                )
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr, "", "the fast path opened a file")
 
 
 class TestPreToolUseOnAJournaledProject(HookTestCase):
@@ -4836,35 +4952,21 @@ class TestCommandGateReadsNoFile(PreToolUseCase):
     """SC-007: a command that is no commit and no publish opens no file."""
 
     def test_the_fast_path_reads_no_file(self):
-        driver = (
-            "import os, runpy, sys, sysconfig\n"
-            "hook = sys.argv[1]\n"
-            "roots = {os.path.realpath(sysconfig.get_paths()[k])\n"
-            "         for k in ('stdlib', 'platstdlib')}\n"
-            "seen = []\n"
-            "def audit(event, args):\n"
-            "    if event in ('open', 'os.listdir', 'os.scandir', 'os.stat') and args:\n"
-            "        if isinstance(args[0], (str, bytes)):\n"
-            "            seen.append(os.path.realpath(os.fsdecode(args[0])))\n"
-            "sys.addaudithook(audit)\n"
-            "runpy.run_path(hook, run_name='__main__')\n"
-            "stray = [p for p in seen if p != os.path.realpath(hook)\n"
-            "         and not any(p == r or p.startswith(r + os.sep) for r in roots)]\n"
-            "sys.stderr.write('\\n'.join(stray))\n"
-        )
+        driver = audit_driver(("open", "os.listdir", "os.scandir", "os.stat"))
         for command in ("ls -la", "echo commit", "git log --grep commit",
                         "echo git push", "git commit-tree x"):
-            with self.subTest(command=command):
-                payload = json.dumps({"tool_name": "Bash", "cwd": str(self.cwd),
-                                      "tool_input": {"command": command}})
-                result = subprocess.run(
-                    [sys.executable, "-c", driver, str(HOOKS / "pre_tool_use.py")],
-                    input=payload, capture_output=True, text=True, cwd=str(self.cwd),
-                    env=hook_env(), timeout=60,
-                )
-                self.assertEqual(result.returncode, 0)
-                self.assertEqual(result.stdout, "")
-                self.assertEqual(result.stderr, "", "the hook opened a file")
+            for name, env in audit_envs():
+                with self.subTest(command=command, env=name):
+                    payload = json.dumps({"tool_name": "Bash", "cwd": str(self.cwd),
+                                          "tool_input": {"command": command}})
+                    result = subprocess.run(
+                        [sys.executable, "-c", driver, str(HOOKS / "pre_tool_use.py")],
+                        input=payload, capture_output=True, text=True, cwd=str(self.cwd),
+                        env=env, timeout=60,
+                    )
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr, "", "the hook opened a file")
 
     def test_an_unjournaled_commit_is_silent_and_creates_nothing(self):
         result = self.run_bash("git commit -m x")

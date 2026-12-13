@@ -57,6 +57,25 @@ In a project with no journal each hook still writes nothing, prints nothing and 
 a journal that fails still lets the command run and writes no reply row. shipgate-hud does
 not change.
 
+v0.59.2 — the run log keeps the row of a hook that loses the race to create the log file
+(#144).
+
+**The lost row.** On macOS, two Bash hooks that create a session's run-log file at the same
+moment can make the open of one of them fail with ENOENT, although the directory stays. The
+writer swallowed the error, so the row of that hook was lost, and a `verify-run` that cites
+its command read as not observed. The race comes with parallel Bash calls, at the first rows
+of a session and at the first write after a rotation at 256 KB. A probe on macOS 27.2 (APFS)
+lost the open in 92 of 100 races with a directory descriptor, and in 0 of 100 with a path.
+
+**The fix (ADR 0032, amended).** After a `FileNotFoundError`, `hooks/_runs.py` opens the file
+once more, with the same name, flags, mode and directory descriptor, and keeps the
+regular-file check. One retry, no loop and no wait. A second ENOENT drops the row, as before,
+and no other error retries. A loop of two writers of 500 rows each lost a row in 27 of 60
+runs on Python 3.9 and in 32 of 60 on 3.15 before the fix, and in 0 of 60 on each after it.
+
+**Unchanged.** In a project with no journal the hooks do not import the writer and open no
+file. The row format, the file names, the rotation and the prune do not change.
+
 v0.59.1 — a session that a lead started asks its lead where a skill names `AskUserQuestion`,
 and retro no longer says the journal does not record the maximum context (#150).
 
