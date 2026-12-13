@@ -229,8 +229,9 @@ def _open_gates(events: Sequence[Event], position: PositionDoc,
     ticked = [t["id"] for t in position["tasks"] or [] if t["ticked"] and not t["done"]]
     if ticked:
         gates.append(
-            f"ticked in the worklog with no task-done: {', '.join(ticked)} — record "
-            "verify-run and task-done, or the Stop gate blocks"
+            f"ticked in the worklog with no task-done: {', '.join(ticked)} — run the "
+            "verify, then append the verify-run and the task-done in one batch, or the "
+            "Stop gate blocks"
         )
     verify = position["last_verify"]
     if verify is not None and verify["outcome"] == "fail":

@@ -9,7 +9,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, 
 
 from .vocab import GoGate, UsageError
 from .plugin import (
-    _journal_command, _request_command, CONFIRMING_QUESTION_PLACEHOLDER,
+    _journal_command, _request_command, CONFIRMING_QUESTION_PLACEHOLDER, digest_step,
     GATE_QUESTION_PLACEHOLDER,
 )
 from .text import _in_backticks
@@ -17,6 +17,7 @@ from .store import Event, list_streams, read_events
 from .sessions import _actor_role, request_session
 from .approval import closes_request, commit_authorization, user_go
 from .fold import branch_match, fold_stream, is_work_stream, session_stream
+from .lead import _by_stream, _lead_children, _open_go_request
 
 
 # --------------------------------------------------------------------------
@@ -39,10 +40,13 @@ def reply_word(text: Any) -> Optional[str]:
     return word.casefold() or None
 
 
-def open_requests(
+def session_requests(
     with_events: Sequence[Tuple[Dict[str, Any], Sequence[Event]]], session: str
 ) -> List[Event]:
-    """The session's open go requests on live streams, in seq order (§3, §4)."""
+    """The session's open go requests on live streams, in seq order (§3, §4), lead
+    streams included: the list of 0.59.0. A reply answers only the ones on work streams:
+    a request on a lead stream, forced or from before the mark, gets no row (ADR 0053
+    amendment A2, ``plan_reply``)."""
     found: List[Event] = []
     for entry, events in with_events:
         if entry["terminal"]:
@@ -55,6 +59,12 @@ def open_requests(
             if not any(closes_request(e, request) for e in events):
                 found.append(request)
     return sorted(found, key=lambda event: event.seq)
+
+
+def _lead_streams(
+    with_events: Sequence[Tuple[Dict[str, Any], Sequence[Event]]],
+) -> Set[str]:
+    return {entry["stream"] for entry, _ in with_events if entry["kind"] == "lead"}
 
 
 def _fold_work_streams(
@@ -174,6 +184,67 @@ def _confirm_line(db_path: Path, stream: str, gate: str) -> str:
     )
 
 
+# The lead line's bounds (#149): at most this many child streams are named, and a name
+# longer than this is counted, not named.
+LEAD_LINE_NAMES = 5
+LEAD_LINE_NAME_CHARS = 200
+
+
+def _lead_reply_line(
+    db_path: Path, lead: str, gate: GoGate,
+    with_events: Sequence[Tuple[Dict[str, Any], Sequence[Event]]],
+) -> str:
+    """The recorder's line for a gate word that records nothing on a lead stream (ADR
+    0053 amendment A2). It names the lead's live children with an open request at
+    ``gate``, from any session: at most ``LEAD_LINE_NAMES``, each with its request's seq
+    and the go request command for this session. A child whose name is longer than
+    ``LEAD_LINE_NAME_CHARS`` or does not print on one line is counted, not named. With
+    no child to name, it prints the lead's handoff command, which lists the children."""
+    word = gate.capitalize()
+    short = len(lead) <= LEAD_LINE_NAME_CHARS
+    line = (
+        f"no go recorded. {repr(lead) if short else 'This lead stream'} is a lead stream "
+        "and takes no go (ADR 0053, amendment A). "
+    )
+    digest = " " + digest_step() if gate == "publish" else ""
+    by_stream = _by_stream(with_events)
+    named: List[str] = []
+    more = 0
+    for child in _lead_children(lead, by_stream):
+        pair = by_stream.get(child)
+        if pair is None or pair[0]["terminal"] or pair[0]["kind"] == "lead":
+            continue
+        request = _open_go_request(pair[1], gate)
+        if request is None:
+            continue
+        command = (
+            _request_command(db_path, child, gate, GATE_QUESTION_PLACEHOLDER)
+            if len(named) < LEAD_LINE_NAMES and len(child) <= LEAD_LINE_NAME_CHARS
+            else None
+        )
+        if command is None:
+            more += 1
+            continue
+        named.append(f"{child!r} (seq {request['seq']}): `{command}`")
+    if named:
+        return (
+            line + f"Child streams with an open {gate} request: " + "; ".join(named)
+            + (f"; and {more} more" if more else "")
+            + ". To ask the user about one, record its go request from this session as "
+            f"printed.{digest} Then ask with the header `{word}` and `{word}` as the "
+            "first option: the recorder records the click"
+        )
+    handoff = (_journal_command(db_path, "handoff", "--stream=" + lead) if short
+               else None) or "journal.py handoff --stream <stream>"
+    return (
+        line + f"No child stream holds an open {gate} request"
+        + (f" whose name prints on one line ({more} do not)" if more else "")
+        + f". `{handoff}` lists the children: record a go request on the one whose work "
+        f"the user approves.{digest} Then ask with the header `{word}` and `{word}` as "
+        "the first option"
+    )
+
+
 def plan_reply(
     conn: sqlite3.Connection, session: str, reply: ReplyInput, db_path: Path
 ) -> Dict[str, Any]:
@@ -184,9 +255,19 @@ def plan_reply(
     confirming question (amendment A2). With no open request, a gate word is a go for the
     stream the session drives, and any other reply plans nothing. No output holds the
     text.
+
+    The lead mark only removes rows (ADR 0053 amendment A2, A3). A request on a lead
+    stream gets no row. A gate word in a session that drives a lead stream plans no row,
+    and its line names the lead's children (``_lead_reply_line``). When every open
+    request of the session sits on a lead stream, a gate word plans no row either: it
+    never falls through to the driven stream, so no reply records a go that 0.59.0
+    would not record.
     """
     with_events = _fold_work_streams(conn)
-    requests = open_requests(with_events, session)
+    leads = _lead_streams(with_events)
+    every = session_requests(with_events, session)
+    requests = [request for request in every if request.stream not in leads]
+    left_out = [request for request in every if request.stream in leads]
     live = {entry["stream"] for entry, _ in with_events if not entry["terminal"]}
     source = "prompt" if reply.via == "prompt" else "question"
     events: List[Dict[str, Any]] = []
@@ -206,8 +287,16 @@ def plan_reply(
                 ) == folded:
                     gate = folded
                     break
-        driven = session_stream(with_events, session) if gate else None
-        if gate and driven:
+        driven = session_stream(with_events, session) if gate and not left_out else None
+        lead = None
+        if gate and left_out:
+            at_gate = [r for r in left_out if r.data.get("gate") == gate]
+            lead = (at_gate or left_out)[-1].stream
+        elif driven in leads:
+            lead = driven
+        if gate and lead is not None:
+            lines.append(_lead_reply_line(db_path, lead, gate, with_events))
+        elif gate and driven:
             events.append(_exact_go_row(driven, gate, source, None))
             recorded.append({"stream": driven, "gate": gate, "request": None})
             lines.append(f"go recorded for {gate} on {driven}")
@@ -250,7 +339,9 @@ def plan_reply(
         "events": events,
         "recorded": recorded,
         "witnessed": witnessed,
-        # Every open request got a row, so none of the session's is left open.
+        # Every open request the plan can answer got a row, so none of those is left
+        # open. A request on a lead stream gets no row and is not counted: no reply can
+        # record anything for it (ADR 0053 amendment A2), so the hook's marker may go.
         "open": 0,
         "context": ("shipgate: " + "; ".join(lines) + ".") if lines else None,
         **_reply_failure_lines(db_path, events),
@@ -316,14 +407,16 @@ def _hold_message(
     db_path: Path, stream: str, gate: str, witness: Optional[Event]
 ) -> str:
     word = gate
+    # The digest step before the Publish question (#149), at the publish gate only.
+    digest = " " + digest_step(db_path, stream) if gate == "publish" else ""
     if witness is not None:
         return (
             f"shipgate held this {gate}: stream {stream!r} holds no go for the {gate} "
             "gate since its last task-done. The user's reply to the go request was no "
             "exact go. Unless it refused, "
             + _confirm_line(db_path, stream, gate)
-            + ". If the user refused or did not confirm, wait for the user. Never record "
-            "the go on their behalf."
+            + "." + digest + " If the user refused or did not confirm, wait for the "
+            "user. Never record the go on their behalf."
         )
     command = _request_command(db_path, stream, gate, GATE_QUESTION_PLACEHOLDER)
     request = (
@@ -331,13 +424,27 @@ def _hold_message(
         f"record a go-requested {{\"gate\": \"{gate}\", \"question\": \"...\"}} on the "
         "stream"
     )
+    then = f".{digest} Then" if digest else ", then"
     return (
         f"shipgate held this {gate}: stream {stream!r} holds no go for the {gate} gate "
-        f"since its last task-done. A ready verdict is no go. Ways forward: {request}, "
-        f"then ask with the header `{word.capitalize()}` and `{word.capitalize()}` as "
+        f"since its last task-done. A ready verdict is no go. Ways forward: {request}"
+        f"{then} ask with the header `{word.capitalize()}` and `{word.capitalize()}` as "
         f"the first option; or let the user type `{word}`. The user may also approve in "
         f"the shipgate-hud publish dialog or with their own `!` command. Never record "
         f"the go on their behalf."
+    )
+
+
+def _lead_hold_message(stream: str, gate: GoGate) -> str:
+    """The hold on a branch that names a live lead stream (ADR 0053, amendment A1). No go
+    opens a command there, so it prints no go request and no Publish question."""
+    return (
+        f"shipgate held this {gate}: the branch names {stream!r}, a lead stream. A lead "
+        f"stream takes no go request and no recorded go, so no go opens a {gate} here "
+        "(ADR 0053, amendment A). A lead's commit, push or PR belongs to a work stream: "
+        "run it in that stream's own checkout, where its go request works. Ask the user "
+        "before this checkout moves to another branch. The user can also run the command "
+        "with their own `!` command. Never record the go on their behalf."
     )
 
 
@@ -351,7 +458,8 @@ def authorize(
     passes (``no-stream``), and so does a finished one (``not-live``). Otherwise the
     user's go for ``gate`` (``user_go``) passes, and its absence holds: ``witness-waits``
     when the user's reply was no exact go and a confirming question is due (#52), ``no-go``
-    otherwise. A ready verdict is no go.
+    otherwise. A ready verdict is no go. A live lead stream holds before any go is read
+    (``lead-stream``, ADR 0053 amendment A1): the mark only adds a hold.
     """
     with_events = _fold_work_streams(conn)
     live = [entry["stream"] for entry, _ in with_events if not entry["terminal"]]
@@ -364,7 +472,16 @@ def authorize(
     if reason is not None:
         answer.update({"verdict": "pass", "reason": reason, "message": ""})
         return answer
-    events = next(e for entry, e in with_events if entry["stream"] == stream)
+    entry, events = next(
+        (entry, e) for entry, e in with_events if entry["stream"] == stream
+    )
+    if entry["kind"] == "lead":
+        message = _lead_hold_message(stream, gate)
+        if subagent:
+            message += AUTHORIZE_SUBAGENT
+        answer.update({"verdict": "hold", "reason": "lead-stream", "message": message,
+                       "request_command": None})
+        return answer
     go = commit_authorization(events) if gate == "commit" else user_go(events, gate)
     if go["kind"] == "authorized":
         answer.update({

@@ -1820,6 +1820,34 @@ class TestBoundLeadBriefPin(ContractJournal, unittest.TestCase):
                 self.assertNotIn("lead_counts", entry)
 
 
+class TestLeadStreamGoPins(JournalTestCase):
+    """#149 T002: a lead stream's go in `status --json` and `position --json`, which
+    shipgate-hud reads. The command gate's hold on a lead stream's branch (ADR 0053,
+    amendment A) changes neither."""
+
+    LEAD = "chore/lead"
+
+    def test_a_user_go_on_a_lead_stream_folds_as_before(self):
+        self.init_db()
+        self.append_event(self.LEAD, "flow-started", {"request": "lead", "kind": "lead"})
+        self.append_event(self.LEAD, "gate-decision", {
+            "gate": "publish", "question": "q", "decision": "publish", "mode": "ask",
+            "raised_by": "user", "source": "prompt"}, "--actor", "user")
+        go = self.events(self.LEAD)[-1]
+        authorized = {"at": go["ts"], "by": "gate-decision", "kind": "authorized",
+                      "seq": go["seq"]}
+        entry = next(f for f in self.status_json("--all")["features"]
+                     if f["stream"] == self.LEAD)
+        proc = self.journal("--db", self.db, "position", "--json", "--stream", self.LEAD,
+                            rc=OK)
+        position = json.loads(proc.stdout)
+        for name, doc in (("status", entry), ("position", position)):
+            with self.subTest(read=name):
+                self.assertEqual(doc["kind"], "lead")
+                self.assertEqual(doc["go"], {"commit": authorized, "publish": authorized})
+                self.assertEqual(doc["publish"], authorized)
+
+
 class TestLeadMatch(_StreamRows, JournalTestCase):
     """#138 T030 (FR-013, FR-014, ADR 0056 point 3): a session that wrote on an open lead
     stream has it bound beside the stream it drives, which is chosen as before. Each test

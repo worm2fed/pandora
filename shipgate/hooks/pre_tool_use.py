@@ -197,11 +197,18 @@ RECORDER = "reply.py"
 # #55: the net reads no branch and runs no journal, so it prints no go request of its
 # own. It points at the two places that print one, and names this plugin's journal
 # script (`deny`), so a session never searches the disk for an older copy.
+# #149: the digest step before the Publish question, a copy of the generic text of
+# `digest_step()` in `scripts/_journal/plugin.py`: this hook imports no journal module.
+# A test pins the two equal.
+DIGEST_STEP = (
+    "For `Publish`, first run the digest, `journal.py digest --stream <stream>`, and "
+    "print its output, as printed, as a message right before the question."
+)
 TAIL = (
     "Only the user approves a commit or a publish. When the command gate holds a commit, "
     "a push or a PR/MR creation, its refusal prints the full `go-requested` command: run "
-    "it as printed, "
-    "then ask the gate question with the header `Commit` or `Publish`, or let the user "
+    "it as printed. " + DIGEST_STEP + " Then "
+    "ask the gate question with the header `Commit` or `Publish`, or let the user "
     "type the gate word: the recorder hook records the go. After any other reply, the "
     "recorder's context line prints a new `go-requested` command: run it and ask one "
     "confirming question with that header and the gate word as the first option: the "
@@ -1776,9 +1783,10 @@ def command_gate(payload, command):
             request = answer.get("request_command")
             request = (f" with `{request}`" if isinstance(request, str) and request
                        and request.isprintable() else "")
+            digest = " " + DIGEST_STEP if gate == PUBLISH_GATE else ""
             return (f"shipgate held this {gate}: the stream of branch {branch} holds "
                     f"no go from the user. Record a go-requested{request} and ask the "
-                    "gate question, or let the user type the gate word.")
+                    f"gate question, or let the user type the gate word.{digest}")
     return None
 
 

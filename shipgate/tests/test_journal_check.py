@@ -440,7 +440,31 @@ class TestCheck(JournalTestCase):
         self.captured()
         finding = json.loads(self.check(rc=CHECK).stdout)["findings"][0]
         self.assertEqual(finding["stream"], "feat/demo")
-        self.assertIn("record a verify-run", finding["detail"])
+        self.assertIn("run the verify", finding["detail"])
+
+    def test_the_hint_names_the_verify_and_the_waiver_and_no_force(self):
+        """#149 T040 (FR-010, SC-007): an unverified box's hint names the verify run,
+        one batch and the gate-waived waiver, and offers no --force. A verified box's
+        detail stays as it was."""
+        self.worklog("- [x] T001 — first\n- [x] T002 — second")
+        self.append_event("feat/demo", "phase-entered", {"phase": "workspace"})
+        self.append_event("feat/demo", "verify-run", {
+            "commands": [{"cmd": "make test", "exit": 0}],
+            "outcome": "pass", "task_ids": ["T002"],
+        })
+        self.captured()
+        findings = {f["task_id"]: f["detail"]
+                    for f in json.loads(self.check(rc=CHECK).stdout)["findings"]}
+        unverified = findings["T001"]
+        self.assertTrue(unverified.endswith(
+            "Build Plan box T001 is ticked but no task-done event records it — run the "
+            "verify, then append the verify-run (outcome=pass) and the task-done for "
+            "T001 in one batch; if the box is not warranted, record a gate-waived "
+            "waiver for T001 (the Stop block prints its command)"), unverified)
+        self.assertNotIn("--force", unverified)
+        self.assertTrue(findings["T002"].endswith(
+            "Build Plan box T002 is ticked but no task-done event records it"),
+            findings["T002"])
 
     def test_doctor_reads_a_foreign_last_check_as_never_recorded(self):
         module = load_journal_module()

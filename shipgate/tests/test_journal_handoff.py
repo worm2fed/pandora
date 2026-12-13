@@ -255,6 +255,17 @@ class TestHandoff(JournalTestCase):
         self.assertIn("T001", gates)
         self.assertIn("task-done", gates)
 
+    def test_the_ticked_line_names_its_steps(self):
+        """#149 T002, T040 (FR-010): the line for a ticked box with no task-done names
+        the verify run and one batch."""
+        self.designed()
+        brief = self.handoff()
+        self.assertIn(
+            "- ticked in the worklog with no task-done: T001 — run the verify, then "
+            "append the verify-run and the task-done in one batch, or the Stop gate "
+            "blocks", brief)
+        self.assertNotIn("--force", brief)
+
     def test_the_latest_decisions_with_a_count_of_the_earlier_ones(self):
         self.designed()
         self.decide(7)
