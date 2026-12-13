@@ -7,37 +7,39 @@ interface, from the journal shipgate already keeps.
   `hud` button that opens the pane. A band narrower than the summary wraps it onto more rows
   at the ` · ` separators rather than cutting it. The band shows no veto count; the pane's
   Flow tab has it.
-- **Pane header: the context and the usage windows** — `context 312k · cap 500k · window 1M
-  · 5h 62% (resets 01:10) · 7d 15%`, above the pane in every view but `Off`. The context part
-  is the context the session's last main-thread response was answered over, shipgate's
-  `handoff` cap, and the context window of the session's model (HUD ADR 0012). At or past the
-  cap it reads `context 612k · past cap 500k · window 1M`. With `handoff` set to `off`, or a
-  shipgate older than 0.56.0, it has no cap part: `context 312k · window 1M`. Before the
-  first response of the live window (a fresh session, or right after a compaction) the
-  context reads `-`. Numbers read as `k` under a million and as `M` from a million, rounded:
-  `312k`, `1M`, `1.2M`. The usage parts follow (HUD ADR 0013): `5h`, `7d` and `spend` (a
-  gateway's spend limit), in that order, each with its share used, rounded down, so `100%`
-  shows only for a full window. `5h` adds its reset time in local time; `spend` adds its
-  reset with the day when it is not today (`resets Thu 01:10`, `resets Dec 18 01:10`); `7d`
-  shows the share only. A passed reset reads `5h -` until a new reading. With no window (off
-  a subscription, or until the engine has a reading) there is no usage part. The header takes the
-  warning colour at or past the cap, or when a window is at 100% or more. No forecast and no
-  pace. The windows are this session's readings, from its own last response; another session
-  of the account moves them too, so an idle session can show a share that is behind.
-- **Line under the prompt, only past the cap** — `context 612k · past cap 500k · window 1M`.
+- **Pane header: the context and the usage windows** — `context 312k · cap 500k · 5h 62%
+  (resets 01:10) · 7d 15%`, above the pane in every view but `Off`. The context part is the
+  context the session's last main-thread response was answered over, and shipgate's
+  `handoff` cap (HUD ADR 0012). It does not show the context window of the session's model.
+  At or past the cap it reads `context 612k · past cap 500k`. With `handoff` set to `off`,
+  or a shipgate older than 0.56.0, it has no cap part: `context 312k`. Before the first
+  response of the live window (a fresh session, or right after a compaction) the context
+  reads `-`: `context - · cap 500k`. Numbers read as `k` under a million and as `M` from a
+  million, rounded: `312k`, `1M`, `1.2M`. The usage parts follow (HUD ADR 0013): `5h`, `7d`
+  and `spend` (a gateway's spend limit), in that order, each with its share used, rounded
+  down, so `100%` shows only for a full window. `5h` adds its reset time in local time;
+  `spend` adds its reset with the day when it is not today (`resets Thu 01:10`, `resets Dec
+  18 01:10`); `7d` shows the share only. A passed reset reads `5h -` until a new reading.
+  With no window (off a subscription, or until the engine has a reading) there is no usage
+  part. The header takes the warning colour at or past the cap, or when a window is at 100%
+  or more. No forecast and no pace. The windows are this session's readings, from its own
+  last response; another session of the account moves them too, so an idle session can show
+  a share that is behind.
+- **Line under the prompt, only past the cap** — `context 612k · past cap 500k`.
   Claude Code draws it with a warning mark, the plugin's name and a yellow colour, which a mod
   cannot change, so it shows only when the context is at or past the cap. Under the cap, with
   no cap, or before the first response, there is no line; the pane's header holds the
   figures. A full usage window does not raise it.
-- **Where the figures come from.** The HUD reads the context, the window and the usage
-  windows from Claude Code itself (`$.session.usage()` at detection, then the
-  `session.measure` hook after each main-thread turn, and again on its 60 s clock: the engine
-  passes `session.compact` past user mods, so the clock read shows a compaction within 60 s,
-  and a passed reset or a new day within 60 s), and the cap from `journal.py status --json`.
-  It reads no transcript, writes nothing for the figures, and keeps them in memory only. They
-  show in every session of a journaled project, bound to a stream or not. In a project with
-  no journal nothing shows. When Claude Code cannot report the figures, there is none and no
-  error.
+- **Where the figures come from.** The HUD reads the context, the context window of the
+  session's model and the usage windows from Claude Code itself (`$.session.usage()` at
+  detection, then the `session.measure` hook after each main-thread turn, and again on its
+  60 s clock: the engine passes `session.compact` past user mods, so the clock read shows a
+  compaction within 60 s, and a passed reset or a new day within 60 s), and the cap from
+  `journal.py status --json`. It reads the model's context window only as a check: a reading
+  with no context window above 0 gives no figures. It reads no transcript, writes nothing
+  for the figures, and keeps them in memory only. They show in every session of a journaled
+  project, bound to a stream or not. In a project with no journal nothing shows. When Claude
+  Code cannot report the figures, there is none and no error.
 - **Pane** (`/hud`, or opened at session start in a wide terminal) with the phase timeline
   `WS ✓ MAP ✓ EXP ↷ CLR ✓ DSN ✓ IMP ● REV · CAP ·` (`✓` done, `↷` skipped, `●` current, `↺`
   entered again after a move back, `·` to do; journal.py computes the marks) and four tabs:
@@ -273,8 +275,8 @@ it runs no process.
   label for each folded finding key in `position --json`. 0.21.0 added the trace and the
   folded finding states, and records a finding's state when the review decides it.
 - **The context cap needs shipgate 0.56.0** (`settings.handoff.tokens` in `status --json`).
-  With an older shipgate the pane's header shows the context and the window, with no cap
-  part, and the line under the prompt never shows, so the dependency range stays `>=0.32.0`.
+  With an older shipgate the pane's header shows the context with no cap part, and the line
+  under the prompt never shows, so the dependency range stays `>=0.32.0`.
 - **The context line was tested on Claude Code 2.1.340**, the engine whose
   `$.session.usage()` and `session.measure` hook it reads (HUD ADR 0012): in a live session
   the line read `context - · cap 500k · window 1M` before the first answer and
@@ -287,6 +289,8 @@ it runs no process.
   · 5h 67% (resets 04:30) · 7d 11%` in the normal colour, with no line under the prompt.
   Past the cap the line under the prompt read `⚠ shipgate-hud: context 47k · past cap 10k ·
   window 1M`, and the header took the warning colour. A `spend_limit` window was not seen.
+  The texts of these two checks still carry the model's context window (`window 1M`); 0.14.1
+  no longer shows it.
 - **The read floor stays 0.21.0.** A 0.21.0 `journal.py` prints no label. The HUD reads it,
   and the keys draw with no label. A `journal.py` that lags further behind (a lagging
   project install, a `journalScript` option, a `--plugin-dir` copy) and prints no `trace`

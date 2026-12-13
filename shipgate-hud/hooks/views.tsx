@@ -1313,17 +1313,16 @@ function capPartOf(tokens: number | null, cap: HandoffCap): { readonly part: str
 
 /**
  * The context line (HUD ADR 0012, FR-001 to FR-004): null without figures. Under the cap
- * `context 312k · cap 500k · window 1M`; at or past it (`isPast`: tokens ≥ cap, as shipgate's
- * nudge) `context 612k · past cap 500k · window 1M`; with the cap `Off` or `Unknown`
- * `context 312k · window 1M`; with `tokens` null the context part is `context -`, never past
- * the cap.
+ * `context 312k · cap 500k`; at or past it (`isPast`: tokens ≥ cap, as shipgate's nudge)
+ * `context 612k · past cap 500k`; with the cap `Off` or `Unknown` `context 312k`; with
+ * `tokens` null the context part is `context -`, never past the cap. The model's context
+ * window is not shown (HUD ADR 0012, amendment of 2026-12-13): the line takes `tokens` only.
  */
-export function contextLineOf(figures: ContextFigures | null, cap: HandoffCap): ContextLine | null {
+export function contextLineOf(figures: Pick<ContextFigures, 'tokens'> | null, cap: HandoffCap): ContextLine | null {
   if (figures === null) return null
   const { part, isPast } = capPartOf(figures.tokens, cap)
   const context = `context ${figures.tokens === null ? '-' : tokensLabel(figures.tokens)}`
-  const window = `window ${tokensLabel(figures.window)}`
-  return { text: (part === null ? [context, window] : [context, part, window]).join(' · '), isPast }
+  return { text: part === null ? context : `${context} · ${part}`, isPast }
 }
 
 /** How a window's part writes its reset time: `Time` the time only, `None` no reset, `Day` with the day when it is not today. */

@@ -2951,9 +2951,9 @@ describe('register', () => {
   describe('the context line (#85, HUD ADR 0012; the line under the prompt an alarm since #141, HUD ADR 0013)', () => {
     /** The example journal with shipgate 0.56.0's `settings.handoff`: the cap 500k. */
     const CAPPED = withHandoff(statusOver([EXAMPLE_FEATURE]), 500000)
-    const NO_CONTEXT_YET = 'context - · cap 500k · window 1M'
-    const UNDER = 'context 312k · cap 500k · window 1M'
-    const PAST = 'context 612k · past cap 500k · window 1M'
+    const NO_CONTEXT_YET = 'context - · cap 500k'
+    const UNDER = 'context 312k · cap 500k'
+    const PAST = 'context 612k · past cap 500k'
 
     /** A journaled session with the cap 500k, started; the engine answers usage from `answer` (no response yet, unless given). */
     const cappedSession = async ($: Engine, on: On, answer: () => SessionUsage | string = () => usageOf(null)) => {
@@ -3002,7 +3002,7 @@ describe('register', () => {
       await $.session.measure(measureOf({ tokens: 312345, window: 1000000 }))
       await $.session.measure(measureOf({ tokens: 300000, window: 1000000 }))
       expect(statuses).toEqual([undefined, PAST, undefined])
-      expect(await headerOf($)).toEqual({ text: 'context 300k · cap 500k · window 1M', color: 'text' })
+      expect(await headerOf($)).toEqual({ text: 'context 300k · cap 500k', color: 'text' })
     })
 
     test('an unchanged text is not set again: the same figures, a count that rounds to the same label, a rate-limit event, a refresh, a tick', async ($, on) => {
@@ -3026,7 +3026,7 @@ describe('register', () => {
         journaledWorld(on, { status })
         await $.session.start(START)
         expect(statuses).toEqual([undefined])
-        expect(await headerOf($)).toEqual({ text: 'context 612k · window 1M', color: 'text' })
+        expect(await headerOf($)).toEqual({ text: 'context 612k', color: 'text' })
       })
     }
 
@@ -3108,7 +3108,7 @@ describe('register', () => {
       sidecar = SIDECAR
       usage = usageOf(700000)
       await $.command.run(HUD_COMMAND)
-      expect(statuses).toEqual([undefined, PAST, undefined, 'context 700k · past cap 500k · window 1M'])
+      expect(statuses).toEqual([undefined, PAST, undefined, 'context 700k · past cap 500k'])
     })
 
     test('FR-005: after /clear the line comes from a fresh usage read, never with the old session\'s figures', async ($, on) => {
@@ -3158,6 +3158,25 @@ describe('register', () => {
       expect(measured.length).toBe(1)
       expect(runs).toEqual([])
     })
+
+    // pin before 0.14.1 drops the model's context window from the line: the no-op path stays a no-op
+    for (const [name, world] of [
+      ['a project with no sidecar', (on: On) => bareWorld(on)],
+      ['a "db": null project', (on: On) => journaledWorld(on, { status: CAPPED, sidecar: () => NO_JOURNAL_SIDECAR })],
+    ] as const) {
+      test(`pin: ${name} draws no pane header, sets no line under the prompt and runs no process, after a measure event and a tick`, async ($, on) => {
+        const { statuses, clock } = engineWorld(on)
+        const { usageReads } = usageWorld(on, () => usageOf(612000))
+        const { runs } = world(on)
+        await $.session.start(START)
+        expect(await $.session.measure(measureOf({ tokens: 612000, window: 1000000 }))).toEqual({ changed: ['context'] })
+        await clock.advance(60_000)
+        expect(await headerOf($)).toBeUndefined()
+        expect(statuses).toEqual([])
+        expect(usageReads).toEqual([])
+        expect(runs).toEqual([])
+      })
+    }
 
     test('a session with no surface (claude -p): no ui.status, no usage read; a measure event only passes on', async ($, on) => {
       const { statuses } = engineWorld(on, { surfaces: [] })

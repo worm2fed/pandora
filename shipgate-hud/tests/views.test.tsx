@@ -1781,6 +1781,8 @@ describe('views: the context line (HUD ADR 0012)', () => {
   const UNKNOWN: HandoffCap = { kind: 'Unknown' }
   /** A context of `tokens` in a 1M window. */
   const figuresOf = (tokens: number | null): ContextFigures => ({ tokens, window: 1000000 })
+  /** A context of `tokens` in a model's context window of `window`. */
+  const figuresIn = (tokens: number | null, window: number): ContextFigures => ({ tokens, window })
   /** The pane header with no usage window, as the line sync computes it. */
   const headerOf = (figures: ContextFigures, cap: HandoffCap) => paneHeaderOf(contextLineOf(figures, cap), {}, 0)
 
@@ -1820,23 +1822,43 @@ describe('views: the context line (HUD ADR 0012)', () => {
     })
   })
 
+  // 0.14.1 (HUD ADR 0012, amendment of 2026-12-13): the model's context window is read, never shown
+  test('contextLineOf shows no window part: the context part, then the cap part when there is a cap, and the same line for any model\'s context window', async () => {
+    const tokensGen = orNull(int(0, 3000000))
+    const windowGen = int(1, 2000000)
+    const capGen: Gen<HandoffCap> = rng => pick<HandoffCap>([CAP, OFF_CAP, UNKNOWN, { kind: 'Tokens', tokens: int(1, 2000000)(rng) }])(rng)
+    forAll(20261213, 1000, rng => ({ tokens: tokensGen(rng), windows: [windowGen(rng), windowGen(rng)] as const, cap: capGen(rng) }), ({ tokens, windows, cap }) => {
+      // full figures as the state holds them: the line must not change with the model's context window
+      const line = contextLineOf(figuresIn(tokens, windows[0]), cap)
+      const parts = line === null ? [] : line.text.split(' · ')
+      return (
+        line !== null &&
+        !/window/.test(line.text) &&
+        parts.length === (cap.kind === 'Tokens' ? 2 : 1) &&
+        /^context /.test(parts[0] ?? '') &&
+        (cap.kind !== 'Tokens' || /^(past )?cap /.test(parts[1] ?? '')) &&
+        JSON.stringify(contextLineOf(figuresIn(tokens, windows[1]), cap)) === JSON.stringify(line)
+      )
+    })
+  })
+
   test('no figures: no line, whatever the cap', async () => {
     for (const cap of [CAP, OFF_CAP, UNKNOWN]) expect(contextLineOf(null, cap)).toBeNull()
   })
 
   // FR-001 to FR-004: each form, and isPast on the raw numbers (context >= cap, as shipgate's nudge)
   for (const [name, figures, cap, text, isPast] of [
-    ['under the cap', figuresOf(312345), CAP, 'context 312k · cap 500k · window 1M', false],
-    ['one token under the cap, its label equal to the cap\'s', figuresOf(499999), CAP, 'context 500k · cap 500k · window 1M', false],
-    ['at the cap', figuresOf(500000), CAP, 'context 500k · past cap 500k · window 1M', true],
-    ['past the cap', figuresOf(612000), CAP, 'context 612k · past cap 500k · window 1M', true],
-    ['the cap off', figuresOf(312345), OFF_CAP, 'context 312k · window 1M', false],
-    ['the cap off, a context past any cap', figuresOf(2000000), OFF_CAP, 'context 2M · window 1M', false],
-    ['an older shipgate (the cap unknown)', figuresOf(612000), UNKNOWN, 'context 612k · window 1M', false],
-    ['no response yet in the live window', figuresOf(null), CAP, 'context - · cap 500k · window 1M', false],
-    ['no response yet, the cap off', figuresOf(null), OFF_CAP, 'context - · window 1M', false],
-    ['no response yet, the cap unknown', figuresOf(null), UNKNOWN, 'context - · window 1M', false],
-    ['a 200k window', { tokens: 150000, window: 200000 }, CAP, 'context 150k · cap 500k · window 200k', false],
+    ['under the cap', figuresOf(312345), CAP, 'context 312k · cap 500k', false],
+    ['one token under the cap, its label equal to the cap\'s', figuresOf(499999), CAP, 'context 500k · cap 500k', false],
+    ['at the cap', figuresOf(500000), CAP, 'context 500k · past cap 500k', true],
+    ['past the cap', figuresOf(612000), CAP, 'context 612k · past cap 500k', true],
+    ['the cap off', figuresOf(312345), OFF_CAP, 'context 312k', false],
+    ['the cap off, a context past any cap', figuresOf(2000000), OFF_CAP, 'context 2M', false],
+    ['an older shipgate (the cap unknown)', figuresOf(612000), UNKNOWN, 'context 612k', false],
+    ['no response yet in the live window', figuresOf(null), CAP, 'context - · cap 500k', false],
+    ['no response yet, the cap off', figuresOf(null), OFF_CAP, 'context -', false],
+    ['no response yet, the cap unknown', figuresOf(null), UNKNOWN, 'context -', false],
+    ['a model whose context window is 200k: no window part', figuresIn(150000, 200000), CAP, 'context 150k · cap 500k', false],
   ] as const) {
     test(`contextLineOf, ${name}: ${text}`, async () => {
       expect(contextLineOf(figures, cap)).toEqual({ text, isPast })
@@ -1845,9 +1867,9 @@ describe('views: the context line (HUD ADR 0012)', () => {
 
   // FR-006 (amended by #141): the pane's header shows the line in every view but Off, in the warning colour past the cap
   for (const [name, figures, text, color] of [
-    ['under the cap', figuresOf(312345), 'context 312k · cap 500k · window 1M', 'text'],
-    ['past the cap', figuresOf(612000), 'context 612k · past cap 500k · window 1M', 'warning'],
-    ['no response yet', figuresOf(null), 'context - · cap 500k · window 1M', 'text'],
+    ['under the cap', figuresOf(312345), 'context 312k · cap 500k', 'text'],
+    ['past the cap', figuresOf(612000), 'context 612k · past cap 500k', 'warning'],
+    ['no response yet', figuresOf(null), 'context - · cap 500k', 'text'],
   ] as const) {
     test(`the pane header over a bound view, ${name}: the line, coloured ${color}, above the timeline`, async ($, on) => {
       drawPane(on, bound(FLOW), { ...FRESH, header: headerOf(figures, CAP) })
@@ -1862,7 +1884,7 @@ describe('views: the context line (HUD ADR 0012)', () => {
   test('the pane header with the cap off: the line with no cap part', async ($, on) => {
     drawPane(on, bound(FLOW), { ...FRESH, header: headerOf(figuresOf(312345), OFF_CAP) })
     const ui = await mountOwn($, PANE_DRAW)
-    expect(await ui.find({ type: 'Text', text: 'context 312k · window 1M' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'context 312k' })).toBeDefined()
     await ui.unmount()
   })
 
@@ -1876,7 +1898,7 @@ describe('views: the context line (HUD ADR 0012)', () => {
     test(`the pane header over ${view.kind}${view.kind === 'Failed' ? (view.stale === null ? ' with no stale position' : ' with a stale position') : ''}: the line, then the view's own pane`, async ($, on) => {
       drawPane(on, view, { ...FRESH, header: headerOf(figuresOf(612000), CAP) })
       const ui = await mountOwn($, PANE_DRAW)
-      expect((await ui.find({ type: 'Text', text: 'context 612k · past cap 500k · window 1M' }))?.props.color).toBe('warning')
+      expect((await ui.find({ type: 'Text', text: 'context 612k · past cap 500k' }))?.props.color).toBe('warning')
       await ui.unmount()
     })
   }
@@ -1885,7 +1907,7 @@ describe('views: the context line (HUD ADR 0012)', () => {
     drawPane(on, bound(FLOW), { ...FRESH, sidecarVersion: 3, header: headerOf(figuresOf(312345), CAP) })
     const ui = await mountOwn($, PANE_DRAW)
     const order = (await ui.findAll({ type: 'Text', text: /^(context |\.claude\/shipgate\.json declares| IMP ● )/ })).map(t => t.text)
-    expect(order).toEqual(['context 312k · cap 500k · window 1M', sidecarVersionText(3), ' IMP ● '])
+    expect(order).toEqual(['context 312k · cap 500k', sidecarVersionText(3), ' IMP ● '])
     await ui.unmount()
   })
 
@@ -1947,19 +1969,19 @@ describe('views: the usage windows and the line under the prompt (HUD ADR 0013)'
 
   // FR-001, FR-002 (the order), FR-006, FR-009: the pane header
   for (const [name, figures, cap, windows, text, isWarning] of [
-    ['under the cap, 5h and 7d', figuresOf(312345), CAP, { FiveHour: reading(62, local(12, 1, 10)), SevenDay: reading(15, local(17, 9, 5)) }, 'context 312k · cap 500k · window 1M · 5h 62% (resets 01:10) · 7d 15%', false],
-    ['all three kinds, in the fixed order', figuresOf(312345), CAP, { SpendLimit: reading(40), SevenDay: reading(15), FiveHour: reading(62) }, 'context 312k · cap 500k · window 1M · 5h 62% · 7d 15% · spend 40%', false],
-    ['past the cap', figuresOf(612000), CAP, { FiveHour: reading(62) }, 'context 612k · past cap 500k · window 1M · 5h 62%', true],
-    ['at the cap', figuresOf(500000), CAP, {}, 'context 500k · past cap 500k · window 1M', true],
-    ['a full 5h window under the cap', figuresOf(312345), CAP, { FiveHour: reading(100) }, 'context 312k · cap 500k · window 1M · 5h 100%', true],
-    ['a full 7d window', figuresOf(312345), OFF_CAP, { FiveHour: reading(3), SevenDay: reading(100) }, 'context 312k · window 1M · 5h 3% · 7d 100%', true],
-    ['an exceeded spend limit', figuresOf(312345), UNKNOWN, { SpendLimit: reading(104.2) }, 'context 312k · window 1M · spend 104%', true],
-    ['a share of 99.6 is not full', figuresOf(312345), CAP, { FiveHour: reading(99.6) }, 'context 312k · cap 500k · window 1M · 5h 99%', false],
-    ['a full window whose reset passed is not full', figuresOf(312345), CAP, { FiveHour: reading(100, local(11, 20, 0)) }, 'context 312k · cap 500k · window 1M · 5h -', false],
-    ['no window: no usage part, never 0%', figuresOf(312345), CAP, {}, 'context 312k · cap 500k · window 1M', false],
-    ['no response yet, with windows', figuresOf(null), CAP, { FiveHour: reading(62) }, 'context - · cap 500k · window 1M · 5h 62%', false],
+    ['under the cap, 5h and 7d', figuresOf(312345), CAP, { FiveHour: reading(62, local(12, 1, 10)), SevenDay: reading(15, local(17, 9, 5)) }, 'context 312k · cap 500k · 5h 62% (resets 01:10) · 7d 15%', false],
+    ['all three kinds, in the fixed order', figuresOf(312345), CAP, { SpendLimit: reading(40), SevenDay: reading(15), FiveHour: reading(62) }, 'context 312k · cap 500k · 5h 62% · 7d 15% · spend 40%', false],
+    ['past the cap', figuresOf(612000), CAP, { FiveHour: reading(62) }, 'context 612k · past cap 500k · 5h 62%', true],
+    ['at the cap', figuresOf(500000), CAP, {}, 'context 500k · past cap 500k', true],
+    ['a full 5h window under the cap', figuresOf(312345), CAP, { FiveHour: reading(100) }, 'context 312k · cap 500k · 5h 100%', true],
+    ['a full 7d window', figuresOf(312345), OFF_CAP, { FiveHour: reading(3), SevenDay: reading(100) }, 'context 312k · 5h 3% · 7d 100%', true],
+    ['an exceeded spend limit', figuresOf(312345), UNKNOWN, { SpendLimit: reading(104.2) }, 'context 312k · spend 104%', true],
+    ['a share of 99.6 is not full', figuresOf(312345), CAP, { FiveHour: reading(99.6) }, 'context 312k · cap 500k · 5h 99%', false],
+    ['a full window whose reset passed is not full', figuresOf(312345), CAP, { FiveHour: reading(100, local(11, 20, 0)) }, 'context 312k · cap 500k · 5h -', false],
+    ['no window: no usage part, never 0%', figuresOf(312345), CAP, {}, 'context 312k · cap 500k', false],
+    ['no response yet, with windows', figuresOf(null), CAP, { FiveHour: reading(62) }, 'context - · cap 500k · 5h 62%', false],
     ['windows with no context figures: the usage parts alone', null, CAP, { FiveHour: reading(62), SevenDay: reading(15) }, '5h 62% · 7d 15%', false],
-    ['a passed reset', figuresOf(312345), CAP, { FiveHour: reading(62, local(11, 20, 0)) }, 'context 312k · cap 500k · window 1M · 5h -', false],
+    ['a passed reset', figuresOf(312345), CAP, { FiveHour: reading(62, local(11, 20, 0)) }, 'context 312k · cap 500k · 5h -', false],
   ] as const satisfies readonly (readonly [string, ContextFigures | null, HandoffCap, UsageWindows, string, boolean])[]) {
     test(`paneHeaderOf, ${name}: ${text}`, async () => {
       expect(headerOf(figures, cap, windows)).toEqual({ text, isWarning })
@@ -1974,8 +1996,8 @@ describe('views: the usage windows and the line under the prompt (HUD ADR 0013)'
   for (const [name, figures, cap, text] of [
     ['under the cap', figuresOf(312345), CAP, null],
     ['one token under the cap', figuresOf(499999), CAP, null],
-    ['at the cap', figuresOf(500000), CAP, 'context 500k · past cap 500k · window 1M'],
-    ['past the cap', figuresOf(612000), CAP, 'context 612k · past cap 500k · window 1M'],
+    ['at the cap', figuresOf(500000), CAP, 'context 500k · past cap 500k'],
+    ['past the cap', figuresOf(612000), CAP, 'context 612k · past cap 500k'],
     ['the cap off', figuresOf(2000000), OFF_CAP, null],
     ['the cap unknown', figuresOf(612000), UNKNOWN, null],
     ['no response yet', figuresOf(null), CAP, null],
@@ -1991,7 +2013,7 @@ describe('views: the usage windows and the line under the prompt (HUD ADR 0013)'
     ['a warning', true, 'warning'],
   ] as const) {
     test(`the pane draws the header with ${name} in the ${color} colour, above the timeline`, async ($, on) => {
-      const text = 'context 312k · cap 500k · window 1M · 5h 100% (resets 01:10) · 7d 15%'
+      const text = 'context 312k · cap 500k · 5h 100% (resets 01:10) · 7d 15%'
       drawPane(on, bound(FLOW), { ...FRESH, header: { text, isWarning } })
       const ui = await mountOwn($, PANE_DRAW)
       expect((await ui.find({ type: 'Text', text }))?.props.color).toBe(color)
