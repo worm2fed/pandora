@@ -35,9 +35,10 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `-p 'test_[a-i]*.py'`, `-p 'test_j*.py'` and `-p 'test_[k-z]*.py'`. The first part takes
   about 355 s and the second about 515 s. The main session runs these first two parts
   itself, with a 600000 ms timeout: a subagent's Bash call that runs past 180 s moves to
-  the background, and the journal then does not observe the run. A run of one module takes
-  seconds and is not limited by this. shipgate's scripts stay Python 3.9 compatible (no
-  `match`, no runtime `X | Y`).
+  the background, and the journal then does not observe the run. A main-session run moves
+  to the background too when a message arrives while it runs: run that part again in the
+  foreground before you cite it. A run of one module takes seconds and is not limited by
+  this. shipgate's scripts stay Python 3.9 compatible (no `match`, no runtime `X | Y`).
 - astrolabe's tests run with `python3 -m unittest discover -s astrolabe/tests` from the
   repo root. They pin rule headings, each rule's anchor phrase and the pointers between
   files; a reword of an anchor phrase updates its test. Their private-name test checks
@@ -68,6 +69,11 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   the `_common` of a plugin copy. So the test takes a path that `_common` computes (the
   manifest, the plugin root) from `_common.__file__`, not from the copy
   (`TestNoManifestRead` in `shipgate/tests/test_session_end.py`).
+- A shipgate hook test that writes a go request in another session's name runs
+  `journal.py` with `CLAUDE_CODE_SESSION_ID` set to that session, as `ReplyHookCase.request`
+  does. The `journal()` helper in `shipgate/tests/test_hooks.py` inherits the parent
+  shell's session id, and `append` refuses a go request whose actor label names another
+  session (`TestRecorderInALeadSession`, #149).
 - A module of `shipgate/scripts/_journal/` imports at top level only what an earlier
   module of the package already imports, and loads the rest on first use: every
   `journal.py` call, the hooks' calls included, imports every module.
@@ -81,8 +87,19 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `open_read_only` in `_journal/store.py`). With no `-wal` and `-shm` file, `mode=ro`
   fails on the SQLite that macOS ships with `/usr/bin/python3`, and leaves both files
   behind on other builds. Run its test on `/usr/bin/python3` too.
+- Apple's `/usr/bin/python3` sets `sys.pycache_prefix` to
+  `$HOME/Library/Caches/com.apple.python`. A test that audits every file a process opens
+  allows the standard library's mirror under that prefix (`audit_driver` in
+  `shipgate/tests/test_hooks.py`). A test that asserts no write under a relative `HOME`
+  runs the process with `PYTHONDONTWRITEBYTECODE=1`. `PYTHONPYCACHEPREFIX` gives every
+  Python a prefix, so such a test can fail on any Python, not only on Apple's (#144).
 - A move of skill text into `references/` keeps every word: compare word counts against
   `main` after each move. Only cross-references may change; the worklog names each one.
+- A cut to fit a skill's size budget keeps every glossary term (`shipgate/docs/glossary.md`)
+  and every phrase another doc quotes: grep each cut phrase first (#150: a cut of "very"
+  broke the term "very mechanical"). A raise of a `SIZE_BUDGETS` entry amends ADR 0041 §2
+  and the skill-diet PRD's SC-003 in the same change: a size test checks that both name
+  each budget.
 - Plugins are independent: read the plugin's own `README.md` / `CHANGELOG.md` before
   editing it; do not assume one plugin's conventions apply to another.
 - shipgate's settings for this repo are in `.claude/shipgate.json`, and its config (behaviour
@@ -96,5 +113,7 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   release never reaches a HUD user.
 - Release notes have one home. A plugin with a `CHANGELOG.md` keeps them only there; its
   `README.md` links to the changelog and never copies entries, because copies drift.
+  astrolabe has no `CHANGELOG.md`: its notes live in its `README.md` "Status" section,
+  newest first, and its ReleaseTest pins `v<version>` in that `README.md`.
 - Hooks under `<plugin>/hooks/` run on every user's machine in every project they open:
   the no-op-when-not-applicable path is a correctness requirement.

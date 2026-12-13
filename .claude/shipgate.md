@@ -12,7 +12,9 @@ the repo, but they are synthetic, not product code.
 - Layout: PRDs, ADRs and worklogs live with the plugin they describe (`<plugin>/docs/prd/`,
   `<plugin>/docs/adr/`, a worklog beside its PRD as `<name>.worklog.md`), not in a shared
   top-level folder, because each plugin ships and versions separately. ADRs are numbered
-  `NNNN-<title>.md` in sequence; a single-writer repo makes that safe.
+  `NNNN-<title>.md` in sequence; a single-writer repo makes that safe. astrolabe's PRDs,
+  worklogs and ADRs live in `shipgate/docs/`, because `astrolabe/` ships whole with the
+  plugin.
 - Page conventions: the plugin's own templates —
   `shipgate/skills/clarify/references/prd-template.md`,
   `shipgate/skills/design/references/adr-template.md`,
