@@ -423,14 +423,21 @@ shipgate-hud/
 `claude plugin validate shipgate-hud` and `claude plugin test shipgate-hud` are the checks.
 The code follows astrolabe, adapted to a mod with no dependencies (ADR 0006).
 
-Two traps in those checks:
+Three traps in those checks:
 - **`claude plugin test` does not type-check.** A `Position` built without a required key
   still passes. Run `tsc` as well, with a tsconfig that includes the engine's declarations
-  in `.claude-plugin/types/`. The engine writes that directory into a plugin checkout it has
-  loaded; a fresh git worktree lacks it, so point the tsconfig at the main checkout's copy.
+  in `.claude-plugin/types/`. Only a session that loads the plugin writes that directory,
+  with a `tsconfig.json` beside the declarations; `claude plugin test` and
+  `claude plugin validate` write nothing there. Run `tsc -p shipgate-hud`: the HUD's own
+  `tsconfig.json` includes that directory. Say which engine wrote the declarations: the
+  first line of `claude-code/index.d.ts` names its version. A fresh git worktree lacks the
+  directory, and another checkout's copy can lag the engine (#144).
 - **A text query matches a substring.** `ui.find({ type: 'Text', text: 'canon' })` also
   finds every line that contains the word. Anchor a tag or a short label with a regex
   (`/^canon$/`).
+- **An `expect` costs about 33 µs.** A property test with an `expect` per row or per step
+  can fill the 5 s budget of a test and time out under load. Collect the violations of one
+  input and make one `expect` per input (the grid law in `tests/diagram.test.ts`, #144).
 
 ## Roadmap
 
