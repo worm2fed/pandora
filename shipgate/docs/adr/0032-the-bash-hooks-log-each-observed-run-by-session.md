@@ -2,7 +2,7 @@
 type: adr
 title: "0032. The Bash hooks log each observed run by session"
 created: 2026-11-25
-updated: 2026-12-04
+updated: 2026-12-12
 tags:
   - adr
   - shipgate
@@ -10,7 +10,7 @@ tags:
   - verify
 status: accepted
 date: 2026-11-25
-issue: "#27 (shipgate), child of #37; amended by #81"
+issue: "#27 (shipgate), child of #37; amended by #81 and #144"
 related:
   - "../prd/observed-verify-run.md"
   - "../prd/observed-verify-run.worklog.md"
@@ -31,7 +31,8 @@ related:
 > is appended (ADR 0033). The hook contract changes, a one-way door: the user accepted
 > this ADR on 2026-11-25, in a question dialog relayed by the lead. Amended by #81
 > (2026-11-26): the file is under `$HOME/.claude` whatever `CLAUDE_CONFIG_DIR` says, and
-> the hash leaves out each leading `cd <dir> && `.
+> the hash leaves out each leading `cd <dir> && `. Amended by #144 (2026-12-12): a lost
+> create race of the session's file opens the file once more.
 
 ## Context
 
@@ -142,7 +143,8 @@ does not read `CLAUDE_CONFIG_DIR`.)
   nothing. The config directory itself may be a link, as ADR 0031 allows.
 - It opens the file relative to that directory with `O_WRONLY | O_APPEND | O_CREAT |
   O_NOFOLLOW | O_CLOEXEC`, mode 0600, and writes only to a regular file. One row is one
-  `write` of under 200 bytes, so parallel hooks append whole lines.
+  `write` of under 200 bytes, so parallel hooks append whole lines. (Amended by #144: an
+  open that fails with ENOENT runs once more.)
 - When the file has reached 256 KB, the hook renames it to `<session_id>.jsonl.1`, which
   replaces an older one, and starts a new file. A session keeps at most about 512 KB.
 
@@ -325,3 +327,29 @@ rewritten. No gate reads `observed` or `contradicted`.
 - Not seen, and out of scope: a profile that sets `HOME` would split the run log the same
   way. A profile that picks `CLAUDE_CONFIG_DIR` by directory could split the evidence root
   between two shells of one session.
+
+## Amendment (2026-12-12, #144): one more open after a lost create race
+
+**Context.** On macOS, two processes that open one new file with
+`openat(dir_fd, name, O_CREAT)` at the same moment can give one of them ENOENT, although the
+directory stays. A probe on macOS 27.2 (APFS): the open failed in 92 of 100 races with
+`dir_fd`, and in 0 of 100 with a path open. No flag changed it. The writer swallowed the
+error and dropped the row. Two parallel Bash hooks meet this race at the first rows of a
+session and at the first write after a rotation. A lost row makes a `verify-run` of its
+command read as not observed.
+
+**Decision.** The open of the session's file runs once more after a `FileNotFoundError`,
+with the same name, flags, mode and directory descriptor. The other hook has made the file
+then. The regular-file check after the open stays. The bound: one retry, no loop and no
+wait. A second ENOENT drops the row, as before, and no other error retries. The open of the
+fresh file after a rotation is the same open and gets the same retry.
+
+**Alternatives considered.**
+- **Open by path in place of `dir_fd`.** Rejected: the directory descriptor keeps
+  `O_NOFOLLOW` on the directory and one directory for the whole write.
+- **A test that makes the file before the two writers start.** Rejected: it hides a row
+  lost in a real session.
+
+**Consequences.** A loop of two writers of 500 rows each lost a row in 27 of 60 runs on
+Python 3.9 and in 32 of 60 on 3.15 before the change, and in 0 of 60 on each after it. A
+project with no journal does not reach the writer, so its hooks do not change.

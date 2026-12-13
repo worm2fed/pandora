@@ -431,7 +431,11 @@ describe('flowchartGrid', () => {
     for (const line of flowchartText(chart).split('\n')) expect(line).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/)
   })
 
-  test('grid law: for any flowchart, every row is exactly the grid width, or the grid is skipped; never a throw', async () => {
+  // One test per direction, each on the same 500 inputs, so every input is still drawn in all
+  // five directions, and one `expect` per input. Under `claude plugin test` the 2,500 grids
+  // take about 1.9 s and an `expect` about 33 µs: in one test, with an `expect` per row, the
+  // law filled its 5 s budget and timed out under load (#144).
+  describe('grid law', () => {
     const SHAPES: readonly [NodeShape, ...NodeShape[]] = ['rect', 'round', 'diamond', 'circle']
     const STYLES: readonly [EdgeStyle, ...EdgeStyle[]] = ['solid', 'dotted', 'thick', 'open']
     const DIRECTIONS: readonly [Direction, ...Direction[]] = ['LR', 'RL', 'TD', 'TB', 'BT']
@@ -444,14 +448,22 @@ describe('flowchartGrid', () => {
       const edges = listOf(r => ({ from: node(r), to: node(r), label: bool(r) ? '' : stringOf(LABEL, 1, 30)(r), style: pick(STYLES)(r) }), 0, 24)(rng)
       return { direction: pick(DIRECTIONS)(rng), nodes, edges }
     }
-    const directions: readonly Direction[] = ['LR', 'RL', 'TD', 'TB', 'BT']
-    forAll(20261020, 500, chart, input => {
-      for (const direction of directions) {
-        const result = flowchartGrid(input, direction)
-        if (result.kind === 'skip') continue
-        expect(result.grid.rows.length).toBeGreaterThan(0)
-        for (const row of result.grid.rows) expect([...row].length).toBe(result.grid.width)
-      }
-    })
+    for (const direction of DIRECTIONS) {
+      test(`${direction}: for any flowchart, every row is exactly the grid width, or the grid is skipped; never a throw`, async () => {
+        forAll(20261020, 500, chart, input => {
+          const result = flowchartGrid(input, direction)
+          if (result.kind === 'skip') return
+          const { rows, width } = result.grid
+          const violations =
+            rows.length === 0
+              ? ['no rows']
+              : rows.flatMap((row, index) => {
+                  const columns = [...row].length
+                  return columns === width ? [] : [`row ${index}: ${columns} columns, the width is ${width}`]
+                })
+          expect(violations).toEqual([])
+        })
+      })
+    }
   })
 })

@@ -161,8 +161,20 @@ def _append(session, row):
 def _open_file(name, dir_fd):
     """`(fd, stat)` of the regular file `name` in `dir_fd`, made 0600 when missing, or
     `(None, None)`. A link, a FIFO or a directory in its place fails the open or the
-    check."""
-    fd = os.open(name, _FILE_FLAGS, 0o600, dir_fd=dir_fd)
+    check.
+
+    On macOS, when two hooks create the file at the same moment, the open of one of them
+    can fail with ENOENT although the directory stays (#144). The other hook has made the
+    file then, so the open runs once more, with the same name, flags and directory. A
+    second ENOENT is raised, and the caller drops the row."""
+
+    def open_it():
+        return os.open(name, _FILE_FLAGS, 0o600, dir_fd=dir_fd)
+
+    try:
+        fd = open_it()
+    except FileNotFoundError:
+        fd = open_it()
     st = os.fstat(fd)
     if stat.S_ISREG(st.st_mode):
         return fd, st

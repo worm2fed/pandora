@@ -583,28 +583,40 @@ describe('review: rounds', () => {
       stream: pick(STREAMS)(rng),
       runId: orNull(pick(['wf_1', 'wf_2', 'wf_3', 'wf_4', 'wf_5', 'wf_6', 'wf_7']), 3)(rng),
     })
+    // One `expect` per input, over the violations of all its pushes: an `expect` costs about
+    // 33 µs in the test kit, and six per push took half the 5 s budget and timed out under
+    // load (#144).
     forAll(20261020, 500, listOf(push, 1, 40), pushes => {
       const keyOf = (shown: StreamName | null): string => shown ?? '?'
-      pushes.reduce<{ readonly boards: readonly ReviewBoard[]; readonly issued: Readonly<Record<string, readonly number[]>> }>(
-        ({ boards, issued }, { stream: shown, runId }) => {
+      const { violations } = pushes.reduce<{
+        readonly boards: readonly ReviewBoard[]
+        readonly issued: Readonly<Record<string, readonly number[]>>
+        readonly violations: readonly string[]
+      }>(
+        ({ boards, issued, violations }, { stream: shown, runId }, at) => {
           const isAgain = runId !== null && boards.some(board => board.stream === shown && board.runId === runId)
           const next = pushBoard(boards, captured(shown, runId))
-          for (const name of STREAMS) expect(next.filter(board => board.stream === name).length).toBeLessThanOrEqual(ROUNDS_PER_STREAM)
+          const over = STREAMS.filter(name => next.filter(board => board.stream === name).length > ROUNDS_PER_STREAM).map(
+            name => `push ${at}: more than ${ROUNDS_PER_STREAM} rounds of ${keyOf(name)}`,
+          )
           // other streams' rounds are kept as they are: the same boards, in the same order
           const others = boards.filter(board => board.stream !== shown)
-          expect(next.filter(board => board.stream !== shown).every((board, index) => board === others[index])).toBe(true)
+          const kept = next.filter(board => board.stream !== shown).every((board, index) => board === others[index]) ? [] : [`push ${at}: the rounds of another stream changed`]
           if (isAgain) {
-            expect(next.map(board => roundId(board))).toEqual(boards.map(board => roundId(board)))
-            return { boards: next, issued }
+            const before = boards.map(board => roundId(board))
+            const after = next.map(board => roundId(board))
+            const same = after.length === before.length && after.every((id, index) => id === before[index]) ? [] : [`push ${at}: a return delivered again changed the rounds`]
+            return { boards: next, issued, violations: [...violations, ...over, ...kept, ...same] }
           }
           const round = next[0]?.round ?? 0
           const had = issued[keyOf(shown)] ?? []
-          expect(next[0]?.stream).toBe(shown)
-          expect(had.includes(round)).toBe(false)
-          return { boards: next, issued: { ...issued, [keyOf(shown)]: [...had, round] } }
+          const first = next[0]?.stream === shown ? [] : [`push ${at}: the new round of ${keyOf(shown)} is not first`]
+          const reused = had.includes(round) ? [`push ${at}: round ${round} of ${keyOf(shown)} is used again`] : []
+          return { boards: next, issued: { ...issued, [keyOf(shown)]: [...had, round] }, violations: [...violations, ...over, ...kept, ...first, ...reused] }
         },
-        { boards: [], issued: {} },
+        { boards: [], issued: {}, violations: [] },
       )
+      expect(violations).toEqual([])
     })
   })
 })

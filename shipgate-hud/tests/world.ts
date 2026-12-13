@@ -13,7 +13,9 @@ import type { FeatureJson, PositionJson, StatusJson } from './fixtures'
 
 export const BAND = {
   component: 'AbovePrompt' as const,
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 9 }, view: {} },
+  // isCollapsed: a prop of newer engines (2.1.340 has it); an older engine's declarations accept
+  // the extra key, because BAND.props is no fresh object literal where a test mounts the band
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 9 }, view: {} },
 }
 
 export const PANE = {
