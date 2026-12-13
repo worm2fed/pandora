@@ -108,9 +108,11 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   and the matching entry in `.claude-plugin/marketplace.json`, in the same change.
 - Every shipgate release gets a git tag `shipgate--v<version>` on the commit that bumps its
   version: run `claude plugin tag --push` in `shipgate/` once that commit is on `main`.
-  shipgate-hud declares `shipgate >=0.18.0`, and Claude Code resolves that range against
+  shipgate-hud declares `shipgate >=0.32.0`, and Claude Code resolves that range against
   these tags. Install and auto-update fetch the highest tagged shipgate, so an untagged
-  release never reaches a HUD user.
+  release never reaches a HUD user. shipgate-hud releases are tagged too:
+  `shipgate-hud--v<version>` on the PR's merge commit on `main` (v0.12.0 sits on its bump
+  commit), by `claude plugin tag --push` in `shipgate-hud/`.
 - Release notes have one home. A plugin with a `CHANGELOG.md` keeps them only there; its
   `README.md` links to the changelog and never copies entries, because copies drift.
   astrolabe has no `CHANGELOG.md`: its notes live in its `README.md` "Status" section,
