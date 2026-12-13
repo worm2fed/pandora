@@ -933,9 +933,10 @@ class TestReadFileGraph(GraphCase):
             graph = self.read()
         self.assertEqual(graph.out["a.py"], {"b.py"})
         self.assertEqual(len(seen), 2)
-        self.assertTrue(seen[0].startswith("file:") and seen[0].endswith("?mode=ro"))
-        self.assertTrue(seen[1].endswith("?immutable=1"))
-        self.assertNotIn("rw", "".join(seen))
+        self.assertTrue(all(uri.startswith("file:") for uri in seen))
+        # The query alone, never a read-write mode: the path part is a random temporary
+        # directory, whose name may hold "rw" (#144).
+        self.assertEqual([uri.rpartition("?")[2] for uri in seen], ["mode=ro", "immutable=1"])
 
     def test_a_wal_database_without_shm_in_a_read_only_dir_opens_immutable(self):
         self.build(edges=[["a.py", "b.py"]])
