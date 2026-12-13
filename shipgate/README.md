@@ -623,7 +623,10 @@ commands, and the journal checks them against the runs the hooks saw.
   the named exit code, and `observed: false` otherwise; it adds `contradicted: true` when a
   newest run ended with another code. When a command has no run to match, it adds
   `unobserved` with the cause: `no-session`, `no-log` or `unmatched` (ADR 0033). It owns
-  the three keys: a value the caller sends never survives.
+  the three keys: a value the caller sends never survives. The newest run is the last end
+  row of that command in the appending session's log (both files, in file order), whatever
+  the stream. So append the red `verify-run` row before you run that command again green,
+  or that row is stored as contradicted.
 - **No gate reads it yet.** A row that does not match is stored and still counts for
   `task-done` and the ready verdict. `append` prints one `not observed: …` line per such
   command after its `appended` line, with the same exit code. The line names the cause:
