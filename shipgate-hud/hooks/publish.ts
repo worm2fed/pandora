@@ -60,24 +60,30 @@ export type CommandScan =
 
 /**
  * The stream of the branch a publish command publishes. `Stream`: the branch has one, with its
- * publish authorization. `NoStream`: the branch was resolved, and no stream carries it.
+ * publish authorization. `LeadStream`: the branch names a lead stream, which takes no go, so
+ * the variant carries no publish authorization (HUD ADR 0005, amendment A2). `NoStream`: the
+ * branch was resolved, and no stream carries it.
  * `Unresolved`: no one branch could be named (several refspecs, `--all`, `--mirror`, a
  * deletion, a detached HEAD); `why` says which. `Unknown`: reading it failed. A read that
  * shows an outdated journal.py is no target: the whole line's inputs are `Outdated`.
  */
 export type TargetBinding =
   | { readonly kind: 'Stream'; readonly branch: BranchName; readonly stream: StreamName; readonly publish: PublishAuthorization }
+  | { readonly kind: 'LeadStream'; readonly branch: BranchName; readonly stream: StreamName }
   | { readonly kind: 'NoStream'; readonly branch: BranchName }
   | { readonly kind: 'Unresolved'; readonly why: string }
   | { readonly kind: 'Unknown'; readonly failure: ReadFailure }
 
 /**
  * The session's own stream at the gate, read fresh: the fallback for a target with no stream.
- * `Stream`: the session is bound. `None`: it drives no stream. `Unknown`: reading it failed. A
+ * `Stream`: the session is bound. `LeadStream`: the session is bound to a lead stream, which
+ * takes no go, so the variant carries no publish authorization (HUD ADR 0005, amendment A2).
+ * `None`: it drives no stream. `Unknown`: reading it failed. A
  * refresh that shows an outdated journal.py is no bound stream: the inputs are `Outdated`.
  */
 export type BoundStream =
   | { readonly kind: 'Stream'; readonly stream: StreamName; readonly publish: PublishAuthorization }
+  | { readonly kind: 'LeadStream'; readonly stream: StreamName }
   | { readonly kind: 'None' }
   | { readonly kind: 'Unknown'; readonly failure: ReadFailure }
 
@@ -104,9 +110,17 @@ export type GateInputs =
   | { readonly kind: 'Outdated' }
   | { readonly kind: 'Target'; readonly targets: readonly [PublishTarget, ...PublishTarget[]]; readonly bound: BoundStream }
 
-/** Why a publish is held: its stream lacks the evidence `mr-opened` demands, or the journal could not be read. */
+/** How a lead hold met its lead stream: as the command's target, or as the bound stream a target with no stream fell back to. */
+export type LeadVia = 'Target' | 'Bound'
+
+/**
+ * Why a publish is held: its stream lacks the evidence `mr-opened` demands, the stream is a
+ * lead stream, which takes no go (HUD ADR 0005, amendment A3), or the journal could not be
+ * read.
+ */
 export type Hold =
   | { readonly kind: 'Unreviewed'; readonly head: PublishHead; readonly stream: StreamName }
+  | { readonly kind: 'LeadStream'; readonly head: PublishHead; readonly stream: StreamName; readonly via: LeadVia }
   | { readonly kind: 'Unreadable'; readonly head: PublishHead; readonly failure: ReadFailure }
 
 /** Why a command passes. `Outdated`: journal.py is older than the shipgate this HUD needs, so the gate is off. */
@@ -149,9 +163,11 @@ export function scanCommand(command: string): CommandScan {
 
 /**
  * The gate's decision, total over GateInputs. Each publish command is judged on its own: its
- * target's stream decides (authorized passes, held holds `Unreviewed`, a failed read holds
- * `Unreadable`); a target with no stream (`NoStream`) or no resolvable branch (`Unresolved`)
- * falls back to `bound` the same way, and no bound stream passes (`NoStream`). The line holds
+ * target's stream decides (authorized passes, held holds `Unreviewed`, a lead stream holds
+ * `LeadStream`, a failed read holds `Unreadable`); a target with no stream (`NoStream`) or no
+ * resolvable branch (`Unresolved`) falls back to `bound` the same way, and no bound stream
+ * passes (`NoStream`). A lead stream carries no publish authorization, so its holds never pass
+ * (HUD ADR 0005, amendment A). The line holds
  * when any command holds, and the hold names every command that holds, in textual order (one "Let
  * it through once" covers the line, so the person is asked about all of them); it passes only
  * when every command passes, `Authorized` when any was checked against a stream. A failed read
@@ -189,11 +205,13 @@ function lineVerdict(line: PublishVerdict, next: PublishVerdict): PublishVerdict
 /** One held command as a verdict. */
 const holding = (hold: Hold): PublishVerdict => ({ kind: 'Hold', holds: [hold] })
 
-/** The verdict on the target's stream; a target with no stream or no one branch defers to the bound stream. */
+/** The verdict on the target's stream; a target with no stream or no one branch defers to the bound stream. A lead stream holds. */
 function targetVerdict(head: PublishHead, target: TargetBinding, bound: BoundStream): PublishVerdict {
   switch (target.kind) {
     case 'Stream':
       return streamVerdict(head, target.stream, target.publish)
+    case 'LeadStream':
+      return holding({ kind: 'LeadStream', head, stream: target.stream, via: 'Target' })
     case 'Unknown':
       return holding({ kind: 'Unreadable', head, failure: target.failure })
     case 'NoStream':
@@ -204,11 +222,13 @@ function targetVerdict(head: PublishHead, target: TargetBinding, bound: BoundStr
   }
 }
 
-/** The verdict on the session's own stream: none passes, a failed read holds. */
+/** The verdict on the session's own stream: none passes, a lead stream and a failed read hold. */
 function boundVerdict(head: PublishHead, bound: BoundStream): PublishVerdict {
   switch (bound.kind) {
     case 'Stream':
       return streamVerdict(head, bound.stream, bound.publish)
+    case 'LeadStream':
+      return holding({ kind: 'LeadStream', head, stream: bound.stream, via: 'Bound' })
     case 'None':
       return { kind: 'Pass', why: 'NoStream' }
     case 'Unknown':
@@ -1117,11 +1137,55 @@ const USER_DECIDES =
   '(it records the `gate-decision` with `source: dialog`) or with their own `!` command (`source: shell`); ' +
   'that approval is never recorded on their behalf. Then run the command again.'
 
-/** What a hold is about: the stream that lacks the evidence, or the failure that kept the journal from being read (D14: never a stale stream). */
+/**
+ * Why no go opens a publish on a lead stream (HUD ADR 0005, amendment A5). The lead texts name
+ * the user's `!` command generically: never a command line with the stream's name in it.
+ */
+const LEAD_NO_GO = 'A lead stream takes no go, so no review verdict and no approval opens a publish there (shipgate ADR 0053, amendment A).'
+
+/**
+ * Where a publish that fell back to a bound lead stream runs instead. The fallback serves a
+ * target with no stream and one with no single branch alike (`NoStream`, `Unresolved`).
+ */
+const LEAD_BOUND_WAY =
+  'This gate could not tie the command to the branch of one work stream, so it checked the stream this session is bound to. ' +
+  "In the checkout of the work stream it belongs to, the command publishes on that stream's go; the user's own `!` command also runs it."
+
+/**
+ * A publish of a lead stream's own branch. The text promises nothing about another gate: which
+ * gate runs first is not known, and shipgate checks the branch of the command's directory, not
+ * the published one, so the claim it can make is the one true in every case.
+ */
+const LEAD_TARGET_WAY =
+  "For a publish of a lead stream's own branch, \"Let it through once\" passes this gate only: another gate may still hold the command, " +
+  "and the user's own `!` command runs it."
+
+/** A lead hold: a publish held because its stream, or the bound stream it fell back to, is a lead stream. */
+type LeadHold = Extract<Hold, { readonly kind: 'LeadStream' }>
+
+/** The lead holds of a line, in textual order. */
+const leadHoldsOf = (holds: Holds): readonly LeadHold[] => holds.flatMap(hold => (hold.kind === 'LeadStream' ? [hold] : []))
+
+/** Does the line hold a publish on a lead stream? */
+const hasLeadHold = (holds: Holds): boolean => leadHoldsOf(holds).length > 0
+
+/** The streams a lead hold of the line names: no approval and no review step is offered for them. */
+const leadStreamsOf = (holds: Holds): ReadonlySet<StreamName> => new Set(leadHoldsOf(holds).map(hold => hold.stream))
+
+/** What the texts say about a line's lead holds: why no go opens them, then the way out for each way the lead stream was met. */
+function leadClauses(holds: Holds): string {
+  const leads = leadHoldsOf(holds)
+  const ways = [...(leads.some(hold => hold.via === 'Bound') ? [LEAD_BOUND_WAY] : []), ...(leads.some(hold => hold.via === 'Target') ? [LEAD_TARGET_WAY] : [])]
+  return [LEAD_NO_GO, ...ways].join(' ')
+}
+
+/** What a hold is about: the stream that lacks the evidence, the lead stream, or the failure that kept the journal from being read (D14: never a stale stream). */
 function subjectOf(hold: Hold): string {
   switch (hold.kind) {
     case 'Unreviewed':
       return `stream ${hold.stream}`
+    case 'LeadStream':
+      return `stream ${hold.stream}, a lead stream`
     case 'Unreadable':
       return `the stream of the branch it publishes: the journal could not be read (${failureText(hold.failure)})`
     default:
@@ -1142,12 +1206,31 @@ const andList = (items: readonly [string, ...string[]]): string => {
  * What the gate did to a line, and what publishing needs. One hold keeps the one-command
  * wording (`holds \`git push\` for stream a`); several are listed in textual order, each held
  * command with its stream or its failure (`holds this line: \`git push\` for stream a;
- * \`git push\` for stream b`).
+ * \`git push\` for stream b`). A line with a lead hold says what the other holds need, only when
+ * there are any, then why no go opens a lead stream (HUD ADR 0005, amendment A5).
  */
 function heldText(verb: 'holds' | 'refused', holds: Holds): string {
+  if (hasLeadHold(holds)) return leadHeldText(verb, holds)
+  return `${heldSentence(verb, holds)} Publishing needs ${MISSING}${holds.length === 1 ? '' : ', on each stream'}.`
+}
+
+/**
+ * The held commands as one sentence: the one-command wording for one hold, else every held
+ * command in textual order. An unreviewed hold on a stream that a lead hold of the same line
+ * names (two journal reads that disagree on its kind) is named as the lead stream it is.
+ */
+function heldSentence(verb: 'holds' | 'refused', holds: Holds): string {
+  const leads = leadStreamsOf(holds)
+  const named = (hold: Hold): string => (hold.kind === 'Unreviewed' && leads.has(hold.stream) ? `\`${hold.head}\` for stream ${hold.stream}, a lead stream` : heldCommand(hold))
   const [first, ...rest] = holds
-  if (rest.length === 0) return `shipgate-hud ${verb} ${heldCommand(first)}. Publishing needs ${MISSING}.`
-  return `shipgate-hud ${verb} this line: ${holds.map(heldCommand).join('; ')}. Publishing needs ${MISSING}, on each stream.`
+  return rest.length === 0 ? `shipgate-hud ${verb} ${named(first)}.` : `shipgate-hud ${verb} this line: ${holds.map(named).join('; ')}.`
+}
+
+/** `heldText` for a line with a lead hold: the held commands, what an unreviewed work stream needs (when the line holds one), the lead clauses. */
+function leadHeldText(verb: 'holds' | 'refused', holds: Holds): string {
+  // the evidence `mr-opened` demands is named for a work stream held for want of it, never for a lead stream or an unread journal
+  const others = canApprove(holds) ? [`Publishing on a stream that is no lead stream needs ${MISSING}.`] : []
+  return [heldSentence(verb, holds), ...others, leadClauses(holds)].join(' ')
 }
 
 /**
@@ -1165,14 +1248,40 @@ const REVIEW_STEP = 'finish the review and record its verdict with `journal.py a
 /** What the model may do about a journal it could not read: never a verdict for a stream nobody read (D14). */
 const READ_STEP = 'find out why the journal could not be read and fix that'
 
-/** The streams held for want of a review, each once, in textual order: the streams "Approve publishing" records on. */
-export const unreviewedStreams = (holds: Holds): readonly StreamName[] => [...new Set(holds.flatMap(hold => (hold.kind === 'Unreviewed' ? [hold.stream] : [])))]
+/** What the model may do about a publish that fell back to a bound lead stream: no record, the work stream's own checkout. */
+const LEAD_BOUND_STEP = "run the command in the checkout of the work stream it belongs to, where that stream's go works"
+
+/** What the model may do about a publish of a lead stream's own branch: no record opens it, so check that the branch is the one meant. */
+const LEAD_TARGET_STEP = "check that the command names the branch you meant: a work stream's branch publishes on that stream's go"
+
+/**
+ * Where the user's word on a lead hold is taken: no approval exists for a lead stream, so only
+ * "Let it through once" or the user's own `!` command (HUD ADR 0005, amendment A5).
+ */
+const LEAD_USER_DECIDES =
+  'A lead stream takes no approval: the user can let the line through once in the dialog this gate shows, or run the command with their own `!` command. ' +
+  'Never record a go on their behalf.'
+
+/** The model's way out on a line of lead holds with no unreviewed work stream: the user. */
+const LEAD_ASK = 'or stop and ask the user.'
+
+/**
+ * The streams held for want of a review, each once, in textual order: the streams "Approve
+ * publishing" records on. A stream that a lead hold of the same line names is left out, so
+ * no answer records on a lead stream even when two journal reads disagree on its kind.
+ */
+export const unreviewedStreams = (holds: Holds): readonly StreamName[] => {
+  const leads = leadStreamsOf(holds)
+  return [...new Set(holds.flatMap(hold => (hold.kind === 'Unreviewed' && !leads.has(hold.stream) ? [hold.stream] : [])))]
+}
 
 /** What the model may do about one held command. */
 function stepOf(hold: Hold): string {
   switch (hold.kind) {
     case 'Unreviewed':
       return REVIEW_STEP
+    case 'LeadStream':
+      return hold.via === 'Bound' ? LEAD_BOUND_STEP : LEAD_TARGET_STEP
     case 'Unreadable':
       return READ_STEP
     default:
@@ -1180,11 +1289,13 @@ function stepOf(hold: Hold): string {
   }
 }
 
-/** What the model may do about a line of holds: the review of each held stream, named; the read, once, when one failed. */
+/** What the model may do about a line of holds: the review of each held stream, named; the read, once, when one failed; each lead step, once. */
 function lineSteps(holds: Holds): readonly string[] {
   const [stream, ...others] = unreviewedStreams(holds).map(name => `stream ${name}`)
   const review = stream === undefined ? [] : [`for ${others.length === 0 ? '' : 'each of '}${andList([stream, ...others])}, ${REVIEW_STEP}`]
-  return holds.some(hold => hold.kind === 'Unreadable') ? [...review, READ_STEP] : review
+  const read = holds.some(hold => hold.kind === 'Unreadable') ? [READ_STEP] : []
+  const lead = [...new Set(leadHoldsOf(holds).map(stepOf))]
+  return [...review, ...read, ...lead]
 }
 
 /** What the model may do, as one clause: one hold's step as before, or the line's steps. */
@@ -1199,10 +1310,14 @@ function stepsOf(holds: Holds): string {
  * journal could not be read), and the one record it may write itself. The user's approval is
  * recorded by the gate's dialog ("Approve publishing") or by their own `!` command, never on
  * their behalf. An unreadable journal sends the model to the read, never to a verdict for a
- * stream nobody read (D14).
+ * stream nobody read (D14). A lead hold adds no approval: on a line of lead holds the model
+ * asks the user, who lets it through once or runs their own `!` command (HUD ADR 0005,
+ * amendment A5).
  */
 export function denyReason(holds: Holds): string {
-  return `${heldText('refused', holds)} ${stepsOf(holds)}, ${USER_DECIDES}`
+  if (!hasLeadHold(holds)) return `${heldText('refused', holds)} ${stepsOf(holds)}, ${USER_DECIDES}`
+  const ask = canApprove(holds) ? USER_DECIDES : LEAD_ASK
+  return `${heldText('refused', holds)} ${stepsOf(holds)}, ${ask} ${LEAD_USER_DECIDES}`
 }
 
 /** The deny reason when the hook itself failed: a publish command is refused, never let through. */

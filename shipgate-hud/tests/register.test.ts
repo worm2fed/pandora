@@ -1308,6 +1308,45 @@ describe('register', () => {
       expect(asked).toEqual([])
     })
 
+    // #158: the no-op path, pinned on the untouched hooks before the lead hold; it holds before and after.
+    const NO_OP_COMMANDS = ['git push', 'git push origin v1', 'git push --tags', 'git push origin --delete feature/x', 'gh pr create --fill']
+
+    test('#158 pin: no sidecar: each publish form passes to the verdict beneath, unchanged; no read, no process, no dialog, no text', async ($, on) => {
+      const { statuses } = engineWorld(on)
+      const reads: string[] = []
+      on('fs.read', async (_$, e) => {
+        reads.push(e.path)
+        return { deny: `no such file: ${e.path}` }
+      })
+      const { runs } = bareWorld(on)
+      const { asked } = gateWorld(on)
+      const verdicts: unknown[] = []
+      // before any detection (the gate locates the project itself), then after session.start
+      for (const command of NO_OP_COMMANDS) verdicts.push(await check($, command))
+      await $.session.start(START)
+      for (const command of NO_OP_COMMANDS) verdicts.push(await check($, command))
+      expect(verdicts).toEqual([...NO_OP_COMMANDS, ...NO_OP_COMMANDS].map(() => BENEATH))
+      expect(reads).toEqual([])
+      expect(runs).toEqual([])
+      expect(asked).toEqual([])
+      expect(statuses).toEqual([])
+    })
+
+    test('#158 pin: "db": null: each publish form passes to the verdict beneath, unchanged; no process, no dialog, no text', async ($, on) => {
+      const { statuses } = engineWorld(on)
+      const { runs } = journaledWorld(on, { sidecar: () => NO_JOURNAL_SIDECAR })
+      const { asked } = gateWorld(on)
+      const verdicts: unknown[] = []
+      // before any detection (the gate locates the project itself), then after session.start
+      for (const command of NO_OP_COMMANDS) verdicts.push(await check($, command))
+      await $.session.start(START)
+      for (const command of NO_OP_COMMANDS) verdicts.push(await check($, command))
+      expect(verdicts).toEqual([...NO_OP_COMMANDS, ...NO_OP_COMMANDS].map(() => BENEATH))
+      expect(runs).toEqual([])
+      expect(asked).toEqual([])
+      expect(statuses).toEqual([])
+    })
+
     test('a sidecar read the person cut holds the push, never passes it as "no journal"', async ($, on) => {
       engineWorld(on)
       on('fs.read', { path: /\/\.claude\/shipgate\.json$/ }, async () => ({ deny: '$.fs.read(.claude/shipgate.json) aborted' }))
@@ -1808,6 +1847,156 @@ describe('register', () => {
       expect(await pane.find({ type: 'Text', text: /database is locked/ })).toBeDefined()
       expect(await pane.find({ type: 'Text', text: EXAMPLE_PLAN })).toBeDefined()
       await pane.unmount()
+    })
+
+    // #158 (HUD ADR 0005, amendment A): a lead stream takes no go. The world is hand-built from
+    // the example entries with `kind` set, the checkout on `main`, this session bound to the lead.
+    describe('a lead stream (#158)', () => {
+      const LEAD = 'lead/x'
+      const WORK = 'feat/work-stream'
+      /** A status entry or a position with the `kind` journal.py prints since shipgate 0.58.0, or any other value. */
+      type Kinded<A> = A & { readonly kind: unknown }
+      const kinded = (feature: FeatureJson, kind: unknown): FeatureJson => {
+        const entry: Kinded<FeatureJson> = { ...feature, kind }
+        return entry
+      }
+      const leadFeature = (publish: FeatureJson['publish']): FeatureJson => kinded(featureOf(LEAD, publish), 'lead')
+      const leadPosition = (stream: string, publish: PositionJson['publish'], kind: unknown): PositionJson => {
+        const doc: Kinded<PositionJson> = { ...EXAMPLE_POSITION, stream, publish, kind }
+        return doc
+      }
+      /** The lead world: the lead stream (with or without a user go), the work streams beside it, this session bound to the lead. */
+      const leadWorld = (on: On, publish: FeatureJson['publish'], others: readonly FeatureJson[] = [], positionKind: unknown = 'lead') =>
+        journaledWorld(on, {
+          status: statusOver([leadFeature(publish), ...others], { [SESSION_ID]: LEAD }),
+          position: stream => (stream === LEAD ? leadPosition(stream, publish, positionKind) : { ...EXAMPLE_POSITION, stream }),
+          branch: () => 'main',
+        })
+      const USER_GO: FeatureJson['publish'] = { kind: 'authorized', by: 'gate-decision', seq: 60, at: '2026-12-13T10:00:00+00:00' }
+      const FALLBACKS = ['git push', 'git push origin v1', 'git push --tags', 'git push origin --delete feature/x', 'gh pr create --fill']
+
+      for (const command of FALLBACKS) {
+        test(`SC-001: ${JSON.stringify(command)} in a session bound to a lead stream with a user go: one dialog, Refuse and Let it through once only; Refuse denies`, async ($, on) => {
+          engineWorld(on)
+          const { runs } = leadWorld(on, USER_GO)
+          const { asked, offered } = gateWorld(on)
+          await $.session.start(START)
+          const verdict = await check($, command)
+          expect(offered).toEqual([[REFUSE, ONCE]])
+          expect(asked[0]).toContain(`stream ${LEAD}, a lead stream`)
+          expect(asked[0]).toContain('A lead stream takes no go')
+          expect(verdict.decision).toBe('deny')
+          expect(verdict.reason).toContain(`stream ${LEAD}, a lead stream`)
+          expect(verdict.reason).not.toContain('review-verdict')
+          expect(appendRuns(runs)).toEqual([])
+        })
+      }
+
+      for (const [name, publish] of [
+        ['with a user go', USER_GO],
+        ['with no go', { kind: 'held' }],
+      ] as const) {
+        test(`SC-002: a push of the lead stream's own branch holds ${name}, and the text says "Let it through once" passes this gate only`, async ($, on) => {
+          engineWorld(on)
+          const { runs } = leadWorld(on, publish)
+          const { asked, offered } = gateWorld(on)
+          await $.session.start(START)
+          const before = runs.length
+          const verdict = await check($, `git push origin ${LEAD}`)
+          expect(statusRuns(runs.slice(before)).some(argv => flagValues(argv, 'branch')[0] === LEAD)).toBe(true)
+          expect(offered).toEqual([[REFUSE, ONCE]])
+          expect(asked[0]).toContain('"Let it through once" passes this gate only: another gate may still hold the command')
+          expect(verdict.decision).toBe('deny')
+          expect(appendRuns(runs)).toEqual([])
+        })
+      }
+
+      // SC-003, FR-005: no answer writes on a lead stream
+      for (const [name, answer, decision] of [
+        ['Refuse', { label: REFUSE }, 'deny'],
+        ['Let it through once', { label: ONCE }, 'allow'],
+        ['a typed Approve publishing', { label: APPROVE }, 'deny'],
+        ['a dismissed dialog', 'dismiss', 'deny'],
+      ] as const) {
+        test(`SC-003: a lead stream with no go, answered with ${name}: ${decision}, and no append runs`, async ($, on) => {
+          engineWorld(on)
+          const { runs } = leadWorld(on, { kind: 'held' })
+          const { asked } = gateWorld(on, answer)
+          await $.session.start(START)
+          const verdict = await check($, 'git push')
+          expect(asked.length).toBe(1)
+          if (decision === 'allow') expect(verdict).toMatchObject(BENEATH)
+          else expect(verdict.decision).toBe('deny')
+          expect(appendRuns(runs)).toEqual([])
+        })
+      }
+
+      test('SC-003: a line with a lead hold and an unreviewed work stream, answered Approve publishing: one append, on the work stream', async ($, on) => {
+        engineWorld(on)
+        const { runs } = leadWorld(on, { kind: 'held' }, [featureOf(WORK)])
+        const { offered } = gateWorld(on, { label: APPROVE })
+        await $.session.start(START)
+        const verdict = await check($, `git push && git push origin ${WORK}`)
+        expect(offered).toEqual([[REFUSE, ONCE, APPROVE]])
+        expect(verdict).toMatchObject(BENEATH)
+        const appends = appendRuns(runs)
+        expect(appends.length).toBe(1)
+        expect(appends[0]?.slice(2, 5)).toEqual(['append', '--stream', WORK])
+        expect(appends.flat()).not.toContain(LEAD)
+      })
+
+      // FR-008: a kind the HUD cannot read is a failed read, and a failed read holds
+      test('FR-008: a bound position whose kind is "Lead" fails the refresh: the pane names $.kind, and a push holds as a failed read, with no approval', async ($, on) => {
+        engineWorld(on)
+        const { runs } = leadWorld(on, USER_GO, [], 'Lead')
+        const { asked, offered } = gateWorld(on, { label: APPROVE })
+        await $.session.start(START)
+        const pane = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...PANE })
+        expect(await pane.find({ type: 'Text', text: /\$\.kind/ })).toBeDefined()
+        await pane.unmount()
+        const verdict = await check($, 'git push')
+        expect(offered).toEqual([[REFUSE, ONCE]])
+        expect(asked[0]).toContain('$.kind')
+        expect(verdict.decision).toBe('deny')
+        expect(appendRuns(runs)).toEqual([])
+      })
+
+      test('FR-008: a target status entry whose kind is "Lead" holds the push as a failed read naming $.features[0].kind, with no approval', async ($, on) => {
+        engineWorld(on)
+        const BAD = 'feat/bad-kind'
+        const { runs } = journaledWorld(on, {
+          status: argv =>
+            flagValues(argv, 'session').length === 0 && flagValues(argv, 'branch')[0] === BAD
+              ? { features: [kinded(featureOf(BAD, AUTHORIZED), 'Lead')], session_match: null, branch_match: BAD, nested_matches: [] }
+              : statusOver([EXAMPLE_FEATURE])(argv),
+        })
+        const { asked, offered } = gateWorld(on, { label: APPROVE })
+        await $.session.start(START)
+        const verdict = await check($, `git push origin ${BAD}`)
+        expect(offered).toEqual([[REFUSE, ONCE]])
+        expect(asked[0]).toContain('$.features[0].kind')
+        expect(verdict.decision).toBe('deny')
+        expect(appendRuns(runs)).toEqual([])
+      })
+
+      test('a work stream whose status entry and position print no kind (a shipgate older than 0.58.0) is a work stream, as in 0.14.1', async ($, on) => {
+        engineWorld(on)
+        // a key whose value is undefined is not printed: the world answers with JSON.stringify
+        const { runs } = journaledWorld(on, {
+          status: statusOver([kinded(EXAMPLE_FEATURE, undefined)]),
+          position: stream => {
+            const doc: Kinded<PositionJson> = { ...EXAMPLE_POSITION, stream, kind: undefined }
+            return doc
+          },
+        })
+        const { asked, offered } = gateWorld(on, { label: APPROVE })
+        await $.session.start(START)
+        expect(await check($, 'git push')).toMatchObject(BENEATH)
+        expect(offered).toEqual([[REFUSE, ONCE, APPROVE]])
+        expect(asked[0]).toContain('stream feat/example-stream')
+        expect(asked[0]).not.toContain('lead stream')
+        expect(appendRuns(runs).length).toBe(1)
+      })
     })
   })
 

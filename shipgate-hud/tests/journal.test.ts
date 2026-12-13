@@ -79,6 +79,7 @@ describe('journal: decodeStatus', () => {
       current: { phase: 'implement', enteredAt: '2026-10-01T11:53:00+00:00', isImplied: false },
       lastEventAt: '2026-10-01T11:55:00+00:00',
       publish: { kind: 'authorized', by: 'gate-decision', seq: 42, at: '2026-10-01T11:55:00+00:00' },
+      kind: 'work',
     })
     expect(byStream.get('feature/golden-started')?.current).toBeNull()
     expect(byStream.get('feature/golden-named')?.current?.isImplied).toBe(true)
@@ -86,7 +87,7 @@ describe('journal: decodeStatus', () => {
     expect(byStream.get('feature/golden-dormant')?.lifecycle).toBe('dormant')
     expect(byStream.get('epic-golden')?.publish).toEqual({ kind: 'held' })
     // H1: the per-stream match flags are not part of the decoded feature; the top-level names decide
-    expect(Object.keys(byStream.get('epic-golden') ?? {}).sort()).toEqual(['current', 'lastEventAt', 'lifecycle', 'publish', 'stream'])
+    expect(Object.keys(byStream.get('epic-golden') ?? {}).sort()).toEqual(['current', 'kind', 'lastEventAt', 'lifecycle', 'publish', 'stream'])
   })
 
   test('the top-level matches: the session, the branch, the one live nested stream, two nested streams binding none', async () => {
@@ -799,5 +800,44 @@ describe('journal: usageWindowsOf (HUD ADR 0013)', () => {
   test('unknown keys in an entry or the answer change nothing', async () => {
     const windows = [{ kind: 'five_hour', percentUsed: 62, resetsAt: RESET, isLimited: true, overage: { x: 1 } }]
     expect(usageWindowsOf({ ...usageWith(windows), newKey: [1] })).toEqual({ FiveHour: { percent: 62, resetsAt: RESET_MS } })
+  })
+})
+
+describe('journal: a stream\'s kind (#158, HUD ADR 0005 amendment A1)', () => {
+  /** A raw entry with `key` left out, as a journal.py older than 0.58.0 prints it. */
+  const without = (raw: Record<string, unknown>, key: string): Record<string, unknown> => Object.fromEntries(Object.entries(raw).filter(([name]) => name !== key))
+
+  test('"lead" decodes as a lead stream, in a status entry and at the top of a position', async () => {
+    expect(statusOf(withFirstFeature({ ...FIRST, kind: 'lead' })).features[0]?.kind).toBe('lead')
+    expect(positionOf({ ...FLOW, kind: 'lead' }).kind).toBe('lead')
+  })
+
+  test('"work" and an absent key (a shipgate older than 0.58.0) decode as a work stream', async () => {
+    expect(statusOf(withFirstFeature({ ...FIRST, kind: 'work' })).features[0]?.kind).toBe('work')
+    expect(statusOf(withFirstFeature(without(FIRST, 'kind'))).features[0]?.kind).toBe('work')
+    expect(positionOf({ ...FLOW, kind: 'work' }).kind).toBe('work')
+    expect(positionOf(without(FLOW, 'kind')).kind).toBe('work')
+  })
+
+  // FR-008: any other value is a read that failed, at its own path; null is no absent key
+  for (const value of ['Lead', '', null, 1, []] as const) {
+    test(`${JSON.stringify(value)} is a shape error at the key's own path, never a stream kind`, async () => {
+      expect(statusError(withFirstFeature({ ...FIRST, kind: value }))).toEqual({ path: '$.features[0].kind', expected: "'work' or 'lead'" })
+      expect(positionError({ ...FLOW, kind: value })).toEqual({ path: '$.kind', expected: "'work' or 'lead'" })
+    })
+  }
+
+  test('every golden entry decodes to the kind it prints: the lead scenario\'s two entries as lead, every other entry as work', async () => {
+    const statuses = [...Object.values(STATUS_GOLDEN), STATUS_GOLDEN_WITHOUT_HANDOFF]
+    const printedStatus = statuses.flatMap(raw => raw.features.map(feature => `${feature.stream}:${feature.kind}`))
+    const decodedStatus = statuses.flatMap(raw => statusOf(raw).features.map(feature => `${feature.stream}:${feature.kind}`))
+    expect(decodedStatus).toEqual(printedStatus)
+    const positions = Object.values(POSITION_GOLDEN)
+    expect(positions.map(raw => `${raw.stream}:${positionOf(raw).kind}`)).toEqual(positions.map(raw => `${raw.stream}:${raw.kind}`))
+    // the fixture's one lead stream, once in a status brief and once as a position (shipgate 0.58.0, #138)
+    expect([...decodedStatus, ...positions.map(raw => `${raw.stream}:${positionOf(raw).kind}`)].filter(entry => entry.endsWith(':lead'))).toEqual([
+      'chore/golden-lead:lead',
+      'chore/golden-lead:lead',
+    ])
   })
 })

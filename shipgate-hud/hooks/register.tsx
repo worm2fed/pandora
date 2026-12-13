@@ -25,6 +25,7 @@ import type {
   OutdatedSign,
   PaneHeader,
   Position,
+  PublishAuthorization,
   ReadFailure,
   RefreshFailure,
   ReviewMark,
@@ -46,6 +47,7 @@ import {
   type SidecarHomes,
   type StatusBrief,
   type StatusFeature,
+  type StreamKind,
   UNKNOWN_CAP,
   branchName,
   contextFiguresOf,
@@ -530,7 +532,8 @@ export type Binding =
  * run showed journal.py older than the shipgate this HUD needs (`sign`: how); a known state,
  * never a failure. `Cut`: the person cut the call the refresh ran in; nothing is written.
  * `Failed`: a journal run failed, never read as "no stream". `Unbound` / `Bound`: as `Binding`,
- * with the bound stream's position.
+ * with the bound stream's position, and its kind for the publish gate (`streamKind`, HUD ADR
+ * 0005 amendment A2: the view drops it, so `$.state` does not change).
  */
 export type Refreshed =
   | { readonly kind: 'NoProject' }
@@ -539,7 +542,7 @@ export type Refreshed =
   | { readonly kind: 'Cut' }
   | { readonly kind: 'Failed'; readonly failure: RefreshFailure }
   | { readonly kind: 'Unbound'; readonly nearby: readonly StreamName[] }
-  | { readonly kind: 'Bound'; readonly via: BindingVia; readonly position: Position }
+  | { readonly kind: 'Bound'; readonly via: BindingVia; readonly position: Position; readonly streamKind: StreamKind }
 
 const NO_PROJECT: Refreshed = { kind: 'NoProject' }
 const NO_JOURNAL_SCRIPT: Refreshed = { kind: 'NoJournalScript' }
@@ -774,7 +777,7 @@ async function boundRefresh($: Engine, script: string, via: BindingVia, stream: 
   const doc = await runJournal($, script, ['position', '--stream', stream, '--json'], decodePosition)
   if (!doc.ok) return refreshedOf(doc.error)
   const inputs = await positionInputsOf($, doc.value)
-  return inputs.ok ? { kind: 'Bound', via, position: toPosition(inputs.value) } : refreshedOf(inputs.error)
+  return inputs.ok ? { kind: 'Bound', via, position: toPosition(inputs.value), streamKind: inputs.value.doc.kind } : refreshedOf(inputs.error)
 }
 
 /**
@@ -1563,7 +1566,11 @@ interface Resolution {
   readonly read: readonly BranchRead[]
 }
 
-/** The stream of `branch` and its `publish`, from one `status --branch` call; `Outdated` when the read shows an older journal.py. */
+/**
+ * The stream of `branch` and its `publish`, from one `status --branch` call; `Outdated` when the
+ * read shows an older journal.py. A lead stream's entry gives `LeadStream`, which carries no
+ * `publish`: its go opens nothing (HUD ADR 0005, amendment A2).
+ */
 async function branchTarget($: Engine, script: string, branch: BranchName): Promise<Result<Outdated, TargetBinding>> {
   const brief = await runJournal($, script, ['status', '--json', `--branch=${branch}`], decodeStatus)
   if (!brief.ok) {
@@ -1573,7 +1580,27 @@ async function branchTarget($: Engine, script: string, branch: BranchName): Prom
   const stream = brief.value.branchMatch
   if (stream === null) return ok({ kind: 'NoStream', branch })
   const feature = featureNamed(brief.value, stream)
-  return ok(feature.ok ? { kind: 'Stream', branch, stream, publish: feature.value.publish } : { kind: 'Unknown', failure: feature.error })
+  if (!feature.ok) return ok({ kind: 'Unknown', failure: feature.error })
+  return ok({ ...gateStreamOf(feature.value.kind, stream, feature.value.publish), branch })
+}
+
+/** A stream as the publish gate reads it: a work stream with its publish authorization, or a lead stream with none. */
+type GateStream = Extract<BoundStream, { readonly kind: 'Stream' | 'LeadStream' }>
+
+/**
+ * The one place a stream's kind decides what the gate reads (HUD ADR 0005, amendment A2): a
+ * work stream carries its `publish`, a lead stream none. Total over `StreamKind`, so a new kind
+ * is a type error here, never a silent work stream.
+ */
+function gateStreamOf(kind: StreamKind, stream: StreamName, publish: PublishAuthorization): GateStream {
+  switch (kind) {
+    case 'work':
+      return { kind: 'Stream', stream, publish }
+    case 'lead':
+      return { kind: 'LeadStream', stream }
+    default:
+      return absurd(kind)
+  }
 }
 
 /**
@@ -1594,14 +1621,15 @@ async function resolveTarget($: Engine, script: string, command: PublishCommand,
 }
 
 /**
- * The session's own stream as a refresh left it: bound with its `publish`, none, or unknown (a
+ * The session's own stream as a refresh left it: bound with its `publish`, bound to a lead
+ * stream with none (its go opens nothing, HUD ADR 0005 amendment A2), none, or unknown (a
  * failed or cut refresh never passes for none). An `Outdated` refresh has no bound stream: the
  * gate's inputs are `Outdated` before this is asked.
  */
 function boundOf(refreshed: Exclude<Refreshed, { readonly kind: 'Outdated' }>): BoundStream {
   switch (refreshed.kind) {
     case 'Bound':
-      return { kind: 'Stream', stream: refreshed.position.stream, publish: refreshed.position.publish }
+      return gateStreamOf(refreshed.streamKind, refreshed.position.stream, refreshed.position.publish)
     case 'Unbound':
     case 'NoProject':
     case 'NoJournalScript':
