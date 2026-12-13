@@ -564,7 +564,9 @@ export type HandoffCap =
  * The session's context as the engine reports it (`$.session.usage()`'s and `session.measure`'s
  * `context`). `tokens`: the input tokens the last main-thread response was answered over, 0 or
  * more; null until the first response of the live window (a fresh session, or one just
- * compacted). `window`: the context window of the session's model, in tokens, above 0.
+ * compacted). `window`: the context window of the session's model, in tokens, above 0. The
+ * decoder reads it as a guard only (no window above 0: no figures); the context line does not
+ * show it (HUD ADR 0012, amendment of 2026-12-13).
  */
 export type ContextFigures = {
   readonly tokens: number | null

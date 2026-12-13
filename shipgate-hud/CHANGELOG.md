@@ -2,6 +2,21 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.14.1 — the context line no longer shows the model's context window.
+
+The context line ended with the context window of the session's model (`window 1M`). That
+part was noise, and it made the pane header wrap: the usage windows after it went to a second
+row. Every form of the line drops it (HUD ADR 0012, amendment of 2026-12-13):
+- the pane header: `context 312k · cap 500k · 5h 62% (resets 01:10) · 7d 15%`;
+- at or past the cap, in the header and under the prompt: `context 612k · past cap 500k`;
+- with `handoff` set to `off`, or a shipgate older than 0.56.0: `context 312k`;
+- before the first response of the live window: `context - · cap 500k`.
+
+The context, the cap, the usage windows (`5h`, `7d`, `spend`), the warning colour and the
+line under the prompt past the cap do not change. The HUD still reads the model's context
+window, as a check only: a reading with no context window above 0 gives no figures and no
+line, as before. Nothing new is read.
+
 v0.14.0 — the usage windows in the pane, a line under the prompt only past the cap, and no
 veto count on the band (#141).
 

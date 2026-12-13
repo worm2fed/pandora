@@ -2,7 +2,7 @@
 type: adr
 title: "0012. The context line reads the mod runtime and draws the HUD's status line"
 created: 2026-12-08
-updated: 2026-12-11
+updated: 2026-12-13
 tags:
   - adr
   - shipgate-hud
@@ -12,6 +12,7 @@ issue: "#85 (https://github.com/worm2fed/pandora/issues/85)"
 related:
   - "../prd/hud-context.md"
   - "../prd/hud-context.worklog.md"
+  - "../prd/hud-context-line-no-window.worklog.md"
   - "0001-sibling-plugin-fed-by-the-journal-cli.md"
   - "0013-the-usage-windows-join-the-pane-header.md"
   - "../../../shipgate/docs/adr/0022-the-context-nudge-rides-the-posttooluse-bash-hook.md"
@@ -24,7 +25,9 @@ related:
 > a `session.measure` hook), reads the handoff cap from `journal.py status --json`, and pins
 > one status line under the prompt in every session of a journaled project:
 > `context 312k · cap 500k · window 1M`. The user chose the place and the forms; the lead
-> chose the source, open to the user's veto (2026-12-08, journal seq 6380 and 6383).
+> chose the source, open to the user's veto (2026-12-08, journal seq 6380 and 6383). (Until
+> 2026-12-13 the line showed the model's context window, `window 1M`; the amendment of
+> 2026-12-13 below took it out: `context 312k · cap 500k`.)
 
 ## Context
 
@@ -81,7 +84,8 @@ which the HUD already runs on every refresh, carried no `handoff` key.
    - numbers: thousands as `k` under a million, millions as `M` from a million, rounded
      first (`999,600` is `1M`, `1,200,000` is `1.2M`).
    (Amended 2026-12-11 by #141, below: each form shows in the pane's header; only the
-   past-cap form shows under the prompt.)
+   past-cap form shows under the prompt. Amended 2026-12-13, below: no form has the window
+   part.)
 5. **The HUD sets the line only when its text changes**, and clears it (`$.ui.status(undefined)`)
    when the view becomes `Off`. (Amended 2026-12-11 by #141, below: it also clears the line
    when the context goes back under the cap.)
@@ -163,3 +167,24 @@ line read as an alarm. The user chose (2026-12-11, relayed by the lead; HUD ADR 
 
 Decisions 1, 2, 6 and 7 stand. HUD ADR 0013 records the usage windows and the options the
 user saw.
+
+## Amendment (2026-12-13): the line drops the model's context window
+
+The context line showed the context window of the session's model as its last part
+(`window 1M`). The user found that part noise, and it made the pane header wrap: with the
+usage windows of HUD ADR 0013 after it, the rest of the header went to a second row. The
+user asked to drop it and keep the rest (2026-12-13, relayed by the lead).
+
+- Decision 4: no form has a window part. Under the cap: `context 312k · cap 500k`. At or
+  past the cap: `context 612k · past cap 500k`. With `off` or an older shipgate: `context
+  312k`. Before the first response: `context - · cap 500k`. The line under the prompt is the
+  past-cap form. The number labels do not change.
+- Decision 1: the HUD still reads `context.window`, as a guard only. A context reading with no
+  window that is a finite number above 0 gives no figures, and so no line, as before. The
+  `$.state` atom keeps `{tokens, window}`, so its shape tag does not change.
+- The usage windows (`5h`, `7d`, `spend`), the cap, the warning colour rules and the sources
+  of the figures do not change.
+- The Consequences above say the figures come "with the right window for the model". That
+  stays true of the reading; the line no longer shows the window.
+
+Decisions 2, 3, 5, 6 and 7 stand.

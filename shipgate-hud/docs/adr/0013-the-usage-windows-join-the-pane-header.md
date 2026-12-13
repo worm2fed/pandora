@@ -2,7 +2,7 @@
 type: adr
 title: "0013. The usage windows join the pane header, and the line under the prompt is an alarm"
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-13
 tags:
   - adr
   - shipgate-hud
@@ -18,7 +18,9 @@ related:
 # 0013. The usage windows join the pane header, and the line under the prompt is an alarm
 
 > The pane's header shows each usage window after the context part:
-> `context 312k · cap 500k · window 1M · 5h 62% (resets 01:10) · 7d 15%`. The line under
+> `context 312k · cap 500k · 5h 62% (resets 01:10) · 7d 15%` (until 2026-12-13 the context
+> part also showed the model's context window, `window 1M`; HUD ADR 0012, amendment of
+> 2026-12-13, took it out). The line under
 > the prompt shows only at or past the context cap. The user chose the place and the colour;
 > the lead ruled the forms (2026-12-11, journal seq 6813 to 6816 and 6821).
 
