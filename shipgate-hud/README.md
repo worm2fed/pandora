@@ -224,6 +224,37 @@ interface, from the journal shipgate already keeps.
   needs: a review verdict to record, the journal to repair, or a question for you. It is
   never told to record your decision itself.
 
+  **A lead stream takes no go** (shipgate ADR 0053; HUD ADR 0005, amendment A). journal.py
+  prints each stream's `kind` from shipgate 0.58.0. The gate never reads a lead stream's
+  publish authorization, so an old go on a lead stream opens nothing. It holds with a lead
+  hold in two cases:
+  - **The fallback.** A session bound to a lead stream runs a publish command whose branch has
+    no stream, or that names no single branch: `git push` from `main`, a tag push,
+    `git push --tags`, a deletion, `gh pr create --fill`.
+  - **The target.** A publish command whose branch names a lead stream, whatever its go and
+    whether its flow is finished.
+
+  A lead hold opens the dialog with **Refuse** and **Let it through once** only, never
+  **Approve publishing**, and no answer records a row on a lead stream. A line that also holds a
+  work stream that is not reviewed offers **Approve publishing**, and it records on that work
+  stream only. The text names the lead stream and says that a lead stream takes no go. It
+  names only the ways that work: run the command in the checkout of the work stream it belongs
+  to, **Let it through once**, or your own `!` command. For a lead stream's own branch it adds
+  that **Let it through once** passes this gate only, because another gate may still hold the
+  command, and that your own `!` command runs it.
+  The text names no review verdict to record and prints no command line with the stream's
+  name. A `kind` other than `work` or `lead` is a failed read, and the gate holds. No `kind`
+  (a shipgate older than 0.58.0, which has no lead stream) is a work stream.
+
+  The two gates differ on purpose. shipgate's command gate passes a publish of a branch with
+  no stream; this gate checks the session's bound stream instead, so in a lead session it
+  holds. shipgate passes a branch of a finished lead stream; this gate holds it.
+  Known limits: after a lead session records the user's close-out answer on a finished child,
+  the session is bound to no stream until its next row on its own stream, and a publish with
+  no stream of its own passes there (issue #58 closes this window). The order of shipgate's
+  PreToolUse hook and this gate is not proven, so the hold text promises nothing about the
+  other gate.
+
   You can also approve from the prompt with a `!` command, which no hook sees:
 
   ```
@@ -237,9 +268,10 @@ interface, from the journal shipgate already keeps.
   defence against deliberate circumvention: the model has a shell and can write the
   journal's SQLite file, run a copy of the script, or build a payload the hook cannot read.
 
-  The gate passes the command in these cases: the stream may publish; neither the branch
-  nor the session has a stream; the project has no sidecar, or its sidecar declares no
-  journal (`"db": null`); no `journal.py` is found; or no surface is drawing (`claude -p`).
+  The gate passes the command in these cases: the stream may publish (a lead stream never
+  may); neither the branch nor the session has a stream; the project has no sidecar, or its
+  sidecar declares no journal (`"db": null`); no `journal.py` is found; or no surface is
+  drawing (`claude -p`).
   A read that fails never passes. The gate writes only
   the approval that **Approve publishing** records, and remembers nothing else, so after
   **Let it through once** the next publish command asks again. The gate trusts the journal.

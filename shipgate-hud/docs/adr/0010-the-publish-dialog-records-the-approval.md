@@ -2,11 +2,11 @@
 type: adr
 title: "0010. The publish dialog records the user's approval"
 created: 2026-11-06
-updated: 2026-11-20
+updated: 2026-12-13
 tags:
   - adr
   - shipgate-hud
-status: accepted (amended 2026-11-20, shipgate-hud 0.11.1)
+status: accepted (amended 2026-11-20, shipgate-hud 0.11.1; pointer 2026-12-13, shipgate-hud 0.14.2)
 date: 2026-11-06
 issue: "#1"
 related:
@@ -37,6 +37,8 @@ once" the flow's `mr-opened` was still refused, and the next push asked again.
 1. **Three answers.** `Refuse`, `Let it through once` and `Approve publishing`. The third
    appears only when at least one hold is `Unreviewed`; an unreadable journal has no stream
    to record on.
+   *Pointer 2026-12-13 (shipgate-hud 0.14.2, #158):* a lead hold is no `Unreviewed` hold,
+   so the dialog records no approval on a lead stream (HUD ADR 0005, amendment A4).
 2. **The record.** For each distinct `Unreviewed` stream, in textual order, one
    `journal.py append --stream <s> --type gate-decision --actor user` with
    `gate: publish`, `decision: publish`, `raised_by: user`, `mode: ask`,

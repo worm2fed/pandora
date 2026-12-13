@@ -2,6 +2,54 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.14.2 — a lead stream's go opens no publish in the gate, and the dialog records no approval on a
+lead stream (#158).
+
+**The defect (0.14.1).** A lead stream has no go of its own (shipgate ADR 0053), but journal.py
+still prints its `publish` as `authorized` when it holds a user's publish go, and a lead stream
+never ends that go. The gate read that `publish` in two places:
+- **The fallback.** In a session bound to a lead stream, a publish command whose branch has no
+  stream, or that names no single branch, fell back to the lead stream's `publish`. With a user
+  go on the lead stream, `git push` from `main`, a tag push, `git push --tags`,
+  `git push origin --delete <branch>` and `gh pr create --fill` passed with no dialog.
+- **The target.** A push of a lead stream's own branch passed on its go.
+
+With no go, the fallback held and offered "Approve publishing". The journal took that approval
+on the lead stream, so every later fallback publish of that session passed. The hold also told
+the model to record a review verdict, which a lead stream refuses.
+
+**The lead hold (HUD ADR 0005, amendment A).** The HUD now reads each stream's `kind` from
+`status --json` and `position --json` (shipgate 0.58.0). A lead stream carries no publish
+authorization in the gate, so its go opens nothing.
+- A publish whose branch names a lead stream holds, whatever its go and its lifecycle.
+- A publish that falls back to a bound lead stream holds.
+- The dialog offers **Refuse** and **Let it through once** only. No answer records a row on a
+  lead stream. A line that also holds a work stream that is not reviewed offers "Approve
+  publishing", and it records on that work stream only.
+- The text names the lead stream and says that a lead stream takes no go. It names only the
+  ways that work: the checkout of the work stream the command belongs to, "Let it through
+  once", or the user's own `!` command. For a lead stream's own branch it adds that "Let it
+  through once" passes this gate only, because another gate may still hold the command. It
+  names no shipgate version, no review verdict, and no command line with the stream's name.
+- The lead mark lifts no gate: a test over every line of one or two publish commands shows
+  that marking a stream as a lead stream never turns a hold into a pass and never adds
+  "Approve publishing".
+
+**The kind.** `"lead"` is a lead stream. `"work"`, or no key (a shipgate older than 0.58.0, which
+has no lead stream), is a work stream. Any other value is a shape error at its own path
+(`$.features[i].kind`, `$.kind`), so the read fails and the gate holds. The decoded status entry
+gains a `kind` key; the `$.state` contract and the view do not change.
+
+**What does not change.** A stream that is no lead stream gets the verdict, the texts and the
+dialog options of 0.14.1. In a project with no sidecar, or whose sidecar says `"db": null`, the
+gate reads nothing, runs no process and holds nothing. The dependency stays `shipgate >=0.32.0`.
+
+**Known limits.** After a lead session records the user's close-out answer on a finished child,
+the session is bound to no stream until its next row on its own stream, and a publish with no
+stream of its own passes there, as before (#58 closes this window). The order of shipgate's
+PreToolUse hook and this gate is not proven, and the two gates check different branches. The
+text promises nothing about the other gate, so it is true in either order.
+
 v0.14.1 — the context line no longer shows the model's context window.
 
 The context line ended with the context window of the session's model (`window 1M`). That

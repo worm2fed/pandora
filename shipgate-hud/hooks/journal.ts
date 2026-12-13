@@ -148,6 +148,8 @@ export interface StatusFeature {
   readonly lastEventAt: IsoTime | null
   /** Computed by journal.py, the same helper `mr-opened` uses. */
   readonly publish: PublishAuthorization
+  /** The stream's kind (HUD ADR 0005, amendment A1); `work` from a shipgate that prints none. A lead stream's `publish` opens nothing: the gate reads `kind` first. */
+  readonly kind: StreamKind
 }
 
 /**
@@ -206,9 +208,18 @@ export interface PositionTask {
   readonly lastVerify: TaskVerify | null
 }
 
+/**
+ * A stream's kind, as journal.py prints it since shipgate 0.58.0 (shipgate ADR 0053): a `lead`
+ * stream runs child streams and has no go of its own; any other stream is a `work` stream. A
+ * shipgate older than 0.58.0 prints no kind and has no lead stream.
+ */
+export type StreamKind = 'work' | 'lead'
+
 /** Every fact the HUD draws for one stream, computed by journal.py (shipgate ADR 0009). */
 export interface PositionDoc {
   readonly stream: StreamName
+  /** The stream's kind (HUD ADR 0005, amendment A1); `work` from a shipgate that prints none. */
+  readonly kind: StreamKind
   readonly version: number
   readonly lifecycle: Lifecycle
   /** Null when the stream has entered no phase yet. */
@@ -381,6 +392,7 @@ const VERDICT_VALUES: Readonly<Record<VerdictValue, true>> = { ready: true, 'not
 const CRITERION_STATUSES: Readonly<Record<CriterionStatus, true>> = { met: true, unmet: true }
 const DISPOSITIONS: Readonly<Record<Disposition, true>> = { fixed: true, rejected: true, deferred: true }
 const FINDING_STATES: Readonly<Record<FindingState, true>> = { fixing: true, fixed: true, rejected: true, deferred: true }
+const STREAM_KINDS: Readonly<Record<StreamKind, true>> = { work: true, lead: true }
 
 /** The path of `key` under `path`: `.key` for a plain name, `["key"]` for any other text. */
 const keyPath = (path: string, key: string): string => (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`)
@@ -498,6 +510,14 @@ const decodeLastEvent: Decoder<IsoTime> = (value, path) => {
   return raw.ok ? fieldOf(raw.value, path, 'ts', decodeTime) : raw
 }
 
+/**
+ * A stream's `kind` (shipgate 0.58.0; HUD ADR 0005, amendment A1): absent is `work`, a shipgate
+ * older than 0.58.0 that has no lead stream; `"work"` and `"lead"` are themselves. Any other
+ * value is a shape error, null included (absent is not null), so the read fails and the gate
+ * holds: a kind the HUD cannot read never passes a publish.
+ */
+const decodeKind: Decoder<StreamKind> = (value, path) => (value === undefined ? ok('work') : decodeMember(STREAM_KINDS, value, path, "'work' or 'lead'"))
+
 const decodeFeature: Decoder<StatusFeature> = (value, path) => {
   const raw = decodeRecord(value, path)
   if (!raw.ok) return raw
@@ -511,7 +531,9 @@ const decodeFeature: Decoder<StatusFeature> = (value, path) => {
   if (!lastEventAt.ok) return lastEventAt
   const publish = fieldOf(raw.value, path, 'publish', decodePublish)
   if (!publish.ok) return publish
-  return ok({ stream: stream.value, lifecycle: lifecycle.value, current: current.value, lastEventAt: lastEventAt.value, publish: publish.value })
+  const kind = fieldOf(raw.value, path, 'kind', decodeKind)
+  if (!kind.ok) return kind
+  return ok({ stream: stream.value, lifecycle: lifecycle.value, current: current.value, lastEventAt: lastEventAt.value, publish: publish.value, kind: kind.value })
 }
 
 /** H1: a top-level match is a stream the brief lists, or null. */
@@ -887,6 +909,8 @@ function decodeDoc(raw: unknown): Result<JournalShapeError, PositionDoc> {
   if (!current.ok) return current
   const publish = fieldOf(doc.value, '$', 'publish', decodePublish)
   if (!publish.ok) return publish
+  const kind = fieldOf(doc.value, '$', 'kind', decodeKind)
+  if (!kind.ok) return kind
   const phases = fieldOf(doc.value, '$', 'phases', decodePhases)
   if (!phases.ok) return phases
   const artifacts = fieldOf(doc.value, '$', 'artifacts', decodeArtifacts)
@@ -905,6 +929,7 @@ function decodeDoc(raw: unknown): Result<JournalShapeError, PositionDoc> {
   if (!dispositions.ok) return dispositions
   return ok({
     stream: stream.value,
+    kind: kind.value,
     version: version.value,
     lifecycle: lifecycle.value,
     current: current.value,

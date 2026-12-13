@@ -936,3 +936,255 @@ describe('the dialog\'s answers and the approval it records (HUD ADR 0010)', () 
     expect(approvalData(approval).length).toBeLessThan(1024)
   })
 })
+
+// HUD ADR 0005, amendment A: a lead stream takes no go. A target that is a lead stream,
+// or a fallback to a bound lead stream, holds with a lead hold; the dialog offers no approval on it.
+describe('gateVerdict: the lead hold (HUD ADR 0005, amendment A)', () => {
+  const TARGET = must(streamName('feature/target'))
+  const BOUND = must(streamName('feature/bound'))
+  const OTHER = must(streamName('feature/other'))
+  const BRANCH = must(branchName('feature/target'))
+  const OTHER_BRANCH = must(branchName('feature/other'))
+  const AUTHORIZED: PublishAuthorization = { kind: 'authorized', by: 'gate-decision', seq: must(eventSeq(7)), at: must(isoTime('2026-12-13T10:00:00Z')) }
+  const HELD: PublishAuthorization = { kind: 'held' }
+  const TARGET_FAILED: RunFailure = { kind: 'Exited', exitCode: 1, stderr: 'database is locked' }
+  const BOUND_FAILED: RunFailure = { kind: 'CannotStart', message: 'python3 not found' }
+
+  const pass = (why: PassReason): GateVerdict => ({ kind: 'Pass', why })
+  const lead = (head: PublishHead, stream: StreamName, via: 'Target' | 'Bound'): GateVerdict => ({ kind: 'Hold', holds: [{ kind: 'LeadStream', head, stream, via }] })
+  const unreviewed = (head: PublishHead, stream: StreamName): GateVerdict => ({ kind: 'Hold', holds: [{ kind: 'Unreviewed', head, stream }] })
+  const unreadable = (head: PublishHead, failure: ReadFailure): GateVerdict => ({ kind: 'Hold', holds: [{ kind: 'Unreadable', head, failure }] })
+
+  type TargetCase = 'target authorized' | 'target held' | 'target has no stream' | 'target unresolved' | 'target unreadable' | 'target is a lead stream'
+  type BoundCase = 'bound authorized' | 'bound held' | 'unbound' | 'bound unreadable' | 'bound lead stream'
+  const targets: Readonly<Record<TargetCase, TargetBinding>> = {
+    'target authorized': { kind: 'Stream', branch: BRANCH, stream: TARGET, publish: AUTHORIZED },
+    'target held': { kind: 'Stream', branch: BRANCH, stream: TARGET, publish: HELD },
+    'target has no stream': { kind: 'NoStream', branch: BRANCH },
+    'target unresolved': { kind: 'Unresolved', why: '`--tags` pushes every tag' },
+    'target unreadable': { kind: 'Unknown', failure: TARGET_FAILED },
+    'target is a lead stream': { kind: 'LeadStream', branch: BRANCH, stream: TARGET },
+  }
+  const bounds: Readonly<Record<BoundCase, BoundStream>> = {
+    'bound authorized': { kind: 'Stream', stream: BOUND, publish: AUTHORIZED },
+    'bound held': { kind: 'Stream', stream: BOUND, publish: HELD },
+    unbound: { kind: 'None' },
+    'bound unreadable': { kind: 'Unknown', failure: BOUND_FAILED },
+    'bound lead stream': { kind: 'LeadStream', stream: BOUND },
+  }
+
+  /** The new rows, written out: a lead target holds whatever the bound; a fallback to a bound lead stream holds; a work target decides over a bound lead stream as today. */
+  const verdicts = (head: PublishHead): readonly (readonly [TargetCase, BoundCase, GateVerdict])[] => [
+    ['target is a lead stream', 'bound authorized', lead(head, TARGET, 'Target')],
+    ['target is a lead stream', 'bound held', lead(head, TARGET, 'Target')],
+    ['target is a lead stream', 'unbound', lead(head, TARGET, 'Target')],
+    ['target is a lead stream', 'bound unreadable', lead(head, TARGET, 'Target')],
+    ['target is a lead stream', 'bound lead stream', lead(head, TARGET, 'Target')],
+    ['target authorized', 'bound lead stream', pass('Authorized')],
+    ['target held', 'bound lead stream', unreviewed(head, TARGET)],
+    ['target has no stream', 'bound lead stream', lead(head, BOUND, 'Bound')],
+    ['target unresolved', 'bound lead stream', lead(head, BOUND, 'Bound')],
+    ['target unreadable', 'bound lead stream', unreadable(head, TARGET_FAILED)],
+  ]
+  const heads: readonly PublishHead[] = ['git push', 'gh pr create', 'glab mr create']
+  for (const head of heads) {
+    const command: PublishCommand = { head, dir: { kind: 'Shell' }, ref: { kind: 'Head' } }
+    for (const [targetCase, boundCase, expected] of verdicts(head)) {
+      const shown = expected.kind === 'Pass' ? `Pass ${expected.why}` : `Hold ${expected.holds.map(hold => hold.kind).join(', ')}`
+      test(`${head}: ${targetCase}, ${boundCase} → ${shown}`, async () => {
+        expect(gateVerdict({ kind: 'Target', targets: [{ command, target: targets[targetCase] }], bound: bounds[boundCase] })).toEqual(expected)
+      })
+    }
+  }
+
+  // SC-006, FR-011: the lead mark lifts no gate. Every line of one or two commands over the work
+  // cases, under every work bound; then every set of its streams marked as lead.
+  describe('the law: marking a stream as a lead stream never turns a hold into a pass, and never adds "Approve publishing"', () => {
+    const push: PublishCommand = { head: 'git push', dir: { kind: 'Shell' }, ref: { kind: 'Head' } }
+    const pr: PublishCommand = { head: 'gh pr create', dir: { kind: 'Shell' }, ref: { kind: 'Branch', name: 'feature/other' } }
+    const workTargets: readonly TargetBinding[] = [
+      targets['target authorized'],
+      targets['target held'],
+      targets['target has no stream'],
+      targets['target unresolved'],
+      targets['target unreadable'],
+      { kind: 'Stream', branch: OTHER_BRANCH, stream: OTHER, publish: AUTHORIZED },
+      { kind: 'Stream', branch: OTHER_BRANCH, stream: OTHER, publish: HELD },
+    ]
+    const workBounds: readonly BoundStream[] = [bounds['bound authorized'], bounds['bound held'], bounds.unbound, bounds['bound unreadable']]
+    const lines: readonly GateInputs[] = workBounds.flatMap(bound => [
+      ...workTargets.map((target): GateInputs => ({ kind: 'Target', targets: [{ command: push, target }], bound })),
+      ...workTargets.flatMap(first =>
+        workTargets.map((second): GateInputs => ({ kind: 'Target', targets: [{ command: push, target: first }, { command: pr, target: second }], bound })),
+      ),
+    ])
+    /** The line with every stream in `marked` turned into a lead stream, as a planted mark would. */
+    const marking = (inputs: GateInputs, marked: ReadonlySet<StreamName>): GateInputs => {
+      if (inputs.kind !== 'Target') return inputs
+      const target = (binding: TargetBinding): TargetBinding =>
+        binding.kind === 'Stream' && marked.has(binding.stream) ? { kind: 'LeadStream', branch: binding.branch, stream: binding.stream } : binding
+      const bound: BoundStream = inputs.bound.kind === 'Stream' && marked.has(inputs.bound.stream) ? { kind: 'LeadStream', stream: inputs.bound.stream } : inputs.bound
+      const [first, ...rest] = inputs.targets
+      return { kind: 'Target', targets: [{ ...first, target: target(first.target) }, ...rest.map(one => ({ ...one, target: target(one.target) }))], bound }
+    }
+    const markings: readonly ReadonlySet<StreamName>[] = [[TARGET], [BOUND], [OTHER], [TARGET, BOUND], [TARGET, OTHER], [BOUND, OTHER], [TARGET, BOUND, OTHER]].map(set => new Set(set))
+    const offersApprove = (verdict: GateVerdict): boolean => verdict.kind === 'Hold' && holdOptions(verdict.holds).includes(APPROVE)
+    const approvalStreams = (verdict: GateVerdict): readonly string[] => (verdict.kind === 'Hold' ? approvalsOf(verdict.holds).map(approval => approval.stream) : [])
+
+    test(`over ${lines.length} lines and ${markings.length} markings each`, async () => {
+      const violations = lines.flatMap(line =>
+        markings.flatMap(marked => {
+          const before = gateVerdict(line)
+          const after = gateVerdict(marking(line, marked))
+          const found: string[] = []
+          if (before.kind === 'Hold' && after.kind === 'Pass') found.push('a hold became a pass')
+          if (offersApprove(after) && !offersApprove(before)) found.push('"Approve publishing" was added')
+          if (approvalStreams(after).some(stream => marked.has(must(streamName(stream))) || !approvalStreams(before).includes(stream))) found.push('an approval names a marked or a new stream')
+          return found.map(why => `${why}: ${JSON.stringify(line)} marked ${JSON.stringify([...marked])}`)
+        }),
+      )
+      expect(violations).toEqual([])
+    })
+  })
+
+  // FR-004, FR-005, SC-003: the dialog never offers an approval on a lead stream
+  describe('the dialog', () => {
+    const LEAD_BOUND: Hold = { kind: 'LeadStream', head: 'git push', stream: BOUND, via: 'Bound' }
+    const LEAD_TARGET: Hold = { kind: 'LeadStream', head: 'git push', stream: TARGET, via: 'Target' }
+    const UNREADABLE: Hold = { kind: 'Unreadable', head: 'gh pr create', failure: TARGET_FAILED }
+    const UNREVIEWED: Hold = { kind: 'Unreviewed', head: 'gh pr create', stream: OTHER }
+
+    for (const [name, holds] of [
+      ['a bound lead hold', [LEAD_BOUND]],
+      ['a target lead hold', [LEAD_TARGET]],
+      ['two lead holds', [LEAD_TARGET, LEAD_BOUND]],
+      ['a lead hold and an unreadable journal', [LEAD_BOUND, UNREADABLE]],
+    ] as const) {
+      test(`${name}: Refuse and Let it through once only; no approval; the approve label typed refuses`, async () => {
+        expect(holdOptions(holds)).toEqual([REFUSE, ONCE])
+        expect(approvalsOf(holds)).toEqual([])
+        expect(holdAnswerOf(holds, APPROVE)).toBe('Refuse')
+        expect(holdAnswerOf(holds, ONCE)).toBe('Once')
+        expect(holdQuestion(holds)).not.toContain(APPROVE)
+      })
+    }
+
+    test('a lead hold and an unreviewed work stream: "Approve publishing" is offered, and it records on the work stream only', async () => {
+      const holds = [LEAD_BOUND, UNREVIEWED] as const
+      expect(holdOptions(holds)).toEqual([REFUSE, ONCE, APPROVE])
+      expect(approvalsOf(holds)).toEqual([{ stream: OTHER, heads: ['gh pr create'] }])
+      expect(approvalArgs(approvalsOf(holds)[0] ?? { stream: OTHER, heads: ['gh pr create'] })).toContain('feature/other')
+      expect(holdQuestion(holds)).toContain(`"${APPROVE}" records your approval on stream feature/other;`)
+      expect(holdQuestion(holds)).not.toContain(`records your approval on stream feature/bound`)
+    })
+  })
+
+  // SC-004, FR-006, FR-007: the texts name the lead stream and only steps that work on it
+  describe('the texts', () => {
+    const NAME = must(streamName('lead/x'))
+    const bound = (head: PublishHead): Hold => ({ kind: 'LeadStream', head, stream: NAME, via: 'Bound' })
+    const target = (head: PublishHead): Hold => ({ kind: 'LeadStream', head, stream: NAME, via: 'Target' })
+    const UNREADABLE: Hold = { kind: 'Unreadable', head: 'gh pr create', failure: TARGET_FAILED }
+    const UNREVIEWED: Hold = { kind: 'Unreviewed', head: 'gh pr create', stream: OTHER }
+    const TARGET_ONCE = '"Let it through once" passes this gate only: another gate may still hold the command'
+    /** Every backticked span of a text: a `!` command line would be one. */
+    const spans = (text: string): readonly string[] => [...text.matchAll(/`([^`]*)`/g)].map(found => found[1] ?? '')
+
+    const leadLines: readonly (readonly [string, readonly [Hold, ...Hold[]], boolean])[] = [
+      ['one bound lead hold', [bound('git push')], false],
+      ['one target lead hold', [target('git push')], true],
+      ['two commands on a bound lead stream', [bound('git push'), bound('gh pr create')], false],
+      ['a lead hold and an unreadable journal', [bound('git push'), UNREADABLE], false],
+      ['a target and a bound lead hold', [target('git push'), bound('glab mr create')], true],
+    ]
+    for (const [name, holds, isTarget] of leadLines) {
+      test(`${name}: the question and the deny name the stream, "lead stream" and the user's \`!\`; no review-verdict, no go-requested, no command line with the name`, async () => {
+        for (const text of [holdQuestion(holds), denyReason(holds)]) {
+          expect(text).toContain('lead/x')
+          expect(text).toContain('lead stream')
+          expect(text).toContain("the user's own `!` command")
+          expect(text).toContain('A lead stream takes no go, so no review verdict and no approval opens a publish there')
+          expect(text).not.toContain('review-verdict')
+          expect(text).not.toContain('go-requested')
+          expect(text).not.toContain('--stream')
+          expect(spans(text).filter(span => span.includes('!'))).toEqual(spans(text).filter(span => span === '!'))
+          expect(spans(text).some(span => span.includes('lead/x'))).toBe(false)
+          if (isTarget) expect(text).toContain(TARGET_ONCE)
+          else expect(text).not.toContain(TARGET_ONCE)
+          // the text promises nothing about another gate's version or directory
+          expect(text).not.toMatch(/shipgate 0\./)
+          expect(text).not.toContain('command gate')
+        }
+        const deny = denyReason(holds)
+        expect(deny).toContain('Never record a go on their behalf')
+        expect(deny).not.toContain(APPROVE)
+      })
+    }
+
+    test('one bound lead hold reads in full as designed', async () => {
+      expect(holdQuestion([bound('git push')])).toBe(
+        'shipgate-hud holds `git push` for stream lead/x, a lead stream. A lead stream takes no go, so no review verdict and no approval opens a publish ' +
+          'there (shipgate ADR 0053, amendment A). This gate could not tie the command to the branch of one work stream, so it checked the stream this ' +
+          'session is bound to. In the checkout of the work stream it belongs to, the command publishes on that stream\'s go; the user\'s own `!` ' +
+          'command also runs it. "Let it through once" records nothing. Let it through?',
+      )
+    })
+
+    test('a bound lead hold sends the model to the work stream\'s checkout or to the user', async () => {
+      const deny = denyReason([bound('git push')])
+      expect(deny).toContain('shipgate-hud refused `git push` for stream lead/x, a lead stream.')
+      expect(deny).toContain('Run the command in the checkout of the work stream it belongs to, where that stream\'s go works')
+      expect(deny).toContain('or stop and ask the user')
+    })
+
+    test('a target lead hold says only what is true in every case: "Let it through once" passes this gate only, another gate may still hold it, the user\'s `!` runs it', async () => {
+      for (const text of [holdQuestion([target('git push')]), denyReason([target('git push')])]) {
+        expect(text).toContain(
+          'For a publish of a lead stream\'s own branch, "Let it through once" passes this gate only: another gate may still hold the command, ' +
+            "and the user's own `!` command runs it.",
+        )
+        expect(text).not.toMatch(/shipgate 0\./)
+        expect(text).not.toContain('only the user\'s own `!` command runs it')
+      }
+      const deny = denyReason([target('git push')])
+      expect(deny).toContain('Check that the command names the branch you meant')
+      expect(deny).not.toContain('to the user, or stop and ask the user')
+    })
+
+    test('a stream two journal reads disagree on, held as unreviewed and as a lead stream on one line: no approval is offered or recorded on it', async () => {
+      const holds = [{ kind: 'Unreviewed', head: 'git push', stream: NAME }, bound('gh pr create')] as const
+      expect(holdOptions(holds)).toEqual([REFUSE, ONCE])
+      expect(approvalsOf(holds)).toEqual([])
+      expect(holdAnswerOf(holds, APPROVE)).toBe('Refuse')
+      expect(denyReason(holds)).not.toContain('review-verdict')
+    })
+
+    test('every lead text holds no shipgate version claim', async () => {
+      const lines: readonly (readonly [Hold, ...Hold[]])[] = [[bound('git push')], [target('git push')], [target('git push'), bound('gh pr create')], [bound('git push'), UNREVIEWED]]
+      const texts = lines.flatMap(holds => [holdQuestion(holds), denyReason(holds)])
+      expect(texts.filter(text => /shipgate 0\./.test(text))).toEqual([])
+    })
+
+    test('an unreviewed hold on a stream a lead hold of the line names is named as a lead stream', async () => {
+      const holds = [{ kind: 'Unreviewed', head: 'git push', stream: NAME }, bound('gh pr create')] as const
+      for (const text of [holdQuestion(holds), denyReason(holds)]) {
+        expect(text).toContain('`git push` for stream lead/x, a lead stream')
+        expect(text).toContain('`gh pr create` for stream lead/x, a lead stream')
+      }
+    })
+
+    test('a lead hold beside an unreviewed work stream: the work stream keeps its review step and its approval; the lead stream gets neither', async () => {
+      const holds = [bound('git push'), UNREVIEWED] as const
+      const deny = denyReason(holds)
+      expect(deny).toContain('`git push` for stream lead/x, a lead stream')
+      expect(deny).toContain('`gh pr create` for stream feature/other')
+      expect(deny).toContain('journal.py append --type review-verdict')
+      expect(deny).toContain('For stream feature/other, finish the review')
+      expect(deny).not.toMatch(/for stream lead\/x, finish the review/i)
+      expect(deny).toContain('Never record a go on their behalf')
+      const question = holdQuestion(holds)
+      expect(question).toContain('A lead stream takes no go')
+      expect(question).toContain(`"${APPROVE}" records your approval on stream feature/other;`)
+    })
+  })
+})
