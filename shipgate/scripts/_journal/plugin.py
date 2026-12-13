@@ -166,3 +166,21 @@ def _journal_command(db_path: Path, *args: str) -> Optional[str]:
 
 # What stands in for a command `_suggest` would not print.
 NO_COMMAND = "(no command: a name in it holds a character that does not print on one line)"
+
+
+# The digest step before the Publish question (`review/references/record.md`), in every
+# text that holds or refuses a publish (#149). `hooks/pre_tool_use.py` keeps a copy of
+# `digest_step()`'s generic text as `DIGEST_STEP`; a test pins the two equal.
+DIGEST_STEP_WORDS = (
+    "and print its output, as printed, as a message right before the question"
+)
+
+
+def digest_step(db_path: Optional[Path] = None, stream: Optional[str] = None) -> str:
+    """The digest step for ``Publish``: the stream's own absolute ``digest`` command
+    when ``db_path`` and ``stream`` give one that prints on one line, else the generic
+    ``journal.py digest --stream <stream>`` (#149)."""
+    command = (_journal_command(db_path, "digest", "--stream=" + stream)
+               if db_path is not None and stream else None)
+    shown = command or "journal.py digest --stream <stream>"
+    return f"For `Publish`, first run the digest, `{shown}`, {DIGEST_STEP_WORDS}."

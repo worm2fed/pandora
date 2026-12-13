@@ -2,6 +2,61 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.60.0 — on a lead stream's branch the command gate holds every model commit, push and PR
+creation, a gate word in a lead session records no go, every publish hold names the digest,
+and the Stop block offers no forced `task-done` (#149).
+
+**The command gate holds on a lead stream's branch (ADR 0053, amendment A1).** A go lasts
+until the stream's next `task-done`, and a lead stream refuses `task-done`, so a go on a lead
+stream never ended. When the branch of the command's directory names a live lead stream,
+`journal.py authorize` now answers `hold` with the reason `lead-stream` and a
+`request_command` of null, before it reads any go. The hold names the steps that work: run
+the command in the checkout of the work stream it belongs to, ask the user before this
+checkout moves, or let the user run it with their own `!` command. It prints no
+`go-requested` command, which a lead stream refuses. A finished lead stream passes as
+`not-live`, as any finished stream does.
+
+**The recorder records no go on a lead stream (ADR 0053, amendment A2).** A go request on a
+lead stream, forced or from before the mark, is no open request for the reply plan: a reply
+neither answers nor witnesses it. In a session that drives a lead stream, a gate word (a
+typed `commit`, `publish` or `push`, or a click on the gate word under a gate header) with no
+open request of the session records nothing. Its context line names the lead's child
+streams that hold an open request at that gate, from any session: at most 5, each with its
+request seq and a printed `go-requested` command, then "and N more". A name over 200
+characters, or one that does not print on one line, is counted, not named. With no such
+child, the line prints the lead's handoff command. A gate word goes to the driven stream
+only when the session holds no open request on any stream, as in 0.59.0, so a planted mark
+never moves a go to another stream. The rows a reply plans are always a subset of the rows
+0.59.0 plans for it.
+
+**The mark still lifts no gate (ADR 0053, amendment A3).** Two readers now read the mark,
+`authorize` and the reply plan, and only to hold a command or to plan fewer rows. The Stop
+gate, `user_go`, `publish_authorization`, `mr-opened`, the fold, `status --json` and
+`position --json` read no mark and do not change. A planted mark can hold the model's
+commands on one branch and drop one session's gate word; it opens nothing. Both readers read
+`kind` from the fold their subcommand already holds; the hook scripts gain no read, import or
+process.
+
+**Every publish hold names the digest.** Five texts that hold or refuse a publish now carry
+one shared clause before the Publish question: "For `Publish`, first run the digest, …, and
+print its output, as printed, as a message right before the question." They are the command
+gate's hold (both branches, publish gate only), its fallback hold, the forgery net's tail,
+the `mr-opened` refusal and the retired read-go refusal. A journal text prints the stream's
+own absolute `digest --stream=<stream>` command on a live stream; a hook text names
+`journal.py digest --stream <stream>`. `scripts/_journal/plugin.py` holds the clause as
+`digest_step()`, and `hooks/pre_tool_use.py` keeps a copy that a test pins to it.
+
+**The Stop block offers no forced `task-done`.** For a ticked box with no `task-done` and no
+passing `verify-run`, the detail line said "or append with --force and a reason", and rule C
+of the same check blocks a forced `task-done` with no passing `verify-run`. It now says to run
+the verify, then append the verify-run and the task-done in one batch, and names the
+`gate-waived` waiver that the block prints below. The handoff's line for ticked boxes uses the
+same steps. `--force` stays in the CLI, and the finding's suggested command does not change.
+
+In a project with no journal each hook still writes nothing, prints nothing and exits 0, and
+a journal that fails still lets the command run and writes no reply row. shipgate-hud does
+not change.
+
 v0.59.2 — the run log keeps the row of a hook that loses the race to create the log file
 (#144).
 

@@ -613,6 +613,10 @@ class TestGateMrOpened(JournalTestCase):
         self.assertIn("--force does not waive", combined)
         self.assertNotIn("--force and a reason", combined)
         self.assertNotIn("take the publish decision with the user", combined)
+        # #149 T030: the digest step, with the stream's own command.
+        self.assertIn("For `Publish`, first run the digest", combined)
+        self.assertIn("digest --stream=feature/x`", combined)
+        self.assertIn("and print its output, as printed, as a message right before the question", combined)
 
     def test_a_decision_at_another_gate_does_not_unblock(self):
         self.append_event("feature/x", "gate-decision", {

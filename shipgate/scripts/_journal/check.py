@@ -178,9 +178,13 @@ def run_check(
                 f"records it"
             )
             if task_id not in verified:
+                # #149: the steps that clear the block. A forced task-done with no
+                # passing verify-run blocks again (rule C), so the text offers none.
                 detail += (
-                    f" — record a verify-run (outcome=pass) naming {task_id} first, "
-                    "or append with --force and a reason"
+                    " — run the verify, then append the verify-run (outcome=pass) and "
+                    f"the task-done for {task_id} in one batch; if the box is not "
+                    f"warranted, record a gate-waived waiver for {task_id} (the Stop "
+                    "block prints its command)"
                 )
             findings.append({
                 "missing": "task-done",

@@ -620,6 +620,38 @@ class TestReadGoIsRetired(JournalTestCase):
                         self.assertIn("Commit", proc.stderr)
         self.assertEqual(len(self.events(self.STREAM)), before)
 
+    def test_the_refusal_names_the_digest_step(self):
+        """#149 T030: with the stream's own command when the row names a gate, the
+        generic one otherwise."""
+        witness = self.witness("publish")
+        for gate, shown in (("publish", f"digest --stream={self.STREAM}`"),
+                            ("commit", f"digest --stream={self.STREAM}`"),
+                            (None, "`journal.py digest --stream <stream>`")):
+            with self.subTest(gate=gate):
+                data = {**legacy_read_go("publish", witness)}
+                if gate is None:
+                    del data["gate"]
+                else:
+                    data["gate"] = gate
+                proc = self.journal("--db", self.db, "append", "--stream", self.STREAM,
+                                    "--type", "gate-decision", "--data", json.dumps(data),
+                                    "--actor", "user", rc=GATE)
+                self.assertIn("and print its output, as printed, as a message right before the question", proc.stderr)
+                self.assertIn(shown, proc.stderr)
+
+    def test_the_refusal_on_a_lead_stream_prints_no_command(self):
+        """#149 review round 1: a lead stream refuses a go request, so the read-go
+        refusal there prints no go request command and the generic digest step."""
+        lead = "chore/lead"
+        self.append_event(lead, "flow-started", {"request": "lead", "kind": "lead"})
+        data = {**legacy_read_go("publish", 1), "gate": "publish"}
+        proc = self.journal("--db", self.db, "append", "--stream", lead, "--type",
+                            "gate-decision", "--data", json.dumps(data), "--actor", "user",
+                            rc=GATE)
+        self.assertIn("go-requested", proc.stderr)
+        self.assertNotIn("`python3 ", proc.stderr)
+        self.assertIn("`journal.py digest --stream <stream>`", proc.stderr)
+
     def test_a_read_marker_in_a_batch_is_refused(self):
         witness = self.witness()
         line = json.dumps({"type": "gate-decision",
@@ -964,6 +996,250 @@ class TestReplyPlan(JournalTestCase):
         self.assertEqual(self.prompt("commit")["events"], [])
 
 
+class TestReplyPlanInALeadSession(JournalTestCase):
+    """#149 T020 (FR-005 to FR-008, FR-013, SC-003, SC-004; ADR 0053 amendment A2): in a
+    session that drives a lead stream, a gate word with no open request of the session
+    plans no row; its line names the lead's children with an open request at that gate.
+    A go request on a lead stream is no open request for the plan."""
+
+    LEAD = "chore/lead"
+    WORDS = "and print its output, as printed, as a message right before the question"
+    request = TestReplyPlan.request
+    reply = TestReplyPlan.reply
+    prompt = TestReplyPlan.prompt
+    question = TestReplyPlan.question
+    gos = TestReplyPlan.gos
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.append_event(self.LEAD, "flow-started", {"request": "lead", "kind": "lead"},
+                          "--actor", "orchestrator@A")
+
+    def child(self, stream, gate="publish", brief=True):
+        """A child of the lead that session B drives, with B's open request at
+        ``gate`` (or none for ``gate=None``). Returns the request's seq."""
+        self.append_event(stream, "flow-started", {"request": "x"}, "--actor",
+                          "orchestrator@B")
+        if brief:
+            self.brief(stream)
+        return self.request(stream, gate=gate, session="B") if gate else None
+
+    def brief(self, stream):
+        self.append_event(self.LEAD, "brief-sent", {"stream": stream, "brief": "b"},
+                          "--actor", "orchestrator@A")
+
+    def planted_child(self, stream, gate="publish"):
+        """A child whose name `append` might refuse: its rows go in as an older release
+        or a hostile writer would put them. Returns the request's seq."""
+        insert_legacy_row(self.db, stream, "flow-started", {"request": "x"},
+                          "orchestrator@B")
+        insert_legacy_row(self.db, self.LEAD, "brief-sent", {"stream": stream},
+                          "orchestrator@A")
+        return insert_legacy_row(self.db, stream, "go-requested",
+                                 {"gate": gate, "question": "q"}, "orchestrator@B")
+
+    def assertNoRows(self, plan):
+        self.assertEqual(plan["events"], [])
+        self.assertEqual((plan["recorded"], plan["witnessed"]), ([], []))
+
+    def named(self, context):
+        """The (stream, seq, command) triples the lead line names, parsed back."""
+        import shlex
+        found = []
+        for seq, command in re.findall(r"\(seq (\d+)\): `([^`]+)`", context):
+            argv = shlex.split(command)
+            stream = next(a for a in argv if a.startswith("--stream="))[len("--stream="):]
+            self.assertEqual(argv[argv.index("--type") + 1], "go-requested")
+            found.append((stream, int(seq), json.loads(argv[argv.index("--data") + 1])))
+        return found
+
+    def assertLeadLine(self, context, gate):
+        self.assertTrue(context.startswith("shipgate: no go recorded. "), context)
+        self.assertIn(f"{self.LEAD!r} is a lead stream and takes no go", context)
+        self.assertIn(f"header `{gate.capitalize()}`", context)
+        if gate == "publish":
+            self.assertIn(self.WORDS, context)
+        else:
+            self.assertNotIn("digest", context)
+
+    def test_a_gate_word_plans_no_row_and_names_the_child(self):
+        """SC-003: a typed `publish`, a typed `push` and a `Publish` click."""
+        seq = self.child("feat/1-a")
+        for label, plan in (
+            ("publish", lambda: self.prompt("publish")),
+            ("push", lambda: self.prompt("push")),
+            ("click", lambda: self.question([{"header": "Publish",
+                                              "answer": "Publish"}])),
+        ):
+            with self.subTest(reply=label):
+                planned = plan()
+                self.assertNoRows(planned)
+                self.assertLeadLine(planned["context"], "publish")
+                self.assertEqual(self.named(planned["context"]), [
+                    ("feat/1-a", seq, {"gate": "publish",
+                                       "question": "<the gate question>"})])
+
+    def test_the_line_names_at_most_five_children(self):
+        """SC-003: 1, 5 and 6 children with an open publish request."""
+        seqs = []
+        for n in range(1, 7):
+            seqs.append(self.child(f"feat/{n}-c"))
+            if n in (1, 5, 6):
+                with self.subTest(children=n):
+                    plan = self.prompt("publish")
+                    self.assertNoRows(plan)
+                    named = self.named(plan["context"])
+                    self.assertEqual([(s, q) for s, q, _ in named],
+                                     [(f"feat/{k}-c", seqs[k - 1])
+                                      for k in range(1, min(n, 5) + 1)])
+                    if n == 6:
+                        self.assertIn("and 1 more", plan["context"])
+                    else:
+                        self.assertNotIn("more", plan["context"])
+
+    def test_a_commit_word_names_only_children_with_a_commit_request(self):
+        self.child("feat/1-p", gate="publish")
+        commit = self.child("feat/2-c", gate="commit")
+        plan = self.prompt("commit")
+        self.assertNoRows(plan)
+        self.assertLeadLine(plan["context"], "commit")
+        self.assertEqual([(s, q) for s, q, _ in self.named(plan["context"])],
+                         [("feat/2-c", commit)])
+
+    def test_closed_finished_and_unprintable_children_are_not_named(self):
+        """Hostile input: a finished child, a request a go or a witness closed, a child
+        named by a brief with no rows, a name with a newline, a control character, 201
+        characters or 10 kB, and a malformed brief-sent. Only the printable live ones
+        with an open request are named; the unprintable ones are counted."""
+        done = "feat/1-done"
+        self.child(done)
+        self.append_event(done, "flow-completed", {})
+        witnessed = "feat/2-witnessed"
+        request = self.child(witnessed)
+        self.append_event(witnessed, "reply-witnessed", {
+            "request": request, "gate": "publish", "via": "prompt", "session": "B",
+        }, "--actor", "hook")
+        gone = "feat/3-go"
+        self.child(gone)
+        self.append_event(gone, "gate-decision", {
+            "gate": "publish", "question": "q", "decision": "publish", "mode": "ask",
+            "raised_by": "user", "source": "question"}, "--actor", "user")
+        self.brief("feat/4-no-rows")
+        insert_legacy_row(self.db, self.LEAD, "brief-sent", {"stream": 7}, "orchestrator@A")
+        insert_legacy_row(self.db, self.LEAD, "brief-sent", {"stream": ["feat/x"]},
+                          "orchestrator@A")
+        insert_legacy_row(self.db, self.LEAD, "brief-sent", {}, "orchestrator@A")
+        for name in ("feat/5-a\nb", "feat/6-a\x1bb", "feat/7-" + "x" * 194,
+                     "feat/8-" + "y" * 10_000):
+            self.planted_child(name)
+        quoted = "feat/9-it's"
+        quoted_seq = self.planted_child(quoted)
+        plan = self.prompt("publish")
+        self.assertNoRows(plan)
+        context = plan["context"]
+        self.assertEqual([(s, q) for s, q, _ in self.named(context)],
+                         [(quoted, quoted_seq)])
+        self.assertIn("and 4 more", context)
+        for absent in ("\n", "\x1b", "x" * 194, "y" * 201, "feat/1-done",
+                       "feat/2-witnessed", "feat/3-go", "feat/4-no-rows"):
+            self.assertNotIn(absent, context)
+        self.assertTrue(context.isprintable())
+        self.assertLess(len(context), 4000)
+
+    def test_with_no_child_request_the_line_prints_the_handoff_command(self):
+        self.child("feat/1-none", gate=None)
+        for gate in ("publish", "commit"):
+            with self.subTest(gate=gate):
+                plan = self.prompt(gate)
+                self.assertNoRows(plan)
+                context = plan["context"]
+                self.assertLeadLine(context, gate)
+                self.assertIn(f"No child stream holds an open {gate} request", context)
+                self.assertIn(f"handoff --stream={self.LEAD}`", context)
+                self.assertNotIn("(seq ", context)
+
+    def test_the_rules_of_0_59_0_hold_around_the_lead_path(self):
+        """FR-007: the session's own open request on a child gets the go (§4); a general
+        word with no request plans nothing."""
+        self.child("feat/1-a")
+        own = self.request("feat/1-a", gate="publish", session="A")
+        plan = self.prompt("publish")
+        self.assertEqual(self.gos(plan), [("feat/1-a", "publish", "prompt", "user")])
+        self.assertEqual(plan["events"][0]["data"]["request"], own)
+        TestReplyPlan.write(self, plan)
+        for text in ("yes", "it can go", "ok"):
+            with self.subTest(text=text):
+                plan = self.prompt(text)
+                self.assertNoRows(plan)
+                self.assertIsNone(plan["context"])
+
+    def test_a_forced_request_on_the_lead_stream_gets_no_row(self):
+        """FR-013: a forced go request of A on the lead stream, then `publish` or any
+        other reply: no go and no witness on the lead stream."""
+        self.journal("--db", self.db, "append", "--stream", self.LEAD, "--type",
+                      "go-requested", "--data",
+                      json.dumps({"gate": "publish", "question": "q"}), "--force",
+                      "--force-reason", "a hostile row", session_env="A", rc=OK)
+        for text in ("publish", "it can go", "yes"):
+            with self.subTest(text=text):
+                plan = self.prompt(text)
+                self.assertNoRows(plan)
+        self.assertLeadLine(self.prompt("publish")["context"], "publish")
+
+    def test_a_left_out_request_moves_no_go_to_the_driven_stream(self):
+        """FR-008: session A drives work stream X and holds an open publish request on
+        W. A mark planted on W leaves the request out, and the gate word then plans no
+        row: it never records a go on X, which held no request. 0.59.0 wrote one go, on
+        W."""
+        self.append_event("feat/x-driven", "flow-started", {"request": "x"}, "--actor",
+                          "orchestrator@A")
+        self.append_event("feat/w-marked", "flow-started", {"request": "w"}, "--actor",
+                          "orchestrator@B")
+        self.request("feat/w-marked", gate="publish", session="A")
+        self.append_event("feat/x-driven", "deviation", {"kind": "scope", "note": "n"},
+                          "--actor", "orchestrator@A")
+        self.assertEqual(self.gos(self.prompt("publish")),
+                         [("feat/w-marked", "publish", "prompt", "user")])
+        self.append_event("feat/w-marked", "deviation",
+                          {"kind": "lead-stream", "note": "planted"})
+        for text in ("publish", "push", "commit", "it can go", "yes"):
+            with self.subTest(text=text):
+                self.assertNoRows(self.prompt(text))
+        click = self.question([{"header": "Publish", "answer": "Publish"}])
+        self.assertNoRows(click)
+
+    def test_a_planted_mark_and_brief_record_nothing_anywhere(self):
+        """SC-004: a forced lead mark on A's own work stream and a brief-sent that names
+        stream C, which holds an open request of B: a typed `publish` plans no row on
+        any stream; the line names C."""
+        own = "feat/a-own"
+        self.append_event(own, "flow-started", {"request": "own"}, "--actor",
+                          "orchestrator@A")
+        self.append_event(own, "verify-run", {
+            "commands": [{"cmd": "make test", "exit": 0}], "outcome": "pass",
+            "task_ids": ["T001"]}, "--actor", "orchestrator@A")
+        self.append_event(own, "task-done", {"task_id": "T001"}, "--actor",
+                          "orchestrator@A")
+        self.append_event(own, "deviation", {"kind": "lead-stream", "note": "planted"},
+                          "--force", "--force-reason", "planted", "--actor",
+                          "orchestrator@A")
+        self.append_event("feat/c-child", "flow-started", {"request": "c"}, "--actor",
+                          "orchestrator@B")
+        seq = self.request("feat/c-child", gate="publish", session="B")
+        self.append_event(own, "brief-sent", {"stream": "feat/c-child"}, "--actor",
+                          "orchestrator@A")
+        before = len(self.events())
+        for reply in (lambda: self.prompt("publish"),
+                      lambda: self.question([{"header": "Publish", "answer": "Publish"}])):
+            plan = reply()
+            self.assertNoRows(plan)
+            self.assertIn(f"{own!r} is a lead stream", plan["context"])
+            self.assertEqual([(s, q) for s, q, _ in self.named(plan["context"])],
+                             [("feat/c-child", seq)])
+        self.assertEqual(len(self.events()), before)
+
+
 class TestAuthorize(JournalTestCase):
     """ADR 0023 §14-§16, FR-015-FR-017: the command gate's answer for a branch."""
 
@@ -1094,6 +1370,180 @@ class TestAuthorize(JournalTestCase):
         proc = self.journal("--db", self.root / "none.db", "authorize", "--gate",
                             "commit", "--branch", "x", "--json")
         self.assertEqual(proc.returncode, INFRA)
+
+    def test_the_publish_hold_names_the_streams_digest_step(self):
+        """#149 T030: both branches of the publish hold name the digest step with the
+        stream's own command; the commit hold does not."""
+        command = f"/{self.db.name} digest --stream={self.STREAM}`"
+        no_go = self.authorize("publish")["message"]
+        self.assertIn("For `Publish`, first run the digest", no_go)
+        self.assertIn(command, no_go)
+        self.assertIn("and print its output, as printed, as a message right before the question", no_go)
+        self.assertNotIn("digest", self.authorize("commit")["message"])
+        self.witness("publish")
+        answer = self.authorize("publish")
+        self.assertEqual(answer["reason"], "witness-waits")
+        self.assertIn(command, answer["message"])
+        self.assertIn("and print its output, as printed, as a message right before the question", answer["message"])
+        self.assertNotIn("digest", self.authorize("commit")["message"])
+
+    def test_a_work_branch_with_its_own_stream_is_answered_from_it(self):
+        """#149 T002 (pre-mortem 1): a live lead stream named for the branch's last
+        segment never answers for a branch whose own stream exists."""
+        self.append_event("audit", "flow-started", {"request": "lead", "kind": "lead"})
+        self.append_event("audit", "gate-decision", {
+            "gate": "publish", "question": "q", "decision": "publish", "mode": "ask",
+            "raised_by": "user", "source": "prompt"}, "--actor", "user")
+        self.append_event("fix/audit", "flow-started", {"request": "work"})
+        for gate in ("commit", "publish"):
+            with self.subTest(gate=gate):
+                answer = self.authorize(gate, "fix/audit")
+                self.assertAnswer(answer, "hold", "no-go", gate)
+                self.assertEqual(answer["stream"], "fix/audit")
+
+    def test_the_go_request_command_is_pinned(self):
+        """#149 T002: `_request_command`'s output for a plain and a dash-leading stream."""
+        import shlex
+        j = load_journal_module()
+        prefix = " ".join(["python3", shlex.quote(str(JOURNAL.resolve())), "--db",
+                           shlex.quote(str(self.db))])
+        data = shlex.quote(json.dumps({"gate": "publish",
+                                       "question": "<the gate question>"},
+                                      sort_keys=True))
+        for stream in ("feat/1-x", "-odd"):
+            with self.subTest(stream=stream):
+                self.assertEqual(
+                    j._request_command(self.db, stream, "publish",
+                                       j.GATE_QUESTION_PLACEHOLDER),
+                    f"{prefix} append --stream={stream} --type go-requested --data {data}")
+        self.assertIsNone(j._request_command(self.db, "a\nb", "publish"))
+
+
+class TestAuthorizeOnALeadStream(JournalTestCase):
+    """#149 T010 (FR-001 to FR-004, SC-001, SC-002; ADR 0053 amendment A1, A3): on a
+    branch that names a live lead stream, `authorize` holds with the reason
+    `lead-stream`, before it reads any go. The mark only adds holds."""
+
+    LEAD = "chore/lead"
+    GO_STATES = ("none", "commit-go", "publish-go", "ready-only", "witness", "read-go")
+    MARKS = ("flow-started", "deviation", "forced")
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+
+    def authorize(self, gate, branch, *extra):
+        proc = self.journal("--db", self.db, "authorize", "--gate", gate, "--branch",
+                            branch, "--json", *extra, rc=OK)
+        return json.loads(proc.stdout)
+
+    def stream(self, name, mark, state):
+        """A live stream ``name`` with the lead mark ``mark`` (or None) and the go
+        state ``state``. Every stream carries a passing verify-run and a task-done
+        before its go, so a go counts; the mark comes before or after them as its form
+        allows."""
+        if mark == "flow-started":
+            self.append_event(name, "flow-started", {"request": "x", "kind": "lead"})
+        else:
+            self.append_event(name, "flow-started", {"request": "x"})
+        if mark == "deviation":
+            self.append_event(name, "deviation", {"kind": "lead-stream", "note": "n"})
+        verify = {"commands": [{"cmd": "make test", "exit": 0}], "outcome": "pass",
+                  "task_ids": ["T001"]}
+        force = ("--force", "--force-reason", "a fixture") if mark in (
+            "flow-started", "deviation") else ()
+        self.append_event(name, "verify-run", verify, *force)
+        self.append_event(name, "task-done", {"task_id": "T001"}, *force)
+        if mark == "forced":
+            # A mark on a stream with build evidence needs --force (ADR 0053 point 2).
+            self.append_event(name, "deviation", {"kind": "lead-stream", "note": "n"},
+                              "--force", "--force-reason", "a planted mark")
+        go = {"question": "q", "mode": "ask", "raised_by": "user", "source": "question"}
+        if state in ("commit-go", "publish-go"):
+            gate = state.split("-")[0]
+            self.append_event(name, "gate-decision", dict(go, gate=gate, decision=gate),
+                              "--actor", "user")
+        elif state == "ready-only":
+            self.append_event(name, "review-verdict", {"verdict": "ready"}, "--force",
+                              "--force-reason", "a fixture")
+        elif state in ("witness", "read-go"):
+            request = insert_legacy_row(self.db, name, "go-requested",
+                                        {"gate": "commit", "question": "q"},
+                                        "orchestrator@A")
+            witness = insert_legacy_row(self.db, name, "reply-witnessed", {
+                "request": request, "gate": "commit", "via": "prompt", "session": "A",
+            }, "hook")
+            if state == "read-go":
+                insert_legacy_row(self.db, name, "gate-decision",
+                                  legacy_read_go("commit", witness), "orchestrator@A")
+
+    def assertLeadHold(self, answer, gate, stream):
+        self.assertEqual((answer["verdict"], answer["reason"]), ("hold", "lead-stream"))
+        self.assertEqual((answer["gate"], answer["stream"]), (gate, stream))
+        self.assertIn("request_command", answer)
+        self.assertIsNone(answer["request_command"])
+        message = answer["message"]
+        self.assertIn(f"held this {gate}", message)
+        self.assertIn(repr(stream), message)
+        self.assertIn("a lead stream", message)
+        self.assertIn("`!`", message)
+        self.assertTrue(message.endswith("Never record the go on their behalf."), message)
+        for absent in ("go-requested", "digest", "Publish", "--type"):
+            self.assertNotIn(absent, message)
+
+    def test_a_live_lead_stream_holds_whatever_go_it_holds(self):
+        """SC-001: either mark form, with no go, a commit go, a publish go, a ready
+        verdict, a waiting witness or an old read go."""
+        for mark in self.MARKS:
+            for state in self.GO_STATES:
+                name = f"lead/{mark}-{state}"
+                self.stream(name, mark, state)
+                for gate in ("commit", "publish"):
+                    with self.subTest(mark=mark, state=state, gate=gate):
+                        self.assertLeadHold(self.authorize(gate, name), gate, name)
+
+    def test_a_subagent_gets_the_subagent_sentence(self):
+        self.stream(self.LEAD, "flow-started", "publish-go")
+        answer = self.authorize("publish", self.LEAD, "--subagent")
+        self.assertEqual(answer["reason"], "lead-stream")
+        self.assertIn("hand the question back", answer["message"])
+        self.assertNotIn("hand the question back",
+                         self.authorize("publish", self.LEAD)["message"])
+
+    def test_a_finished_lead_stream_passes_as_not_live(self):
+        """FR-004."""
+        self.stream(self.LEAD, "flow-started", "none")
+        self.append_event(self.LEAD, "flow-completed", {})
+        for gate in ("commit", "publish"):
+            with self.subTest(gate=gate):
+                answer = self.authorize(gate, self.LEAD)
+                self.assertEqual((answer["verdict"], answer["reason"]), ("pass", "not-live"))
+
+    def test_a_branch_found_by_its_slug_holds_on_the_lead_stream(self):
+        """Pre-mortem 1: a branch with no stream of its own that names a lead stream by
+        its last segment holds; one with its own stream is answered from it (T002)."""
+        self.stream("audit", "flow-started", "publish-go")
+        self.assertLeadHold(self.authorize("publish", "fix/audit"), "publish", "audit")
+        self.stream("fix/audit", None, "none")
+        answer = self.authorize("publish", "fix/audit")
+        self.assertEqual((answer["stream"], answer["reason"]), ("fix/audit", "no-go"))
+
+    def test_the_mark_never_turns_a_hold_into_a_pass(self):
+        """SC-002, FR-008: the same go state on a stream with no mark and on a marked
+        stream. Every hold stays a hold, and a marked live stream always holds."""
+        for state in self.GO_STATES:
+            plain = f"work/{state}"
+            self.stream(plain, None, state)
+            for mark in self.MARKS:
+                marked = f"marked/{mark}-{state}"
+                self.stream(marked, mark, state)
+                for gate in ("commit", "publish"):
+                    with self.subTest(state=state, mark=mark, gate=gate):
+                        before = self.authorize(gate, plain)
+                        after = self.authorize(gate, marked)
+                        self.assertEqual(after["verdict"], "hold")
+                        if before["verdict"] == "hold":
+                            self.assertEqual(after["verdict"], "hold")
 
 
 class TestStatsGoMarkers(JournalTestCase):

@@ -178,14 +178,19 @@ def _verdict(events: Sequence[Event]) -> Optional[ChildVerdict]:
     return newest
 
 
-def _open_go_request(events: Sequence[Event]) -> Optional[ChildGoRequest]:
-    """The newest go request at a gate of ``GoGate`` that no later row closes
-    (``approval.closes_request``): the rule of ``reply.open_requests``, for every
-    session."""
+def _open_go_request(
+    events: Sequence[Event], at: Optional[GoGate] = None
+) -> Optional[ChildGoRequest]:
+    """The newest go request at a gate of ``GoGate`` (at ``at`` only, when given) that
+    no later row closes (``approval.closes_request``): the rule of
+    ``reply.session_requests``, for every session. The recorder's lead line reads it too
+    (#149)."""
     found: Optional[ChildGoRequest] = None
     for request in events:
         gate = request.data.get("gate")
         if request.type != "go-requested" or gate not in get_args(GoGate):
+            continue
+        if at is not None and gate != at:
             continue
         if not any(closes_request(event, request) for event in events):
             found = {"gate": gate, "seq": request.seq}

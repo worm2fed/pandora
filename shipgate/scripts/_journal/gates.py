@@ -17,7 +17,7 @@ from .vocab import (
 )
 from .plugin import (
     _db_file, _journal_command, _request_command, _suggest,
-    CONFIRMING_QUESTION_PLACEHOLDER, GATE_QUESTION_PLACEHOLDER, NO_COMMAND,
+    CONFIRMING_QUESTION_PLACEHOLDER, digest_step, GATE_QUESTION_PLACEHOLDER, NO_COMMAND,
 )
 from .text import _count_or_none, _in_backticks, _vocabulary_map, _waiver_reason
 from .store import Event, read_events
@@ -336,6 +336,7 @@ MR_OPENED_REFUSAL = (
     "user answers the publish question and `prompt` when the user types `publish`; the "
     "HUD's publish dialog writes `dialog`; the user's own `!` command writes `shell`. "
     "Record the review's outcome, or record a go-requested{request} and ask the user. "
+    "{digest} "
     "When the user's reply was no exact go, record a new go-requested the same way and "
     "ask one confirming question with the header `Publish`. --force does not waive this."
 )
@@ -349,11 +350,14 @@ def _validate_mr_opened(
     )
     if publish_authorization(events)["kind"] == "authorized":
         return
+    db_path = _go_db_path(conn, stream)
     raise GateViolation(MR_OPENED_REFUSAL.format(
         stream=repr(stream),
-        request=_in_backticks(_request_command_of(
-            conn, stream, "publish", GATE_QUESTION_PLACEHOLDER
+        request=_in_backticks(None if db_path is None else _request_command(
+            db_path, stream, "publish", GATE_QUESTION_PLACEHOLDER
         )),
+        # The stream's own digest command where a go request can follow (#149).
+        digest=digest_step(db_path, stream),
     ))
 
 
@@ -386,7 +390,7 @@ READ_GO_REFUSAL = (
     "no go in any form. When the user's reply was no exact go, record a new go-requested "
     "for the gate{request}, then ask one confirming question with the header `Commit` or "
     "`Publish` and the gate word as the first option: the recorder hook records the "
-    "click. --force does not waive this."
+    "click. {digest} --force does not waive this."
 )
 
 
@@ -408,11 +412,14 @@ def _refuse_read_go(
     ):
         gate = data.get("gate") or data.get("kind")
         gate = gate.strip().casefold() if isinstance(gate, str) else ""
-        command = (
-            _request_command_of(conn, stream, gate)
-            if gate in get_args(GoGate) else None
-        )
-        raise GateViolation(READ_GO_REFUSAL.format(request=_in_backticks(command)))
+        db_path = _go_db_path(conn, stream) if gate in get_args(GoGate) else None
+        raise GateViolation(READ_GO_REFUSAL.format(
+            request=_in_backticks(None if db_path is None else _request_command(
+                db_path, stream, gate, CONFIRMING_QUESTION_PLACEHOLDER
+            )),
+            # The stream's own digest command where a go request can follow (#149).
+            digest=digest_step(db_path, stream),
+        ))
 
 
 def _refuse_closeout_placeholders(event_type: str, data: Dict[str, Any]) -> None:
@@ -558,17 +565,18 @@ def validate_gate(
         _validate_waiver(data)
 
 
-def _request_command_of(
-    conn: sqlite3.Connection, stream: str, gate: str,
-    question: str = CONFIRMING_QUESTION_PLACEHOLDER,
-) -> Optional[str]:
-    """`_request_command` for the journal ``conn`` opened: an `append` refusal has the
-    connection, not the db path (#55). None when the stream is not live, because
-    `append` refuses a go request there (`_validate_go_request`)."""
-    db_path = _db_file(conn)
-    if db_path is None:
-        return None
+def _go_db_path(conn: sqlite3.Connection, stream: str) -> Optional[Path]:
+    """The db path an `append` refusal prints a stream's own commands with: the file of
+    the journal ``conn`` opened, as the refusal has the connection, not the path (#55).
+    None for a stream with no rows or a finished one, where `append` refuses a go
+    request (`_validate_go_request`), and for a lead stream, where `append` refuses a go
+    request without `--force` and a forced one gets no reply row (ADR 0053 amendment
+    A2, #149); None also for a database with no file."""
     events = read_events(conn, stream=stream)
-    if not events or fold_stream(events)["terminal"]:
+    if not events:
         return None
-    return _request_command(db_path, stream, gate, question)
+    entry = fold_stream(events)
+    if entry["terminal"] or entry["kind"] == "lead":
+        return None
+    return _db_file(conn)
+

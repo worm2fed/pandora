@@ -2289,6 +2289,18 @@ class TestStopGate(HookTestCase):
         self.assertIn("T001", payload["reason"])
         self.assertIn("task-done", payload["reason"])
 
+    def test_the_block_names_the_verify_and_the_waiver_and_no_force(self):
+        """#149 T040 (FR-010): an unverified box's detail names the verify run and the
+        gate-waived waiver, whose command the block prints; no --force."""
+        self.tick_and_capture(WORKLOG_ONE_TICKED)
+        reason = json.loads(self.stop().stdout)["reason"]
+        self.assertIn("run the verify, then append the verify-run (outcome=pass) and "
+                      "the task-done for T001 in one batch", reason)
+        self.assertIn("record a gate-waived waiver for T001 (the Stop block prints its "
+                      "command)", reason)
+        self.assertIn('"kind": "gate-waived"', reason)
+        self.assertNotIn("--force and a reason", reason)
+
     def test_a_block_is_recorded_with_its_finding_count(self):
         self.tick_and_capture(WORKLOG_TWO_TICKED)
         self.assertEqual(json.loads(self.stop().stdout)["decision"], "block")
@@ -3783,6 +3795,9 @@ class PreToolUseCase(unittest.TestCase):
         self.assertIn("Approve publishing", reason)
         self.assertIn('"source": "shell"', reason)
         self.assertIn("Never record it on their behalf", reason)
+        # #149 T030: the digest step before the Publish question.
+        self.assertIn("For `Publish`, first run the digest", reason)
+        self.assertIn("and print its output, as printed, as a message right before the question", reason)
 
     def assertSilent(self, command):
         result = self.run_bash(command)
@@ -5337,10 +5352,31 @@ class TestPrintedGoRequestsRunAsPrinted(ReplyHookCase):
         )
 
     def printed(self, text):
-        """The one command `text` prints in backticks."""
+        """The one go request `text` prints in backticks. A digest command it prints
+        beside it (#149) must run as printed too."""
         commands = re.findall(r"`(python3 [^`]+)`", text)
-        self.assertEqual(len(commands), 1, text)
-        return commands[0]
+        digests = [c for c in commands if " digest --stream=" in c]
+        requests = [c for c in commands if c not in digests]
+        self.assertEqual(len(requests), 1, text)
+        for digest in digests:
+            self.run_digest_as_printed(digest)
+        return requests[0]
+
+    def run_digest_as_printed(self, command):
+        import shlex
+
+        argv = shlex.split(command)
+        self.assertEqual(argv[:4], ["python3", str(self.script), "--db", str(self.db)])
+        self.assertEqual(argv[4:], ["digest", f"--stream={self.BRANCH}"])
+        net = self.bash(command)
+        self.assertEqual((net.returncode, net.stdout, net.stderr), (0, "", ""),
+                         "the forgery net refused the printed digest command")
+        result = subprocess.run(
+            ["/bin/sh", "-c", command], capture_output=True, text=True,
+            cwd=str(self.root), timeout=60, env=journal_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.BRANCH, result.stdout)
 
     def run_as_printed(self, command, gate, question):
         import shlex
@@ -5434,6 +5470,8 @@ class TestPrintedGoRequestsRunAsPrinted(ReplyHookCase):
                     self.assertNotEqual(refused.returncode, 0)
                     self.assertIn("go-requested", refused.stderr)
                     self.assertNotIn("`python3 ", refused.stderr)
+                    # #149: the digest step names the generic command there.
+                    self.assertIn("`journal.py digest --stream <stream>`", refused.stderr)
 
     def test_the_recorder_failure_lines_print_commands_that_run(self):
         import importlib.util
@@ -6485,6 +6523,233 @@ class TestAnUnjournaledUmbrellaIsInert(LeadUmbrellaCase):
                 self.assertEqual((result.stdout, result.stderr), ("", ""))
         self.assertEqual(self.tree(), before)
         self.assertFalse((self.root / ".claude").exists())
+
+
+class TestLeadV2NoOpPins(LeadUmbrellaCase):
+    """#149 T002 (FR-011): in a project with no journal, the command gate and the
+    recorder write nothing, print nothing and exit 0, on a branch named like a lead
+    stream too. Pinned before the change."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        subprocess.run(["git", "-C", str(self.repo), "checkout", "-q", "-b", "chore/lead"],
+                       check=True, capture_output=True)
+
+    def test_each_changed_hook_is_inert_with_no_journal(self):
+        before = tree_of(self.root)
+        runs = {
+            "git push": ("pre_tool_use", {"tool_name": "Bash",
+                                          "tool_input": {"command": "git push"}}),
+            "git commit": ("pre_tool_use", {"tool_name": "Bash",
+                                            "tool_input": {"command": "git commit -m x"}}),
+            "typed publish": ("reply", {"hook_event_name": "UserPromptSubmit",
+                                        "prompt_id": "p-1", "prompt": "publish"}),
+            "Publish click": ("reply", {"hook_event_name": "PostToolUse",
+                                        "tool_name": "AskUserQuestion", "prompt_id": "p-1",
+                                        "tool_use_id": "t-1",
+                                        **question_payload("Publish", "Publish")}),
+        }
+        for label, (name, fields) in runs.items():
+            with self.subTest(run=label):
+                result = self.hook(name, SESSION, **fields)
+                self.assertEqual((result.stdout, result.stderr), ("", ""))
+        self.assertEqual(tree_of(self.root), before)
+
+
+class TestReplyHookJournalFailurePin(StubJournalMixin, ReplyHookCase):
+    """#149 T002 (ADR 0023 §15): a `reply` that fails writes no row and prints
+    nothing. Pinned before the change."""
+
+    def test_a_failing_reply_writes_no_row(self):
+        for stub in ("import sys\nsys.exit(1)\n", "print('not json')\n",
+                     "raise SystemExit(4)\n"):
+            with self.subTest(stub=stub):
+                (self.plugin / "scripts" / "journal.py").write_text(stub, encoding="utf-8")
+                result = self.prompt("publish", hooks_dir=self.plugin / "hooks")
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (0, "", ""))
+                self.assertEqual(self.rows("gate-decision"), [])
+
+
+class LeadV2Case(LeadUmbrellaCase):
+    """#149: the nested layout, journaled, with the nested repository on ``branch``."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.settings(db=".claude/shipgate.db")
+        self.db = self.root / ".claude" / "shipgate.db"
+        self.assertEqual(journal(self.db, "init").returncode, 0)
+
+    def on_branch(self, branch: str) -> None:
+        subprocess.run(["git", "-C", str(self.repo), "checkout", "-q", "-B", branch],
+                       check=True, capture_output=True)
+
+    def add(self, stream: str, etype: str, data: dict, *args: str) -> None:
+        result = journal(self.db, "append", "--stream", stream, "--type", etype,
+                         "--data", json.dumps(data), *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def user_go(self, stream: str, gate: str) -> None:
+        self.add(stream, "gate-decision", {
+            "gate": gate, "question": "q", "decision": gate, "mode": "ask",
+            "raised_by": "user", "source": "prompt"}, "--actor", "user")
+
+    def bash(self, command: str):
+        return self.hook("pre_tool_use", SESSION, tool_name="Bash",
+                         tool_input={"command": command})
+
+
+class TestCommandGateOnALeadStream(LeadV2Case):
+    """#149 T012 (FR-001, FR-002, SC-001): the command gate holds a model's commit, push
+    and PR creation on a branch that names a live lead stream, whatever go it holds."""
+
+    LEAD = "chore/lead"
+
+    def denied(self, command: str) -> str:
+        result = self.bash(command)
+        self.assertTrue(result.stdout, f"passed: {command!r}")
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(output["permissionDecision"], "deny")
+        return output["permissionDecisionReason"]
+
+    def test_a_lead_stream_with_a_publish_go_holds_every_gated_command(self):
+        self.add(self.LEAD, "flow-started", {"request": "lead", "kind": "lead"})
+        self.user_go(self.LEAD, "publish")
+        self.on_branch(self.LEAD)
+        for command, gate in (("git commit -m x", "commit"), ("git push", "publish"),
+                              ("gh pr create --fill", "publish")):
+            with self.subTest(command=command):
+                reason = self.denied(command)
+                self.assertIn(f"held this {gate}", reason)
+                self.assertIn(repr(self.LEAD), reason)
+                self.assertIn("a lead stream", reason)
+                self.assertIn("Never record the go on their behalf.", reason)
+                self.assertNotIn("go-requested", reason)
+
+    def test_a_planted_mark_on_a_work_stream_with_a_go_holds_its_push(self):
+        work = "feature/planted"
+        self.add(work, "flow-started", {"request": "work"})
+        self.user_go(work, "publish")
+        self.on_branch(work)
+        self.assertEqual(self.bash("git push").stdout, "")
+        self.add(work, "deviation", {"kind": "lead-stream", "note": "planted"})
+        reason = self.denied("git push")
+        self.assertIn("a lead stream", reason)
+
+    def test_a_finished_lead_streams_branch_passes(self):
+        self.add(self.LEAD, "flow-started", {"request": "lead", "kind": "lead"})
+        self.add(self.LEAD, "flow-completed", {})
+        self.on_branch(self.LEAD)
+        for command in ("git commit -m x", "git push"):
+            with self.subTest(command=command):
+                result = self.bash(command)
+                self.assertEqual((result.stdout, result.stderr), ("", ""))
+
+
+class TestDigestStepCopy(unittest.TestCase):
+    """#149 T030 (SC-006): the hook's copy of the digest step is the journal's generic
+    text, word for word; the journal prints the stream's own command."""
+
+    WORDS = "and print its output, as printed, as a message right before the question"
+
+    def test_the_hooks_copy_equals_the_journals(self):
+        import pre_tool_use
+        j = load_journal_module()
+        self.assertEqual(j.DIGEST_STEP_WORDS, self.WORDS)
+        self.assertEqual(pre_tool_use.DIGEST_STEP, j.digest_step())
+        self.assertIn("`journal.py digest --stream <stream>`", pre_tool_use.DIGEST_STEP)
+
+    def test_the_journal_prints_the_streams_own_command(self):
+        import shlex
+        j = load_journal_module()
+        db = Path(tempfile.gettempdir()) / "a db" / "shipgate.db"
+        step = j.digest_step(db, "-odd")
+        command = " ".join(["python3", shlex.quote(str(JOURNAL.resolve())), "--db",
+                            shlex.quote(str(db)), "digest", "--stream=-odd"])
+        self.assertEqual(step, f"For `Publish`, first run the digest, `{command}`, "
+                               f"{self.WORDS}.")
+        for stream in ("a\nb", "a\x1bb", None, ""):
+            with self.subTest(stream=stream):
+                self.assertEqual(j.digest_step(db, stream), j.digest_step())
+
+
+class TestTheFallbackHoldNamesTheDigest(StubJournalMixin, CommandGateCase):
+    """#149 T030: the fallback hold (a hold with no message) names the digest step at
+    the publish gate only."""
+
+    STUB = ("import json\nprint(json.dumps({'verdict': 'hold', "
+            "'request_command': 'python3 /p/j.py --db /p/db append --stream=s'}))\n")
+
+    def held(self, command):
+        (self.plugin / "scripts" / "journal.py").write_text(self.STUB, encoding="utf-8")
+        result = run_hook(
+            "pre_tool_use",
+            {"session_id": SESSION, "cwd": str(self.root), "tool_name": "Bash",
+             "tool_input": {"command": command}},
+            self.root, hooks_dir=self.plugin / "hooks",
+        )
+        return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_a_push_names_the_digest_and_a_commit_does_not(self):
+        self.assertIn(TestDigestStepCopy.WORDS, self.held("git push"))
+        self.assertIn("Record a go-requested with", self.held("git push"))
+        self.assertNotIn("digest", self.held("git commit -m x"))
+
+
+class TestRecorderInALeadSession(LeadV2Case):
+    """#149 T022 (FR-005, FR-006, SC-003): in a session that drives a lead stream, a
+    typed `publish` and a `Publish` click with no open request of the session write no
+    row; the hook's context names the child with its request command."""
+
+    LEAD = "chore/lead"
+    CHILD = "feat/1-child"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add(self.LEAD, "flow-started", {"request": "lead", "kind": "lead"},
+                 "--actor", f"orchestrator@{SESSION}")
+        self.add(self.CHILD, "flow-started", {"request": "child"}, "--actor",
+                 "orchestrator@child-1")
+        self.add(self.LEAD, "brief-sent", {"stream": self.CHILD}, "--actor",
+                 f"orchestrator@{SESSION}")
+        result = subprocess.run(
+            [sys.executable, str(JOURNAL), "--db", str(self.db), "append", "--stream",
+             self.CHILD, "--type", "go-requested", "--data",
+             json.dumps({"gate": "publish", "question": "q"})],
+            capture_output=True, text=True,
+            env=isolated_env({**journal_env(), "CLAUDE_CODE_SESSION_ID": "child-1"}),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.request = self.rows()[-1]["seq"]
+
+    def rows(self):
+        result = journal(self.db, "log", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["events"]
+
+    def context(self, result) -> str:
+        self.assertEqual(result.stderr, "")
+        return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def test_a_typed_publish_and_a_click_write_no_row(self):
+        before = self.rows()
+        replies = {
+            "typed": lambda: self.hook("reply", SESSION, hook_event_name="UserPromptSubmit",
+                                       prompt_id="p-1", prompt="publish"),
+            "click": lambda: self.hook("reply", SESSION, hook_event_name="PostToolUse",
+                                       tool_name="AskUserQuestion", prompt_id="p-1",
+                                       tool_use_id="t-1",
+                                       **question_payload("Publish", "Publish")),
+        }
+        for label, reply in replies.items():
+            with self.subTest(reply=label):
+                context = self.context(reply())
+                self.assertTrue(context.startswith("shipgate: no go recorded. "), context)
+                self.assertIn(f"{self.LEAD!r} is a lead stream", context)
+                self.assertIn(f"{self.CHILD!r} (seq {self.request}): `", context)
+                self.assertIn(f"--stream={self.CHILD} --type go-requested", context)
+                self.assertIn("first run the digest", context)
+                self.assertEqual(self.rows(), before)
 
 
 if __name__ == "__main__":
