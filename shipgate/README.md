@@ -99,12 +99,19 @@ could turn off the command gate or share one journal across every project. `Inhe
 governs the config's layers only.
 
 **`journal.py config [KEY ...] [--json]`** prints each setting with its value and its source:
-the settings file, `legacy` with its file, or `default`. A key is a setting
-(`orchestration.review`) or a group (`orchestration`); with no key it prints all. It needs no
-journal database. It exits 0; 2 for a value outside its set or an unknown key; 1 for a
-settings file that is not a JSON object. The SessionStart status brief carries the values of
-`autonomy`, `orchestration`, `writing_style` and `code_graph` in one `settings:` line, and
-the skills read that line first.
+the settings file, `legacy` with its file, or `default`. A line is `key (source) = value`, so
+the value comes last. A key is a setting (`orchestration.review`) or a group
+(`orchestration`); with no key it prints all. It needs no journal database and creates no
+file. The `db` line ends in `-> ` and the journal's absolute path, the file every write uses,
+from any directory of the project (a nested repository, a linked worktree). A path that is not
+one plain word (a space, a quote, a character that does not print) shows as `-> path not
+shown, see --json`, and with no journal the line ends in `-> no journal`. In `--json`, the
+`db` entry holds the exact path as `journal`, or null. Read raw journal rows with `journal.py
+log --json` or `export`, never with `sqlite3`: on a wrong path, `sqlite3` creates an empty
+database and reports no error. It exits 0; 2 for a value outside its set or an unknown key; 1
+for a settings file that is not a JSON object. The SessionStart status brief carries the
+values of `autonomy`, `orchestration`, `writing_style` and `code_graph` in one `settings:`
+line, and the skills read that line first.
 
 **A bad value.** A value outside its set in a settings file stops each command that reads the
 key with exit 2: `journal.py config`, `signals.py`, `handoff`, `closeout` and `sweep`. The

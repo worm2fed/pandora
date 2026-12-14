@@ -122,14 +122,9 @@ def resolve_db(db_flag: Optional[str], cwd: Path) -> Resolution:
             raise InfraError(
                 f'this project declares no journal ("db": null in {sidecar.path})'
             )
-        # The hooks' rule, so both reach one journal: a relative db (the default one
-        # included) resolves against the sidecar's directory, or against the main
-        # worktree in a linked worktree that carries a committed sidecar.
         declared = sidecar.config.get("db")
         return Resolution(
-            db_path=Path(
-                _hooks_common.sidecar_db_path(str(sidecar.project_dir), sidecar.config)
-            ).resolve(),
+            db_path=_journal_of(sidecar),
             sidecar=sidecar,
             project_dir=project_dir,
             source="sidecar" if isinstance(declared, str) and declared else "default",
@@ -143,12 +138,36 @@ def resolve_db(db_flag: Optional[str], cwd: Path) -> Resolution:
     )
 
 
+def _journal_of(sidecar: Sidecar) -> Path:
+    """The journal a settings file names, by the hooks' rule, so both reach one journal:
+    a relative db (the default one included) resolves against the settings file's
+    directory, or against the main worktree in a linked worktree that carries a
+    committed settings file."""
+    return Path(
+        _hooks_common.sidecar_db_path(str(sidecar.project_dir), sidecar.config)
+    ).resolve()
+
+
+def journal_path(sidecar: Optional[Sidecar]) -> Optional[Path]:
+    """The absolute path of the journal that every write uses, from a directory below
+    the settings file (``resolve_db`` with no ``--db``); None when there is no settings
+    file, which the hooks read as no journal, or when it says ``"db": null`` (#164). It
+    reads no database and creates no file."""
+    if sidecar is None or _hooks_common.declares_no_journal(sidecar.config, sidecar.strict):
+        return None
+    try:
+        return _journal_of(sidecar)
+    except (OSError, RuntimeError, ValueError):
+        # A symlink loop (RuntimeError before Python 3.13) or a NUL (ValueError): the
+        # path as the hooks give it.
+        return Path(os.path.abspath(
+            _hooks_common.sidecar_db_path(str(sidecar.project_dir), sidecar.config)))
+
+
 def sidecar_db_path(sidecar: Sidecar) -> Optional[Path]:
     declared = sidecar.config.get("db")
     if isinstance(declared, str) and declared:
-        return Path(
-            _hooks_common.sidecar_db_path(str(sidecar.project_dir), sidecar.config)
-        ).resolve()
+        return _journal_of(sidecar)
     return None
 
 

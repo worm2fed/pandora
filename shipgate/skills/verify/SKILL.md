@@ -95,7 +95,8 @@ Fresh evidence is worth nothing tomorrow if only your conclusion survives. On a 
 project (the status brief is present, or `.claude/shipgate.json` exists and
 `journal.py config db` prints a `db` that is not null), append a passing gate as a
 `verify-run` event against its stream. The event carries the command, its exit code, and a
-trimmed head/tail of the output:
+trimmed head/tail of the output. Read raw rows with `journal.py log --json` or `export`, never
+with `sqlite3`: on a wrong path it creates an empty database.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \

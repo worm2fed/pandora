@@ -235,7 +235,9 @@ is the project root for the hooks, the journal and the HUD.
 ### M. What the model is told
 
 - **M1. One command.** `journal.py config [KEY ...] [--json]` prints `key = value
-  (source)`. Every skill that reads a setting runs it at the step that needs the value.
+  (source)`. *Amended 2026-12-14 (shipgate 0.61.1, #164):* it prints `key (source) = value`,
+  and the `db` line ends in `-> ` and the journal's absolute path, or `-> no journal`.
+  Every skill that reads a setting runs it at the step that needs the value.
   The config callout in 11 files names it. Cost: about one Bash call per phase that reads
   a setting, 3 to 5 per flow.
 - **M2. M1 plus one settings line in the status brief (recommended, chosen).**
