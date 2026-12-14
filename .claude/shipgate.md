@@ -36,8 +36,8 @@ the repo, but they are synthetic, not product code.
 ## Close-out
 
 - Tag the release: when the stream bumped a plugin's version, run `claude plugin tag
-  --push` in that plugin's directory once the version-bump commit is on `main` (root
-  `CLAUDE.md`).
+  --push` in that plugin's directory once the PR's merge commit is on `main`; the tag goes
+  on that commit (root `CLAUDE.md`).
 - Tick the child: tick this issue in its tracking issue's task list, when it has one.
 
 ## Branching
