@@ -22,6 +22,7 @@ from test_journal import (
     SESSION_ENV, USAGE,
 )
 from test_journal_lead import J, LEAD, LEAD_ACTOR, LeadCase
+from test_journal_position import BriefedPassRows
 
 
 class TestHandoff(JournalTestCase):
@@ -1228,6 +1229,64 @@ class TestLeadWaitReasons(unittest.TestCase):
 
     def test_every_waiting_reason_has_a_label(self):
         self.assertEqual(set(J.LEAD_WAIT_REASONS), set(get_args(J.WaitingReason)))
+
+
+
+class TestHandoffNamesTheBriefedPassHold(BriefedPassRows, JournalTestCase):
+    """#58 T014 (FR-012, FR-021): `handoff`'s open-gates line names each briefed-pass
+    hold and its way forward; a held publish with no reason prints 0.60.0's line."""
+
+    NEVER = "Never record a go or a waiver on the user's behalf."
+    LINES = {
+        "security-review": (
+            "publish held (security-review): waits for a built-in /security-review on the "
+            "commit, or the user's waiver. " + NEVER),
+        "not-ready": (
+            "publish held (not-ready): waits for a fix round or a ready verdict that "
+            "rejects the finding; no waiver. " + NEVER),
+        "builtin-finding": (
+            "publish held (builtin-finding): waits for a ready built-in /security-review "
+            "on the fix commit; no waiver. " + NEVER),
+    }
+    OLD_LINE = ("publish held: an MR/PR needs a ready review-verdict or the user's own "
+                "approval")
+
+    handoff = TestHandoff.handoff
+    handoff_run = TestHandoff.handoff_run
+
+    def setUp(self):
+        super().setUp()
+        self.user_dir = self.root / "user-config"
+        self.user_dir.mkdir()
+        (self.root / ".claude").mkdir()
+        self.fresh_journal("shipgate")
+
+    def fresh_journal(self, name):
+        self.db = self.root / f"{name}.db"
+        (self.root / ".claude" / "shipgate.json").write_text(json.dumps({
+            "version": 1, "db": str(self.db)}), encoding="utf-8")
+        self.init_db()
+        self.start()
+
+    def gates(self):
+        brief = self.handoff()
+        return [line.strip()[2:] for line in
+                brief.split("open gates", 1)[1].split("decisions", 1)[0].splitlines()
+                if line.strip().startswith("- ")]
+
+    def test_each_hold_prints_its_line(self):
+        for reason, line in self.LINES.items():
+            with self.subTest(reason=reason):
+                self.fresh_journal(reason)
+                self.hold(reason)
+                gates = self.gates()
+                self.assertIn(line, gates)
+                self.assertNotIn(self.OLD_LINE, gates)
+
+    def test_a_held_publish_with_no_reason_prints_the_old_line(self):
+        self.assertIn(self.OLD_LINE, self.gates())
+        self.verdict("not-ready", "briefed")
+        self.assertIn(self.OLD_LINE, self.gates())
 
 
 if __name__ == "__main__":

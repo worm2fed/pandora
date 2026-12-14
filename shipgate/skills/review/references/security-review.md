@@ -27,8 +27,19 @@ command then reviews no code and reports no finding. So the pass runs twice:
    that commit before the push.
 4. **Ask the gates in that order.** Before the commit, ask the commit go only. Ask the
    publish go after the built-in run on the commit has recorded a ready verdict. A publish
-   go covers the push until the next `task-done`, so a go asked earlier would let the push
-   pass a later finding.
+   go covers the push until the next `task-done`, so a go asked earlier would cover the push
+   past a later finding, unless the briefed-pass hold below holds it.
+
+**The briefed-pass hold.** When a stream records a briefed pass, the command gate holds its
+push and its MR/PR creation until a ready built-in verdict is newer than its last
+`task-done`, also with the user's publish go. `mr-opened` is refused too, also with
+`--force`. Each fix round ends with a `task-done`, so each fix round owes a new built-in run
+on its commit. Only the user waives a skipped built-in run, with a security-review waiver:
+"Publish without the built-in review" in the shipgate-hud publish dialog, or their own `!`
+command, which the hold prints. Never record a go or a waiver on the user's behalf. No waiver
+ends a `not-ready` verdict or a built-in finding: a built-in `not-ready` verdict voids every
+waiver until a newer ready built-in verdict is on record. A false positive is closed in a new
+ready verdict that rejects the finding.
 
 Each verdict names the security review it rests on, in `security_review` (form: the record
 file that `SKILL.md`'s **Standing rules** name).

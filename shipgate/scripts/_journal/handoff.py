@@ -27,6 +27,7 @@ from .lead import ChildSummary, lead_counts, lead_summaries, LeadCounts, Waiting
 from .screens import task_screen_state
 from .status import _every_work_stream, _render_decision
 from .position import build_position, PositionDoc, PositionTask
+from .gates import security_hold_text
 
 
 # --------------------------------------------------------------------------
@@ -237,8 +238,11 @@ def _open_gates(events: Sequence[Event], position: PositionDoc,
     if verify is not None and verify["outcome"] == "fail":
         gates.append(f"last verify failed ({_short_ts(verify['at'])})")
     publish = position["publish"]
+    reason = publish.get("reason") if publish["kind"] == "held" else None
     if publish["kind"] == "authorized":
         gates.append(f"publish authorized by {publish['by']} (seq {publish['seq']})")
+    elif reason is not None:
+        gates.append("publish " + security_hold_text(reason))
     else:
         gates.append(
             "publish held: an MR/PR needs a ready review-verdict or the user's own "

@@ -1009,5 +1009,114 @@ class TestContractPositionPins(ContractJournal, unittest.TestCase):
                                  POSITION_PINS[name])
 
 
+
+class BriefedPassRows:
+    """#58: a stream's rows for the briefed-pass hold, appended through the CLI. Row 1
+    to 3 are a flow start, a passing verify-run and a task-done."""
+
+    S = "feature/demo"
+    BUILTIN = {"kind": "builtin", "ref": "abc1234", "files": 3}
+
+    def start(self):
+        self.tasks = 1
+        self.append_event(self.S, "flow-started", {"request": "x"})
+        self.verify()
+        self.append_event(self.S, "task-done", {"task_id": "T001"})
+
+    def verify(self):
+        self.append_event(self.S, "verify-run", {
+            "commands": [{"cmd": "make test", "exit": 0}], "outcome": "pass",
+            "task_ids": [f"T{self.tasks:03d}"]})
+
+    def verdict(self, verdict, kind):
+        if verdict == "ready":
+            self.verify()
+        review = self.BUILTIN if kind == "builtin" else {"kind": kind, "files": 3}
+        self.append_event(self.S, "review-verdict",
+                          {"verdict": verdict, "security_review": review})
+
+    def go(self):
+        self.append_event(self.S, "gate-decision", {
+            "gate": "publish", "question": "q", "decision": "publish", "mode": "ask",
+            "raised_by": "user", "source": "dialog"}, "--actor", "user")
+
+    def fix(self):
+        self.tasks += 1
+        self.verify()
+        self.append_event(self.S, "task-done", {"task_id": f"T{self.tasks:03d}"})
+
+    def hold(self, reason):
+        """The rows of each hold: ``security-review``, ``not-ready``, ``builtin-finding``."""
+        self.verdict("ready", "briefed")
+        if reason == "not-ready":
+            self.verdict("ready", "builtin")
+            self.go()
+            self.verdict("not-ready", "builtin")
+        elif reason == "builtin-finding":
+            self.verdict("ready", "builtin")
+            self.verdict("not-ready", "builtin")
+            self.fix()
+            self.go()
+
+
+class TestPositionNamesTheBriefedPassHold(BriefedPassRows, JournalTestCase):
+    """#58 T014 (FR-012, FR-021): `position`'s text names each briefed-pass hold and its
+    way forward on one line; a held publish with no reason prints 0.60.0's line."""
+
+    NEVER = "Never record a go or a waiver on the user's behalf."
+    LINES = {
+        "security-review": (
+            "  publish      : held (security-review): waits for a built-in "
+            "/security-review on the commit, or the user's waiver. " + NEVER),
+        "not-ready": (
+            "  publish      : held (not-ready): waits for a fix round or a ready verdict "
+            "that rejects the finding; no waiver. " + NEVER),
+        "builtin-finding": (
+            "  publish      : held (builtin-finding): waits for a ready built-in "
+            "/security-review on the fix commit; no waiver. " + NEVER),
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.start()
+
+    def publish_line(self):
+        proc = self.journal("--db", self.db, "position", "--stream", self.S, rc=OK)
+        return next(line for line in proc.stdout.splitlines()
+                    if line.startswith("  publish      :"))
+
+    def publish_json(self):
+        proc = self.journal("--db", self.db, "position", "--stream", self.S, "--json",
+                            rc=OK)
+        return json.loads(proc.stdout)["publish"]
+
+    def fresh_journal(self, name):
+        self.db = self.root / f"{name}.db"
+        self.init_db()
+        self.start()
+
+    def test_each_hold_prints_its_line(self):
+        for reason, line in self.LINES.items():
+            with self.subTest(reason=reason):
+                self.fresh_journal(reason)
+                self.hold(reason)
+                self.assertEqual(self.publish_json(), {"kind": "held", "reason": reason})
+                self.assertEqual(self.publish_line(), line)
+
+    def test_a_held_publish_with_no_reason_prints_the_old_line(self):
+        self.assertEqual(self.publish_line(), "  publish      : held")
+        self.verdict("not-ready", "briefed")
+        self.assertEqual(self.publish_json(), {"kind": "held"})
+        self.assertEqual(self.publish_line(), "  publish      : held")
+
+    def test_a_ready_built_in_verdict_prints_the_old_authorized_line(self):
+        self.verdict("ready", "briefed")
+        self.verdict("ready", "builtin")
+        seq = self.events(self.S)[-1]["seq"]
+        self.assertEqual(self.publish_line(),
+                         f"  publish      : authorized by review-verdict (seq {seq})")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

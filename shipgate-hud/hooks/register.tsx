@@ -73,6 +73,7 @@ import {
   type PublishCommands,
   type PublishTarget,
   type TargetBinding,
+  type Waiver,
   approvalArgs,
   approvalEnv,
   approvalsOf,
@@ -83,6 +84,8 @@ import {
   holdQuestion,
   publishCommandOf,
   scanCommand,
+  waiverArgs,
+  waiversOf,
 } from './publish'
 import {
   EMPTY_REVIEW,
@@ -1309,7 +1312,7 @@ function vetoText(position: Position, decision: Decision): string {
     `The user pressed Veto in the shipgate HUD on ${place} in stream ${position.stream} ` +
     `(${gate}, recorded ${decision.at}; raised by the orchestrator in executive mode). ` +
     `Read that decision from the journal (journal.py position --json lists the stream's decisions by seq), revisit it with the user — the alternatives and what ` +
-    `changes — and record a deviation event once you agree.`
+    `changes — and record a deviation with \`kind: veto\` once you agree.`
   )
 }
 
@@ -1718,7 +1721,9 @@ async function gateInputsOf($: Engine, scan: CommandScan): Promise<GateInputs> {
 /**
  * Held means asked: the dialog shows `holdQuestion`, which names every held command of the
  * line, so one answer covers the whole line on informed consent. It offers `Refuse` and
- * `Let it through once`, and `Approve publishing` when a hold names a stream (`holdOptions`).
+ * `Let it through once`, then at most one recording answer: `Approve publishing` when a hold
+ * names a stream that lacks review, or `Publish without the built-in review` when every hold
+ * is a security-review hold (`holdOptions`).
  * A dismissed dialog, a -p run or an engine with no dialog refuses.
  */
 async function askToPass($: Engine, holds: Holds): Promise<HoldAnswer> {
@@ -1761,7 +1766,38 @@ async function recordApprovals($: Engine, holds: Holds): Promise<void> {
   if (recorded.some(Boolean)) await refresh($)
 }
 
-/** Lets a held line through on the person's answer: "Let it through once" records nothing; "Approve publishing" records first. */
+/**
+ * Records one waiver (HUD ADR 0005, amendment B3), the twin of `recordApproval`: `journal.py
+ * append` of the user's waiver of the built-in review on its stream, in the project root, the
+ * args as a list, the session variable set as an approval sets it (`approvalEnv`). True when
+ * journal.py exited 0; any failure is false, never thrown.
+ */
+async function recordWaiver($: Engine, path: string, waiver: Waiver): Promise<boolean> {
+  const env = approvalEnv(await sessionIdOf($))
+  const ran = await settle(() =>
+    $.process.run(['python3', path, ...waiverArgs(waiver)], {
+      timeoutMs: 10_000,
+      env,
+      ...(projectRoot === null ? {} : { cwd: projectRoot }),
+    }),
+  )
+  return ran.ok && ran.value.exitCode === 0
+}
+
+/**
+ * "Publish without the built-in review": one waiver per security-review stream, in textual
+ * order, with the journal.py the gate read the line with. Then a refresh when one was
+ * recorded. A failed record is not retried: the line passes all the same (FR-016).
+ */
+async function recordWaivers($: Engine, holds: Holds): Promise<void> {
+  const found = script
+  if (found.kind !== 'Found') return
+  const recorded: boolean[] = []
+  for (const waiver of waiversOf(holds)) recorded.push(await recordWaiver($, found.path, waiver))
+  if (recorded.some(Boolean)) await refresh($)
+}
+
+/** Lets a held line through on the person's answer: "Let it through once" records nothing; "Approve publishing" and "Publish without the built-in review" record first. */
 async function passesOn($: Engine, holds: Holds, answer: HoldAnswer): Promise<boolean> {
   switch (answer) {
     case 'Refuse':
@@ -1770,6 +1806,9 @@ async function passesOn($: Engine, holds: Holds, answer: HoldAnswer): Promise<bo
       return true
     case 'Approve':
       await recordApprovals($, holds)
+      return true
+    case 'Waive':
+      await recordWaivers($, holds)
       return true
     default:
       return absurd(answer)

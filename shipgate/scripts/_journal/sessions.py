@@ -7,8 +7,8 @@ import sqlite3
 from typing import Any, Dict, Optional
 
 from .vocab import (
-    ACTOR_ROLES, RECORDED_BY_KEY, RECORDED_BY_ROLES, SESSION_ENV, SESSIONLESS_ROLES,
-    UsageError,
+    ACTOR_ROLES, RECORDED_BY_KEY, RECORDED_BY_ROLES, SECURITY_REVIEW_GATE, SESSION_ENV,
+    SESSIONLESS_ROLES, TERMINAL_TYPES, UsageError,
 )
 from .store import Event
 
@@ -116,14 +116,21 @@ NON_BINDING_TYPES = frozenset({"go-requested", "reply-witnessed"})
 NON_BINDING_MARKERS = frozenset({"question", "prompt", RETIRED_READ_MARKER})
 
 
+# A close-out answer and the user's waiver drive no stream (ADR 0056 amendment A1).
+NON_BINDING_GATES = frozenset({"close-out", SECURITY_REVIEW_GATE})
+
+
 def binds_session(event: Event) -> bool:
-    """False for a row of the approval path, which binds no session (ADR 0023 §13)."""
-    if event.type in NON_BINDING_TYPES:
+    """False for a row of the approval path (ADR 0023 §13), and for a close-out answer,
+    a waiver and a row that ends a stream (ADR 0056 amendment A1)."""
+    if event.type in NON_BINDING_TYPES or event.type in TERMINAL_TYPES:
         return False
-    return not (
-        event.type == "gate-decision"
-        and event.data.get("source") in NON_BINDING_MARKERS
-    )
+    if event.type != "gate-decision":
+        return True
+    gate = event.data.get("gate")
+    if isinstance(gate, str) and gate.strip().casefold() in NON_BINDING_GATES:
+        return False
+    return event.data.get("source") not in NON_BINDING_MARKERS
 
 
 def request_session(event: Event) -> Optional[str]:
@@ -148,6 +155,11 @@ def event_session(event: Event) -> Optional[str]:
     ``question``, ``prompt`` or 0.28.0's ``read``. A lead that asks the user about five
     streams drives none of them, so ``session_stream``, ``check`` and ``stats`` skip these
     rows. ``request_session`` and ``writer_session`` still read who wrote them.
+
+    A ``gate-decision`` at the gate ``close-out`` or ``security-review`` (trimmed, any
+    case), a ``flow-completed`` and a ``flow-abandoned`` belong to no session either (ADR
+    0056 amendment A): a lead that records the user's close-out answer on a child, or
+    ends the child, stays bound to its lead stream.
     """
     if not binds_session(event):
         return None

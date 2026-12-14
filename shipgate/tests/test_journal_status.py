@@ -2148,6 +2148,138 @@ class TestLeadMatch(_StreamRows, JournalTestCase):
                       lines)
 
 
+class TestCloseOutBindsNoSession(_StreamRows, JournalTestCase):
+    """#58 T008 (FR-013, SC-006, ADR 0056 amendment A): a close-out answer, a waiver, a
+    ``flow-completed`` and a ``flow-abandoned`` bind no session, so a lead stays bound to
+    its lead stream through a close-out. Each test imports its rows, as ``TestLeadMatch``
+    does, so each row keeps the actor and the order the test gives it."""
+
+    LEAD = TestLeadMatch.LEAD
+    CHILD = TestLeadMatch.CHILD
+    ME = TestLeadMatch.ME
+    CLOSE_OUT = {"gate": "close-out", "question": "which close-out steps?",
+                 "decision": "1, 2", "mode": "ask", "raised_by": "user"}
+    WAIVER = {"gate": "security-review", "question": "publish feature/child without the "
+              "built-in /security-review", "decision": "waived", "mode": "ask",
+              "raised_by": "user"}
+
+    def setUp(self):
+        super().setUp()
+        self.rows = []
+        self.loaded = False
+
+    add = TestLeadMatch.add
+    lead = TestLeadMatch.lead
+    child = TestLeadMatch.child
+    ensure_loaded = TestLeadMatch.ensure_loaded
+    status = TestLeadMatch.status
+
+    def bound(self, session=None):
+        status = self.status("--session", session or self.ME)
+        return status["session_match"], status["lead_match"]
+
+    def close_out(self, gate="close-out"):
+        """The lead records the user's close-out answer on the child (ADR 0056 A)."""
+        self.add(self.CHILD, "gate-decision",
+                 dict(self.CLOSE_OUT, gate=gate, recorded_by=self.ME), "user")
+
+    def test_a_close_out_row_on_a_finished_child_leaves_the_lead_bound(self):
+        self.child()
+        self.lead()
+        self.add(self.CHILD, "flow-completed", {}, "orchestrator@child-1")
+        self.close_out()
+        self.assertEqual(self.bound(), (self.LEAD, None))
+
+    def test_the_leads_flow_completed_on_the_child_leaves_the_lead_bound(self):
+        self.child()
+        self.lead()
+        self.close_out()
+        self.add(self.CHILD, "flow-completed", {})
+        self.assertEqual(self.bound(), (self.LEAD, None))
+
+    def test_a_close_out_row_on_a_live_child_leaves_the_lead_bound(self):
+        """The 8 windows of the replay: the child's own flow-completed came later."""
+        self.child()
+        self.lead()
+        self.close_out()
+        self.assertEqual(self.bound(), (self.LEAD, None))
+
+    def test_the_close_out_gate_is_read_trimmed_and_in_any_case(self):
+        self.child()
+        self.lead()
+        self.close_out(gate=" Close-Out\n")
+        self.assertEqual(self.bound(), (self.LEAD, None))
+
+    def waiver_binds(self, source):
+        self.child()
+        self.lead()
+        data = dict(self.WAIVER, recorded_by=self.ME)
+        if source is not None:
+            data["source"] = source
+        self.add(self.CHILD, "gate-decision", data, "user")
+        return self.bound()
+
+    def test_a_dialog_waiver_binds_no_session(self):
+        self.assertEqual(self.waiver_binds("dialog"), (self.LEAD, None))
+
+    def test_a_shell_waiver_binds_no_session(self):
+        self.assertEqual(self.waiver_binds("shell"), (self.LEAD, None))
+
+    def test_an_unmarked_waiver_binds_no_session(self):
+        self.assertEqual(self.waiver_binds(None), (self.LEAD, None))
+
+    def test_a_flow_abandoned_binds_no_session(self):
+        self.child()
+        self.lead()
+        self.add(self.CHILD, "flow-abandoned", {"reason": "dropped"})
+        self.assertEqual(self.bound(), (self.LEAD, None))
+
+    def test_a_childs_own_flow_completed_binds_as_before(self):
+        """Its newest binding row is still on the finished stream, which binds nothing."""
+        self.add("feature/other", "flow-started", {"request": "an earlier build"},
+                 "orchestrator@child-1")
+        self.child()
+        self.add(self.CHILD, "flow-completed", {}, "orchestrator@child-1")
+        self.assertEqual(self.bound("child-1"), (None, None))
+
+    def test_another_gate_decision_still_binds(self):
+        self.child()
+        self.lead()
+        self.add(self.CHILD, "gate-decision",
+                 dict(TestLeadMatch.RELAYED, recorded_by=self.ME), "user")
+        self.assertEqual(self.bound(), (self.CHILD, self.LEAD))
+
+    def test_last_writer_skips_the_four_rows(self):
+        self.child()
+        self.add(self.CHILD, "gate-decision", dict(self.CLOSE_OUT, recorded_by=self.ME),
+                 "user")
+        self.add(self.CHILD, "gate-decision",
+                 dict(self.WAIVER, source="dialog", recorded_by=self.ME), "user")
+        self.add(self.CHILD, "flow-abandoned", {"reason": "dropped"})
+        self.add(self.CHILD, "flow-completed", {})
+        entry = next(f for f in self.status("--all")["features"]
+                     if f["stream"] == self.CHILD)
+        self.assertEqual(entry["last_writer"]["session"], "child-1")
+
+    def test_binds_session_reads_the_gate_as_a_string(self):
+        journal = load_journal_module()
+
+        def binds(etype, data):
+            return journal.binds_session(journal.Event(
+                seq=1, stream="feature/x", version=1, type=etype, data=data,
+                ts="2026-10-01T09:00:00+00:00", actor="user"))
+
+        for gate in ("close-out", " Close-Out ", "security-review", "SECURITY-REVIEW\t"):
+            with self.subTest(gate=gate):
+                self.assertFalse(binds("gate-decision", {"gate": gate}))
+        for gate in (["close-out"], None, 1, "publish", "close-out now"):
+            with self.subTest(gate=gate):
+                self.assertTrue(binds("gate-decision", {"gate": gate}))
+        self.assertFalse(binds("flow-completed", {}))
+        self.assertFalse(binds("flow-abandoned", {}))
+        self.assertTrue(binds("phase-entered", {"phase": "review"}))
+
+
 class TestOwnershipMark(JournalTestCase):
     """T004, FR-007, FR-008, SC-009: a stream another session wrote in the last 30
     minutes carries a mark; `status --json` gives each stream its last writer and PR."""

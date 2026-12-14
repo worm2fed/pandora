@@ -4,9 +4,12 @@ import {
   APPROVE,
   ONCE,
   REFUSE,
+  WAIVE,
   approvalArgs,
   approvalData,
   approvalsOf,
+  canApprove,
+  canWaive,
   denyReason,
   gateVerdict,
   holdAnswerOf,
@@ -15,6 +18,11 @@ import {
   holdReason,
   publishCommandOf,
   scanCommand,
+  unreviewedStreams,
+  waivedStreams,
+  waiverArgs,
+  waiverData,
+  waiversOf,
   type CommandDir,
   type CommandScan,
   type BoundStream,
@@ -29,7 +37,9 @@ import {
 } from '../hooks/publish'
 import { branchName, eventSeq, failureText, isoTime, streamName } from '../hooks/journal'
 import type { PublishAuthorization, ReadFailure, RunFailure, StreamName } from '../types'
+import type { PublishHoldReason } from '../types'
 import { bool, forAll, listOf, pick, type Gen } from './arbitrary'
+import { int } from './arbitrary'
 
 /** A fixture value from a smart constructor: a null is a broken fixture, not a case. */
 const must = <A>(value: A | null): A => {
@@ -818,7 +828,7 @@ describe('holdReason and denyReason', () => {
 
   // R2-N1: one "Let it through once" passes the whole line, so the dialog and the deny name every held command.
   const NEEDS =
-    'Publishing needs a `review-verdict` with `verdict: ready`, or the user\'s approval: a `gate-decision` with `gate: publish`, `raised_by: user`, `decision: publish` and the marker `source: dialog` or `source: shell`, recorded after the last `task-done`.'
+    'Publishing needs a `review-verdict` with `verdict: ready` that is the newest verdict since the last `task-done` (a forced one does not count), or the user\'s approval: a `gate-decision` with `gate: publish`, `raised_by: user`, `decision: publish` and the marker `source: dialog` or `source: shell`, recorded after the last `task-done`.'
   const ASK_USER =
     'or stop and ask the user: only they approve a publish, with "Approve publishing" in the dialog this gate shows (it records the `gate-decision` with `source: dialog`) or with their own `!` command (`source: shell`); that approval is never recorded on their behalf. Then run the command again.'
 
@@ -1186,5 +1196,510 @@ describe('gateVerdict: the lead hold (HUD ADR 0005, amendment A)', () => {
       expect(question).toContain('A lead stream takes no go')
       expect(question).toContain(`"${APPROVE}" records your approval on stream feature/other;`)
     })
+  })
+})
+
+// #58, HUD ADR 0005 amendment B: a stream that records a briefed security pass holds with its own kind
+describe('gateVerdict: the security-review, not-ready and finding holds (#58, HUD ADR 0005 amendment B)', () => {
+  const TARGET = must(streamName('feature/target'))
+  const BOUND = must(streamName('feature/bound'))
+  const OTHER = must(streamName('feature/other'))
+  const BRANCH = must(branchName('feature/target'))
+  const OTHER_BRANCH = must(branchName('feature/other'))
+  const AUTHORIZED: PublishAuthorization = { kind: 'authorized', by: 'gate-decision', seq: must(eventSeq(9)), at: must(isoTime('2026-12-14T10:00:00Z')) }
+  const HELD: PublishAuthorization = { kind: 'held' }
+  const held = (reason: PublishHoldReason): PublishAuthorization => ({ kind: 'held', reason })
+  const FAILED: RunFailure = { kind: 'Exited', exitCode: 1, stderr: 'database is locked' }
+  const REASONS: readonly (readonly [PublishHoldReason, Hold['kind']])[] = [
+    ['security-review', 'SecurityReview'],
+    ['not-ready', 'NotReady'],
+    ['builtin-finding', 'BuiltinFinding'],
+  ]
+  const heads: readonly PublishHead[] = ['git push', 'gh pr create', 'glab mr create']
+
+  for (const head of heads) {
+    const command: PublishCommand = { head, dir: { kind: 'Shell' }, ref: { kind: 'Head' } }
+    for (const [reason, kind] of REASONS) {
+      test(`${head}: a target held with "${reason}" → Hold ${kind}, whatever the bound`, async () => {
+        for (const bound of [{ kind: 'None' }, { kind: 'Stream', stream: BOUND, publish: AUTHORIZED }, { kind: 'Unknown', failure: FAILED }] as const) {
+          expect(gateVerdict({ kind: 'Target', targets: [{ command, target: { kind: 'Stream', branch: BRANCH, stream: TARGET, publish: held(reason) } }], bound })).toEqual({
+            kind: 'Hold',
+            holds: [{ kind, head, stream: TARGET }],
+          })
+        }
+      })
+      test(`${head}: a target with no stream falls back to a bound stream held with "${reason}" → Hold ${kind}`, async () => {
+        for (const target of [{ kind: 'NoStream', branch: BRANCH }, { kind: 'Unresolved', why: '`--all` pushes every branch' }] as const) {
+          expect(gateVerdict({ kind: 'Target', targets: [{ command, target }], bound: { kind: 'Stream', stream: BOUND, publish: held(reason) } })).toEqual({
+            kind: 'Hold',
+            holds: [{ kind, head, stream: BOUND }],
+          })
+        }
+      })
+    }
+    test(`${head}: a held stream with no reason (a shipgate older than 0.61.0) holds Unreviewed, as in 0.14.2`, async () => {
+      expect(gateVerdict({ kind: 'Target', targets: [{ command, target: { kind: 'Stream', branch: BRANCH, stream: TARGET, publish: HELD } }], bound: { kind: 'None' } })).toEqual({
+        kind: 'Hold',
+        holds: [{ kind: 'Unreviewed', head, stream: TARGET }],
+      })
+    })
+  }
+
+  test('a lead stream holds with the lead hold, whatever its reason: the lead hold comes first (amendment B6)', async () => {
+    const command: PublishCommand = { head: 'git push', dir: { kind: 'Shell' }, ref: { kind: 'Head' } }
+    expect(gateVerdict({ kind: 'Target', targets: [{ command, target: { kind: 'LeadStream', branch: BRANCH, stream: TARGET } }], bound: { kind: 'Stream', stream: BOUND, publish: held('security-review') } })).toEqual({
+      kind: 'Hold',
+      holds: [{ kind: 'LeadStream', head: 'git push', stream: TARGET, via: 'Target' }],
+    })
+  })
+
+  // FR-021 (c): adding a reason to a held stream never turns a hold into a pass. Generated lines
+  // of one to three publish commands over held, authorized, unread, lead and streamless targets.
+  describe('the flip law: a reason on a held stream never turns a hold into a pass, and never adds a recording answer', () => {
+    const push: PublishCommand = { head: 'git push', dir: { kind: 'Shell' }, ref: { kind: 'Head' } }
+    const pr: PublishCommand = { head: 'gh pr create', dir: { kind: 'Shell' }, ref: { kind: 'Branch', name: 'feature/other' } }
+    const genTarget: Gen<TargetBinding> = pick<TargetBinding>([
+      { kind: 'Stream', branch: BRANCH, stream: TARGET, publish: HELD },
+      { kind: 'Stream', branch: BRANCH, stream: TARGET, publish: AUTHORIZED },
+      { kind: 'Stream', branch: OTHER_BRANCH, stream: OTHER, publish: HELD },
+      { kind: 'Stream', branch: OTHER_BRANCH, stream: OTHER, publish: AUTHORIZED },
+      { kind: 'NoStream', branch: BRANCH },
+      { kind: 'Unresolved', why: '`--tags` pushes every tag' },
+      { kind: 'Unknown', failure: FAILED },
+      { kind: 'LeadStream', branch: OTHER_BRANCH, stream: OTHER },
+    ])
+    const genBound: Gen<BoundStream> = pick<BoundStream>([
+      { kind: 'Stream', stream: BOUND, publish: HELD },
+      { kind: 'Stream', stream: BOUND, publish: AUTHORIZED },
+      { kind: 'None' },
+      { kind: 'Unknown', failure: FAILED },
+      { kind: 'LeadStream', stream: BOUND },
+    ])
+    const genReason: Gen<PublishHoldReason | null> = pick<PublishHoldReason | null>([null, 'security-review', 'not-ready', 'builtin-finding'])
+    interface FlipCase {
+      readonly line: GateInputs
+      readonly reasons: Readonly<Record<string, PublishHoldReason | null>>
+    }
+    const genCase: Gen<FlipCase> = rng => {
+      const [first, ...rest] = listOf(genTarget, 1, 3)(rng)
+      const line: GateInputs = {
+        kind: 'Target',
+        targets: [{ command: push, target: first ?? { kind: 'NoStream', branch: BRANCH } }, ...rest.map((target, index) => ({ command: index % 2 === 0 ? pr : push, target }))],
+        bound: genBound(rng),
+      }
+      return { line, reasons: { [TARGET]: genReason(rng), [OTHER]: genReason(rng), [BOUND]: genReason(rng) } }
+    }
+    const withReason = (publish: PublishAuthorization, reason: PublishHoldReason | null | undefined): PublishAuthorization =>
+      publish.kind === 'held' && reason !== null && reason !== undefined ? { kind: 'held', reason } : publish
+    const reasoned = ({ line, reasons }: FlipCase): GateInputs => {
+      if (line.kind !== 'Target') return line
+      const target = (binding: TargetBinding): TargetBinding => (binding.kind === 'Stream' ? { ...binding, publish: withReason(binding.publish, reasons[binding.stream]) } : binding)
+      const bound: BoundStream = line.bound.kind === 'Stream' ? { ...line.bound, publish: withReason(line.bound.publish, reasons[line.bound.stream]) } : line.bound
+      const [first, ...rest] = line.targets
+      return { kind: 'Target', targets: [{ ...first, target: target(first.target) }, ...rest.map(one => ({ ...one, target: target(one.target) }))], bound }
+    }
+    const heldHeads = (verdict: GateVerdict): readonly string[] => (verdict.kind === 'Hold' ? verdict.holds.map(hold => hold.head) : [])
+
+    test('over 600 generated lines', async () => {
+      forAll(5801, 600, genCase, input => {
+        const before = gateVerdict(input.line)
+        const after = gateVerdict(reasoned(input))
+        const found: string[] = []
+        if (before.kind === 'Hold' && after.kind === 'Pass') found.push('a hold became a pass')
+        if (before.kind === 'Pass' && after.kind === 'Hold') found.push('a pass became a hold')
+        if (heldHeads(after).join() !== heldHeads(before).join()) found.push('the held commands changed')
+        if (after.kind === 'Hold' && holdOptions(after.holds).includes(APPROVE) && !(before.kind === 'Hold' && holdOptions(before.holds).includes(APPROVE))) found.push('"Approve publishing" was added')
+        expect(found).toEqual([])
+      })
+    })
+  })
+
+  // FR-015 (a), (b), (d): the options over generated hold lines
+  describe('the options laws over generated hold lines', () => {
+    const LEAD = must(streamName('lead/x'))
+    const genStream: Gen<StreamName> = pick<StreamName>([TARGET, OTHER, BOUND, LEAD])
+    const genHead: Gen<PublishHead> = pick<PublishHead>(['git push', 'gh pr create', 'glab mr create'])
+    const genHold: Gen<Hold> = rng => {
+      const head = genHead(rng)
+      const stream = genStream(rng)
+      switch (int(0, 6)(rng)) {
+        case 0:
+          return { kind: 'Unreviewed', head, stream }
+        case 1:
+        case 2:
+          return { kind: 'SecurityReview', head, stream }
+        case 3:
+          return { kind: 'NotReady', head, stream }
+        case 4:
+          return { kind: 'BuiltinFinding', head, stream }
+        case 5:
+          return { kind: 'LeadStream', head, stream: LEAD, via: bool(rng) ? 'Target' : 'Bound' }
+        default:
+          return { kind: 'Unreadable', head, failure: { kind: 'Cut' } }
+      }
+    }
+    const genHolds: Gen<readonly [Hold, ...Hold[]]> = rng => {
+      const [first, ...rest] = listOf(genHold, 1, 4)(rng)
+      return [first ?? { kind: 'SecurityReview', head: 'git push', stream: TARGET }, ...rest]
+    }
+    const isFinding = (hold: Hold): boolean => hold.kind === 'NotReady' || hold.kind === 'BuiltinFinding'
+    const leadStreams = (holds: readonly Hold[]): readonly StreamName[] => holds.flatMap(hold => (hold.kind === 'LeadStream' ? [hold.stream] : []))
+    const securityStreams = (holds: readonly Hold[]): readonly StreamName[] => [...new Set(holds.flatMap(hold => (hold.kind === 'SecurityReview' ? [hold.stream] : [])))]
+
+    test('over 1000 generated lines: at most one recording answer, none past a finding, none on a lead stream, the waiver only on a line of security-review holds', async () => {
+      forAll(5802, 1000, genHolds, holds => {
+        const options = holdOptions(holds)
+        const leads = leadStreams(holds)
+        const recorded = [...approvalsOf(holds).map(approval => approval.stream), ...waiversOf(holds).map(waiver => waiver.stream)]
+        const isAllSecurity = holds.every(hold => hold.kind === 'SecurityReview')
+        const found: string[] = []
+        if (options.includes(APPROVE) && options.includes(WAIVE)) found.push('(a) both recording answers are offered')
+        if (holds.some(isFinding) && (options.length !== 2 || approvalsOf(holds).length > 0 || waiversOf(holds).length > 0)) found.push('(b) a recording answer on a line that holds a finding')
+        if (holds.some(isFinding) && (holdAnswerOf(holds, APPROVE) !== 'Refuse' || holdAnswerOf(holds, WAIVE) !== 'Refuse')) found.push('(b) a typed recording label passes a line that holds a finding')
+        if (recorded.some(stream => leads.includes(stream))) found.push('(d) an answer records on a lead stream')
+        if (options.includes(WAIVE) !== isAllSecurity || canWaive(holds) !== isAllSecurity) found.push('the waiver is offered on a line that holds anything but the security review')
+        if (isAllSecurity && JSON.stringify(waivedStreams(holds)) !== JSON.stringify(securityStreams(holds))) found.push('the waiver does not record on each security-review stream, once, in order')
+        if (canApprove(holds) !== options.includes(APPROVE)) found.push('canApprove disagrees with the options')
+        if (holdAnswerOf(holds, WAIVE) === 'Waive' && !options.includes(WAIVE)) found.push('a waiver not offered was taken')
+        if (holdAnswerOf(holds, APPROVE) === 'Approve' && !options.includes(APPROVE)) found.push('an approval not offered was taken')
+        if (holdQuestion(holds).includes(WAIVE) && !options.includes(WAIVE) && !holds.some(hold => hold.kind === 'SecurityReview')) found.push('a line with no security-review hold names the waiver')
+        expect(found).toEqual([])
+      })
+    })
+  })
+
+  describe('the dialog', () => {
+    const SR_A: Hold = { kind: 'SecurityReview', head: 'git push', stream: TARGET }
+    const SR_A_PR: Hold = { kind: 'SecurityReview', head: 'gh pr create', stream: TARGET }
+    const SR_B: Hold = { kind: 'SecurityReview', head: 'git push', stream: OTHER }
+    const NR: Hold = { kind: 'NotReady', head: 'git push', stream: OTHER }
+    const BF: Hold = { kind: 'BuiltinFinding', head: 'gh pr create', stream: OTHER }
+    const UNREVIEWED: Hold = { kind: 'Unreviewed', head: 'gh pr create', stream: BOUND }
+    const CUT: Hold = { kind: 'Unreadable', head: 'git push', failure: { kind: 'Cut' } }
+    const LEAD_A: Hold = { kind: 'LeadStream', head: 'gh pr create', stream: TARGET, via: 'Target' }
+
+    test('a line of security-review holds offers the waiver, and the waiver label means Waive', async () => {
+      expect(holdOptions([SR_A])).toEqual([REFUSE, ONCE, WAIVE])
+      expect(holdOptions([SR_A, SR_B])).toEqual([REFUSE, ONCE, WAIVE])
+      expect(holdAnswerOf([SR_A], WAIVE)).toBe('Waive')
+      expect(holdAnswerOf([SR_A], APPROVE)).toBe('Refuse')
+      expect(holdAnswerOf([SR_A], 'publish without the built-in review')).toBe('Refuse')
+      expect(holdAnswerOf([SR_A], ONCE)).toBe('Once')
+      expect(canWaive([SR_A])).toBe(true)
+      expect(canApprove([SR_A])).toBe(false)
+    })
+
+    for (const [name, holds] of [
+      ['a not-ready line', [NR]],
+      ['a finding line', [BF]],
+      ['a security-review hold beside a not-ready hold', [SR_A, NR]],
+      ['a security-review hold beside a finding', [SR_A, BF]],
+      ['an unreviewed stream beside a not-ready hold', [UNREVIEWED, NR]],
+      ['an unreviewed stream beside a finding', [UNREVIEWED, BF]],
+      ['a security-review hold beside an unreadable journal', [SR_A, CUT]],
+      ['a security-review hold beside a lead hold on its stream', [SR_A, LEAD_A]],
+    ] as const) {
+      test(`${name}: Refuse and Let it through once only; both recording labels typed refuse; nothing recorded`, async () => {
+        expect(holdOptions(holds)).toEqual([REFUSE, ONCE])
+        expect(holdAnswerOf(holds, WAIVE)).toBe('Refuse')
+        expect(holdAnswerOf(holds, APPROVE)).toBe('Refuse')
+        expect(approvalsOf(holds)).toEqual([])
+        expect(waiversOf(holds)).toEqual([])
+        expect(holdQuestion(holds)).not.toContain(`"${APPROVE}" records`)
+        expect(holdQuestion(holds)).not.toContain(`"${WAIVE}" records`)
+      })
+    }
+
+    test('an unreviewed stream beside a security-review hold: "Approve publishing", which records on the unreviewed stream only; no waiver', async () => {
+      const holds = [SR_A, UNREVIEWED] as const
+      expect(holdOptions(holds)).toEqual([REFUSE, ONCE, APPROVE])
+      expect(approvalsOf(holds)).toEqual([{ stream: BOUND, heads: ['gh pr create'] }])
+      expect(holdAnswerOf(holds, WAIVE)).toBe('Refuse')
+      expect(holdAnswerOf(holds, APPROVE)).toBe('Approve')
+      expect(holdQuestion(holds)).toContain(`"${APPROVE}" records your approval on stream feature/bound and lets the whole line through this gate; it records no waiver for stream feature/target;`)
+      expect(holdQuestion(holds)).not.toContain(`"${WAIVE}" records`)
+    })
+
+    test('the readers with no exhaustive switch: unreviewedStreams and canApprove take no new kind as unreviewed', async () => {
+      expect(unreviewedStreams([SR_A, NR, BF, UNREVIEWED])).toEqual([BOUND])
+      expect(unreviewedStreams([SR_A, NR, BF])).toEqual([])
+      expect(canApprove([SR_A, NR, BF])).toBe(false)
+      expect(canApprove([UNREVIEWED, SR_A])).toBe(true)
+      expect(canApprove([UNREVIEWED, NR])).toBe(false)
+      expect(canApprove([UNREVIEWED, BF])).toBe(false)
+    })
+
+    test('one waiver per security-review stream, in line order; a stream held twice once, with both heads', async () => {
+      expect(waiversOf([SR_B, SR_A, SR_A_PR])).toEqual([
+        { stream: OTHER, heads: ['git push'] },
+        { stream: TARGET, heads: ['git push', 'gh pr create'] },
+      ])
+      expect(waivedStreams([SR_B, SR_A, SR_A_PR])).toEqual([OTHER, TARGET])
+    })
+
+    test('waivedStreams leaves out a stream a lead hold of the line names, and waiversOf records nothing on a line the waiver is not offered on', async () => {
+      expect(waivedStreams([SR_A, LEAD_A, SR_B])).toEqual([OTHER])
+      expect(waiversOf([SR_A, LEAD_A, SR_B])).toEqual([])
+      expect(waiversOf([SR_A, LEAD_A])).toEqual([])
+      expect(waiversOf([UNREVIEWED, CUT])).toEqual([])
+    })
+
+    test('the waiver record: exactly the payload of FR-016, on the stream, by the user, well under 1 KB', async () => {
+      const [waiver] = waiversOf([SR_A, SR_A_PR])
+      if (waiver === undefined) throw new Error('no waiver')
+      expect(JSON.parse(waiverData(waiver))).toEqual({
+        gate: 'security-review',
+        decision: 'waived',
+        raised_by: 'user',
+        mode: 'ask',
+        source: 'dialog',
+        question: 'git push and gh pr create without the built-in /security-review, from the shipgate-hud publish gate',
+      })
+      expect(Object.keys(JSON.parse(waiverData(waiver)))).toEqual(['gate', 'decision', 'raised_by', 'mode', 'source', 'question'])
+      expect(waiverArgs(waiver)).toEqual(['append', '--stream=feature/target', '--type', 'gate-decision', '--actor', 'user', '--data', waiverData(waiver)])
+      expect(waiverData(waiver).length).toBeLessThan(1024)
+    })
+
+    // F1: the stream rides in one argument, as shipgate's `_suggest` prints it, so a name that starts with `-` is never read as an option
+    test('the waiver args carry the stream as one `--stream=<name>` argument, also for a stream that starts with `-`', async () => {
+      const odd = must(streamName('-odd'))
+      const [waiver] = waiversOf([{ kind: 'SecurityReview', head: 'git push', stream: odd }])
+      if (waiver === undefined) throw new Error('no waiver')
+      expect(waiverArgs(waiver)).toEqual([
+        'append',
+        '--stream=-odd',
+        '--type',
+        'gate-decision',
+        '--actor',
+        'user',
+        '--data',
+        '{"gate":"security-review","decision":"waived","raised_by":"user","mode":"ask","source":"dialog","question":"git push without the built-in /security-review, from the shipgate-hud publish gate"}',
+      ])
+    })
+  })
+
+  // FR-017, FR-018: the texts
+  describe('the texts', () => {
+    const X = must(streamName('feature/x'))
+    const SR: Hold = { kind: 'SecurityReview', head: 'git push', stream: X }
+    const NR: Hold = { kind: 'NotReady', head: 'git push', stream: X }
+    const BF: Hold = { kind: 'BuiltinFinding', head: 'git push', stream: X }
+    const UNREVIEWED: Hold = { kind: 'Unreviewed', head: 'gh pr create', stream: OTHER }
+    const ONCE_ONLY = "passes this gate only: another gate may still hold the command."
+    /** Every backticked span of a text: a `!` command line would be one. */
+    const spans = (text: string): readonly string[] => [...text.matchAll(/`([^`]*)`/g)].map(found => found[1] ?? '')
+    /** No backticked span is a command line with a stream's name, and no `!` span is more than the `!` itself. */
+    const hasNoCommandLine = (text: string, name: string): boolean => spans(text).every(span => !span.includes(name) && (!span.includes('!') || span === '!'))
+
+    for (const [name, hold] of [
+      ['security-review', SR],
+      ['not-ready', NR],
+      ['finding', BF],
+    ] as const) {
+      test(`the ${name} hold: the question and the deny name the stream, the user's own \`!\` command and "Let it through once" for this gate only; no command line with the stream's name`, async () => {
+        for (const text of [holdQuestion([hold]), denyReason([hold])]) {
+          expect(text).toContain('stream feature/x')
+          expect(text).toContain("the user's own `!` command")
+          expect(text).toContain('"Let it through once"')
+          expect(text).toContain(ONCE_ONLY)
+          expect(text).toContain('briefed security pass')
+          expect(text).toContain('built-in `/security-review`')
+          expect(hasNoCommandLine(text, 'feature/x')).toBe(true)
+          expect(text).not.toContain('--stream')
+          expect(text).not.toMatch(/shipgate 0\./)
+        }
+        const deny = denyReason([hold])
+        expect(deny).toMatch(/never recorded on their behalf|Never record a go, a verdict or a waiver on their behalf/)
+        expect(deny).not.toContain(`"${APPROVE}" in the dialog`)
+      })
+    }
+
+    test('the security-review hold names the waiver label, the built-in run and the waiver it records; no MISSING approval', async () => {
+      const question = holdQuestion([SR])
+      expect(question).toContain(`"${WAIVE}" records your waiver of the built-in run on stream feature/x;`)
+      expect(question).not.toContain('No waiver')
+      const deny = denyReason([SR])
+      expect(deny).toContain(`"${WAIVE}" in the dialog this gate shows`)
+      expect(deny).toContain('`gate: security-review`')
+      expect(deny).toContain('"kind": "builtin"')
+      expect(deny).not.toContain('`gate: publish`')
+    })
+
+    for (const [name, hold, needs] of [
+      ['not-ready', NR, ['fix round', 'false positive', 'not-ready']],
+      ['finding', BF, ['fix commit', 'found something', 'false positive']],
+    ] as const) {
+      test(`the ${name} hold says no waiver applies, names its way forward, and holds no waiver label`, async () => {
+        for (const text of [holdQuestion([hold]), denyReason([hold])]) {
+          expect(text).toContain('No waiver applies')
+          for (const need of needs) expect(text).toContain(need)
+          expect(text).not.toContain(WAIVE)
+          expect(text).not.toContain(APPROVE)
+        }
+      })
+    }
+
+    test('FR-018: the unreviewed hold states the true condition: the newest verdict since the last task-done is ready, a forced one does not count, or the approval', async () => {
+      const text = holdReason([{ kind: 'Unreviewed', head: 'git push', stream: X }])
+      expect(text).toContain('a `review-verdict` with `verdict: ready` that is the newest verdict since the last `task-done` (a forced one does not count)')
+      expect(text).toContain("or the user's approval: a `gate-decision` with `gate: publish`")
+    })
+
+    test('the security-review hold reads in full as designed', async () => {
+      expect(holdQuestion([SR])).toBe(
+        'shipgate-hud holds `git push` for stream feature/x. Stream feature/x records a briefed security pass and no ready built-in `/security-review` verdict ' +
+          "since the last `task-done`. Publishing there needs that verdict, or the user's waiver of the built-in run: \"Publish without the built-in review\" in " +
+          "the dialog this gate shows, or the user's own `!` command. \"Publish without the built-in review\" records your waiver of the built-in run on stream " +
+          "feature/x; \"Let it through once\" records nothing and passes this gate only: another gate may still hold the command. " +
+          'Let it through?',
+      )
+    })
+
+    test('a mixed line: an unreviewed stream, a not-ready hold and a lead hold: each named with its way forward; MISSING for the unreviewed stream only; no recording answer', async () => {
+      const lead: Hold = { kind: 'LeadStream', head: 'glab mr create', stream: must(streamName('lead/x')), via: 'Bound' }
+      const holds = [UNREVIEWED, NR, lead] as const
+      expect(holdOptions(holds)).toEqual([REFUSE, ONCE])
+      for (const text of [holdQuestion(holds), denyReason(holds)]) {
+        expect(text).toContain('`gh pr create` for stream feature/other')
+        expect(text).toContain('`git push` for stream feature/x')
+        expect(text).toContain('`glab mr create` for stream lead/x, a lead stream')
+        expect(text).toContain('Publishing on stream feature/other needs a `review-verdict` with `verdict: ready`')
+        expect(text).toContain('No waiver applies')
+        expect(text).toContain('A lead stream takes no go')
+        expect(text).toContain(ONCE_ONLY)
+        expect(text).not.toContain(WAIVE)
+      }
+      const deny = denyReason(holds)
+      expect(deny).toContain('For stream feature/other, finish the review')
+      expect(deny).toContain('for stream feature/x, fix the finding in a fix round')
+      expect(deny).toContain('run the command in the checkout of the work stream it belongs to')
+      expect(deny).toContain('Never record a go, a verdict or a waiver on their behalf')
+    })
+
+    test('a line of two security-review streams and a finding: the deny lists each step for its streams', async () => {
+      const holds = [SR, { kind: 'SecurityReview', head: 'gh pr create', stream: OTHER }, { kind: 'BuiltinFinding', head: 'glab mr create', stream: BOUND }] as const
+      const deny = denyReason(holds)
+      expect(deny).toContain('For each of stream feature/x and stream feature/other, run the built-in `/security-review` on the commit')
+      expect(deny).toContain('for stream feature/bound, run the built-in `/security-review` on the fix commit')
+      expect(holdReason(holds)).toContain('Stream feature/x and stream feature/other each record a briefed security pass')
+      expect(holdReason(holds)).toContain(`the dialog this gate shows offers "${WAIVE}" only on a line held for the built-in review alone`)
+    })
+
+    test('a security-review hold on a stream a lead hold of the line names is named as the lead stream it is, and gets no waiver', async () => {
+      const name = must(streamName('lead/x'))
+      const holds = [{ kind: 'SecurityReview', head: 'git push', stream: name }, { kind: 'LeadStream', head: 'gh pr create', stream: name, via: 'Bound' }] as const
+      for (const text of [holdQuestion(holds), denyReason(holds)]) {
+        expect(text).toContain('`git push` for stream lead/x, a lead stream')
+        expect(text).not.toContain('Stream lead/x records a briefed security pass')
+      }
+      expect(waiversOf(holds)).toEqual([])
+    })
+  })
+})
+
+// The full texts of each new hold, one command each, and of a mixed line: a pin for review
+describe('the security texts in full (#58, FR-017)', () => {
+  const X = must(streamName('feature/x'))
+  const OTHER = must(streamName('feature/other'))
+  const SR: Hold = { kind: 'SecurityReview', head: 'git push', stream: X }
+  const NR: Hold = { kind: 'NotReady', head: 'git push', stream: X }
+  const BF: Hold = { kind: 'BuiltinFinding', head: 'git push', stream: X }
+  const UNREVIEWED: Hold = { kind: 'Unreviewed', head: 'gh pr create', stream: OTHER }
+
+  test('the security-review deny reads in full as designed', async () => {
+    expect(denyReason([SR])).toBe(
+      "shipgate-hud refused `git push` for stream feature/x. Stream feature/x records a briefed security pass and no ready built-in `/security-review` verdict since the last `task-done`. Publishing there needs that verdict, or the user's waiver of the built-in run: \"Publish without the built-in review\" in the dialog this gate shows, or the user's own `!` command. Run the built-in `/security-review` on the commit and record its verdict with `journal.py append --type review-verdict` and `\"security_review\": {\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}` (a finding is a not-ready verdict and a fix round), or stop and ask the user: only they waive the built-in run, with \"Publish without the built-in review\" in the dialog this gate shows (it records a `gate-decision` with `gate: security-review` and `source: dialog`) or with their own `!` command; a waiver or a go is never recorded on their behalf. Then run the command again. \"Let it through once\" in the dialog this gate shows passes this gate only: another gate may still hold the command.",
+    )
+  })
+
+  test('the not-ready question and deny read in full as designed', async () => {
+    expect(holdQuestion([NR])).toBe(
+      "shipgate-hud holds `git push` for stream feature/x. Stream feature/x records a briefed security pass, and its newest `review-verdict` since the last `task-done` is not-ready. No waiver applies: publishing there waits for a fix round (the fix, its `task-done`, the re-review and a new built-in `/security-review` run on the fix commit), or a new ready verdict that closes the finding as a false positive. The command still runs with the user's own `!` command. \"Let it through once\" records nothing and passes this gate only: another gate may still hold the command. Let it through?",
+    )
+    expect(denyReason([NR])).toBe(
+      "shipgate-hud refused `git push` for stream feature/x. Stream feature/x records a briefed security pass, and its newest `review-verdict` since the last `task-done` is not-ready. No waiver applies: publishing there waits for a fix round (the fix, its `task-done`, the re-review and a new built-in `/security-review` run on the fix commit), or a new ready verdict that closes the finding as a false positive. The command still runs with the user's own `!` command. Fix the finding in a fix round: the fix, its `task-done`, the re-review and the built-in `/security-review` on the fix commit; if the finding is a false positive, record a new ready verdict that closes it as rejected, or stop and ask the user. Never record a go, a verdict or a waiver on their behalf. \"Let it through once\" in the dialog this gate shows passes this gate only: another gate may still hold the command.",
+    )
+  })
+
+  test('the finding question and deny read in full as designed', async () => {
+    expect(holdQuestion([BF])).toBe(
+      "shipgate-hud holds `git push` for stream feature/x. Stream feature/x records a briefed security pass, and a built-in `/security-review` run found something and no ready built-in verdict came after it. No waiver applies: publishing there waits for a ready built-in `/security-review` run on the fix commit; a false positive is closed as rejected in that ready verdict. The command still runs with the user's own `!` command. \"Let it through once\" records nothing and passes this gate only: another gate may still hold the command. Let it through?",
+    )
+    expect(denyReason([BF])).toBe(
+      "shipgate-hud refused `git push` for stream feature/x. Stream feature/x records a briefed security pass, and a built-in `/security-review` run found something and no ready built-in verdict came after it. No waiver applies: publishing there waits for a ready built-in `/security-review` run on the fix commit; a false positive is closed as rejected in that ready verdict. The command still runs with the user's own `!` command. Run the built-in `/security-review` on the fix commit and record its ready verdict with `\"security_review\": {\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}`; if its finding is a false positive, close it as rejected in that ready verdict, or stop and ask the user. Never record a go, a verdict or a waiver on their behalf. \"Let it through once\" in the dialog this gate shows passes this gate only: another gate may still hold the command.",
+    )
+  })
+
+  test('a mixed line of an unreviewed stream and a security-review hold: the question and the deny in full; "Approve publishing" only', async () => {
+    expect(holdOptions([UNREVIEWED, SR])).toEqual([REFUSE, ONCE, APPROVE])
+    expect(holdQuestion([UNREVIEWED, SR])).toBe(
+      "shipgate-hud holds this line: `gh pr create` for stream feature/other; `git push` for stream feature/x. Publishing on stream feature/other needs a `review-verdict` with `verdict: ready` that is the newest verdict since the last `task-done` (a forced one does not count), or the user's approval: a `gate-decision` with `gate: publish`, `raised_by: user`, `decision: publish` and the marker `source: dialog` or `source: shell`, recorded after the last `task-done`. Stream feature/x records a briefed security pass and no ready built-in `/security-review` verdict since the last `task-done`. Publishing there needs that verdict, or the user's waiver of the built-in run: the user's own `!` command; the dialog this gate shows offers \"Publish without the built-in review\" only on a line held for the built-in review alone. \"Approve publishing\" records your approval on stream feature/other and lets the whole line through this gate; it records no waiver for stream feature/x; \"Let it through once\" records nothing and passes this gate only: another gate may still hold the command. Let it through?",
+    )
+    expect(denyReason([UNREVIEWED, SR])).toBe(
+      "shipgate-hud refused this line: `gh pr create` for stream feature/other; `git push` for stream feature/x. Publishing on stream feature/other needs a `review-verdict` with `verdict: ready` that is the newest verdict since the last `task-done` (a forced one does not count), or the user's approval: a `gate-decision` with `gate: publish`, `raised_by: user`, `decision: publish` and the marker `source: dialog` or `source: shell`, recorded after the last `task-done`. Stream feature/x records a briefed security pass and no ready built-in `/security-review` verdict since the last `task-done`. Publishing there needs that verdict, or the user's waiver of the built-in run: the user's own `!` command; the dialog this gate shows offers \"Publish without the built-in review\" only on a line held for the built-in review alone. For stream feature/other, finish the review and record its verdict with `journal.py append --type review-verdict` (`verdict: ready`); for stream feature/x, run the built-in `/security-review` on the commit and record its verdict with `journal.py append --type review-verdict` and `\"security_review\": {\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}` (a finding is a not-ready verdict and a fix round), or stop and ask the user: only they approve a publish, with \"Approve publishing\" in the dialog this gate shows (it records the `gate-decision` with `source: dialog`) or with their own `!` command (`source: shell`); that approval is never recorded on their behalf. Then run the command again. A waiver is never recorded on their behalf either. \"Let it through once\" in the dialog this gate shows passes this gate only: another gate may still hold the command.",
+    )
+  })
+})
+
+// The lead's rule: a hold text never promises another gate's verdict, and says "passes this gate only" at most once
+describe('the security texts promise nothing about another gate (#58)', () => {
+  const X = must(streamName('feature/x'))
+  const OTHER = must(streamName('feature/other'))
+  const LEAD = must(streamName('lead/x'))
+  const ONLY = 'passes this gate only'
+  const count = (text: string, part: string): number => text.split(part).length - 1
+  const lines: readonly (readonly [string, readonly [Hold, ...Hold[]]])[] = [
+    ['a security-review line', [{ kind: 'SecurityReview', head: 'git push', stream: X }]],
+    ['a not-ready line', [{ kind: 'NotReady', head: 'git push', stream: X }]],
+    ['a finding line', [{ kind: 'BuiltinFinding', head: 'git push', stream: X }]],
+    ['a security-review hold beside a stream that lacks review', [{ kind: 'Unreviewed', head: 'gh pr create', stream: OTHER }, { kind: 'SecurityReview', head: 'git push', stream: X }]],
+    ['a not-ready hold beside a finding and an unread journal', [{ kind: 'NotReady', head: 'git push', stream: X }, { kind: 'BuiltinFinding', head: 'gh pr create', stream: OTHER }, { kind: 'Unreadable', head: 'git push', failure: { kind: 'Cut' } }]],
+    ['a security-review hold beside a target lead hold', [{ kind: 'SecurityReview', head: 'git push', stream: X }, { kind: 'LeadStream', head: 'gh pr create', stream: LEAD, via: 'Target' }]],
+    ['a not-ready hold beside a bound lead hold', [{ kind: 'NotReady', head: 'git push', stream: X }, { kind: 'LeadStream', head: 'gh pr create', stream: LEAD, via: 'Bound' }]],
+    ['a finding beside a target and a bound lead hold', [{ kind: 'BuiltinFinding', head: 'git push', stream: X }, { kind: 'LeadStream', head: 'gh pr create', stream: LEAD, via: 'Target' }, { kind: 'LeadStream', head: 'glab mr create', stream: LEAD, via: 'Bound' }]],
+  ]
+
+  for (const [name, holds] of lines) {
+    test(`${name}: no text names the command gate or says it "still holds"; "passes this gate only" shows once in each text`, async () => {
+      const found = [holdQuestion(holds), denyReason(holds)].flatMap(text => [
+        ...(text.includes('command gate') ? [`"command gate" in: ${text}`] : []),
+        ...(text.includes('still holds') ? [`"still holds" in: ${text}`] : []),
+        ...(count(text, ONLY) === 1 ? [] : [`"${ONLY}" ${count(text, ONLY)} times in: ${text}`]),
+      ])
+      expect(found).toEqual([])
+    })
+  }
+
+  test('a security line says only what is true in every case: "Let it through once" passes this gate only, and another gate may still hold the command', async () => {
+    const holds = [{ kind: 'SecurityReview', head: 'git push', stream: X }] as const
+    expect(holdQuestion(holds)).toContain('"Let it through once" records nothing and passes this gate only: another gate may still hold the command.')
+    expect(denyReason(holds)).toContain('"Let it through once" in the dialog this gate shows passes this gate only: another gate may still hold the command.')
+  })
+})
+
+// F8: "Approve publishing" passes the whole line, so beside a security-review hold it says so, and that it records no waiver
+describe('the approve clause beside a security-review hold (#58, review F8)', () => {
+  const A = must(streamName('feature/a'))
+  const B = must(streamName('feature/b'))
+  const C = must(streamName('feature/c'))
+  const D = must(streamName('feature/d'))
+
+  test('two streams that lack review and two security-review streams: the approval names both, the whole line, and no waiver for either', async () => {
+    const holds: readonly [Hold, ...Hold[]] = [
+      { kind: 'SecurityReview', head: 'git push', stream: A },
+      { kind: 'Unreviewed', head: 'gh pr create', stream: B },
+      { kind: 'SecurityReview', head: 'glab mr create', stream: C },
+      { kind: 'Unreviewed', head: 'git push', stream: D },
+    ]
+    expect(holdOptions(holds)).toEqual([REFUSE, ONCE, APPROVE])
+    expect(holdQuestion(holds)).toContain(
+      '"Approve publishing" records your approval on stream feature/b and stream feature/d and lets the whole line through this gate; ' +
+        'it records no waiver for stream feature/a and stream feature/c; "Let it through once" records nothing',
+    )
+  })
+
+  test('a line with no security-review hold keeps the approve clause of 0.14.2', async () => {
+    const holds: readonly [Hold, ...Hold[]] = [{ kind: 'Unreviewed', head: 'git push', stream: B }]
+    expect(holdQuestion(holds)).toBe(`${holdReason(holds)} "Approve publishing" records your approval on stream feature/b; "Let it through once" records nothing. Let it through?`)
   })
 })

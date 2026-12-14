@@ -2,21 +2,23 @@
 type: adr
 title: "0056. A lead resumes through a skill that only the user starts"
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-13
 tags:
   - adr
   - shipgate
   - skills
   - journal
-status: accepted
+status: accepted (amendment A accepted 2026-12-13, #58)
 date: 2026-12-09
-issue: "#138 (https://github.com/worm2fed/pandora/issues/138)"
+issue: "#138 (https://github.com/worm2fed/pandora/issues/138); amended by #58"
 related:
   - ../prd/lead-stream.md
   - ./0053-a-lead-stream-is-marked-when-it-opens-and-lifts-no-gate.md
   - ./0055-a-lead-stream-renders-as-a-lead-computed-from-its-children.md
   - ./0024-the-status-brief-prints-the-bound-streams-and-a-count.md
   - ./0040-setup-runs-only-when-the-user-invokes-it.md
+  - ./0023-the-users-go-is-recorded-where-the-user-answers.md
+  - ../prd/briefed-pass-hold.md
   - ./0041-a-skill-body-puts-its-standing-rules-first-and-fits-the-compaction-window.md
 ---
 
@@ -131,3 +133,74 @@ lead's session to the child, until the child completes.
   No plugin text names them for a child.
 - The status brief can print one more bound stream for a lead session. A golden test pins
   the brief of a project with no lead stream.
+
+## Amendment A (2026-12-13, #58): a close-out row and a closing row bind no session
+
+Status: accepted. The user chose this rule on 2026-12-13 (fork 6 of #58, lead stream seq
+7782; this stream `feat/58-briefed-pass-hold`, seq 7785). The PRD is
+`../prd/briefed-pass-hold.md`, FR-013.
+
+### Context
+
+Point 3 binds a lead whose newest row is on a child that has since completed to "the lead
+stream alone", as `lead_match`. `session_match` stays null there, and the HUD binds by
+`session_match` only. The lead's close-out rows sit on the child: the user's close-out
+answer (a `gate-decision` at the gate `close-out`, actor `user`, `recorded_by` the lead)
+and, when the close-out plan appends it, the lead's `flow-completed`. Both bind the lead
+(ADR 0010). This repo's journal holds 37 close-out rows. Right after each, the lead session
+was bound to its lead stream in 0 cases:
+
+- In 29, `session_match` was null until the lead's next row on its own stream (median 38 s,
+  at most about 3.6 h). The HUD showed no stream, and its publish fallback passed as
+  `NoStream`, also with HUD ADR 0005 amendment A.
+- In 8, the child's own `flow-completed` came after the close-out row, so `session_match`
+  was the child's live stream. A typed `publish` with no open request then records a go on
+  the child (ADR 0023 §9), and the HUD's fallback reads the child's `publish`.
+
+### Decision
+
+A1. **These rows bind no session:** a `gate-decision` whose `gate`, trimmed and in any case,
+    is `close-out` or `security-review` (the user's waiver, ADR 0023 amendment C); a
+    `flow-completed`; a `flow-abandoned`. `binds_session` (`_journal/sessions.py`) decides
+    it, beside the rows of ADR 0023 §13. A close-out answer, a waiver and a row that ends a
+    stream drive no stream.
+
+A2. **What reads it.** Every reader of `event_session`: `session_stream` (the stream a
+    session drives, and so the recorder's stream choice and the HUD's binding),
+    `last_writer`, `check`, `stats` and `retro`. `writer_session` still reads who wrote each
+    row.
+
+A3. **Point 3's third case.** A lead whose newest binding row is on its lead stream stays
+    bound to it as `session_match` through a close-out, so the HUD shows the lead stream and
+    its publish fallback holds with HUD ADR 0005 amendment A's lead hold. `lead_match` names
+    the lead stream when the lead's newest binding row is on a live child, as before.
+
+A4. **No hook changes.** The rule lives in the journal.
+
+### Alternatives considered
+
+- **Only the close-out row.** In the replay it binds the lead stream after 31 of 37
+  close-outs. The other 6 stay unbound: the lead appended `flow-completed` itself.
+- **The HUD binds by `lead_match` when `session_match` is null.** It covers the 29 windows
+  with no stream in the HUD only. The 8 windows on the child's live stream and the
+  recorder's stream choice stay wrong.
+- **`session_stream` skips finished streams.** It rebinds 20 of 101 rows that end a stream,
+  5 of them to another work stream, for sessions that are no lead.
+
+### Consequences
+
+- In the replay, 37 of 37 close-outs leave the lead bound to its lead stream.
+- At 12 of 101 rows that end a stream, the binding moves: 9 to the lead stream, 3 to another
+  live work stream that the session wrote after it wrote the finished one. Each of the 12
+  bound no stream before.
+- A session that ends its own stream with `flow-completed` binds as before: its newest
+  binding row is still on that finished stream, which binds nothing.
+- `check` does not change: rule C reads `task-done` rows only, and rule A reads artifact
+  authors.
+- **What a planted row gains.** A model can append a close-out `gate-decision` with no
+  marker, or a `flow-completed`, on any stream: no hook refuses either. The row only removes
+  a binding. Any normal row binds a session, so a planted row gains nothing that a normal
+  row does not give. A planted `flow-completed` also finishes the stream, as before.
+- Known limit, accepted: a lead's `capture-done` on a child (the close-out plan's residual
+  capture) still binds the lead to the child until the child finishes. 0 of 37 close-outs in
+  this repo's journal did it.

@@ -107,12 +107,17 @@ export type CurrentPhase = {
   readonly isImplied: boolean
 }
 
+/** Why a stream that records a briefed security pass holds its publish (shipgate ADR 0023, amendment C; HUD ADR 0005, amendment B1). */
+export type PublishHoldReason = 'security-review' | 'builtin-finding' | 'not-ready'
+
 /**
  * May the stream publish? Computed by journal.py with the helper `mr-opened` uses: held, or
- * authorized by the event at `seq`, recorded at `at`.
+ * authorized by the event at `seq`, recorded at `at`. A held stream may carry `reason`
+ * (shipgate 0.61.0): absent is a stream that lacks review. The key is optional, so a view
+ * stored under `shipgate-hud.view-v6` by 0.14.2, with no `reason`, still reads as itself.
  */
 export type PublishAuthorization =
-  | { readonly kind: 'held' }
+  | { readonly kind: 'held'; readonly reason?: PublishHoldReason }
   | { readonly kind: 'authorized'; readonly by: AuthorizedBy; readonly seq: EventSeq; readonly at: IsoTime }
 
 /**

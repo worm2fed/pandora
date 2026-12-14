@@ -180,15 +180,15 @@ interface, from the journal shipgate already keeps.
   truncated to the pane's width, except the success criteria, which wrap. The artifacts hold
   the full text.
 
-- **Publish gate** — the gate holds `git push`, `gh pr create` (or `gh pr new`) and
-  `glab mr create` (or `glab mr new`). It accepts git's, gh's and glab's global options before
-  the subcommand. The command waits until the stream **of the branch it publishes** may
-  publish (ADR 0005). The stream may publish when the journal holds a `review-verdict` of
-  `ready` after its last `task-done`. The user's publish approval after the last `task-done`
-  also lets it publish. From shipgate 0.23.0 that approval is a `gate-decision` with
-  `gate: publish`, `decision: publish`, `raised_by: user`, the actor `user` and the marker
-  `source: dialog` or `source: shell`. journal.py computes this rule (the one `mr-opened`
-  uses) and prints it as `publish`; the HUD does not copy it.
+- **Publish gate** — the gate holds `git push`, `gh pr create` (or `gh pr new`) and `glab mr
+  create` (or `glab mr new`). It accepts git's, gh's and glab's global options before the
+  subcommand. The command waits until the stream **of the branch it publishes** may publish
+  (ADR 0005). The stream may publish when the newest `review-verdict` since its last
+  `task-done` is `ready` (a forced one does not count). The user's publish approval after the
+  last `task-done` also lets it publish. From shipgate 0.23.0 that approval is a
+  `gate-decision` with `gate: publish`, `decision: publish`, `raised_by: user`, the actor
+  `user` and the marker `source: dialog` or `source: shell`. journal.py computes this rule
+  (the one `mr-opened` uses) and prints it as `publish`; the HUD does not copy it.
 
   The gate finds the command anywhere in the shell line. It looks after `&&`, `;`, `||`, `|`
   or a newline. It looks behind shell words such as `if`, `do` or `{`, and behind wrappers
@@ -246,14 +246,43 @@ interface, from the journal shipgate already keeps.
   name. A `kind` other than `work` or `lead` is a failed read, and the gate holds. No `kind`
   (a shipgate older than 0.58.0, which has no lead stream) is a work stream.
 
+  **The briefed-pass holds** (shipgate 0.61.0, ADR 0023 amendment C; HUD ADR 0005,
+  amendment B). A stream that records a briefed security pass prints a held `publish` with a
+  `reason`, and the gate holds with its own kind:
+  - `security-review`: no ready built-in `/security-review` verdict since the last
+    `task-done`. The dialog offers **Publish without the built-in review** when every hold of
+    the line is of this kind. It records your waiver of the built-in run: one `gate-decision`
+    per held stream with `gate: security-review`, `decision: waived`, `raised_by: user`,
+    `source: dialog` and the actor `user`, by the same path and session variable as **Approve
+    publishing**, then lets the line through. The waiver lasts until the stream's next
+    `task-done`. It is no approval.
+  - `not-ready`: the newest verdict since the last `task-done` is `not-ready`. The text names
+    the fix round and a ready verdict that closes a false positive.
+  - `builtin-finding`: a built-in run found something and no ready built-in run came after it.
+    The text names the ready built-in run owed on the fix commit.
+
+  A dialog offers at most one answer that records. A line that holds a `not-ready` or
+  `builtin-finding` stream offers **Refuse** and **Let it through once** only: no waiver and
+  no approval, because a recording answer passes the whole line. A line that also holds a
+  stream that lacks review offers **Approve publishing** and no waiver; a later try that
+  holds for the built-in review alone offers the waiver. On these holds **Let it through
+  once** passes this gate only, and another gate may still hold the command. A `reason` other
+  than the three is a failed read, and the gate holds. With a shipgate older than 0.61.0 no
+  `reason` arrives and the gate behaves as 0.14.2. You can also waive with your own `!`
+  command:
+
+  ```
+  ! python3 <shipgate>/scripts/journal.py append --stream <stream> --type gate-decision --actor user --data '{"gate": "security-review", "question": "publish <stream> without the built-in /security-review", "decision": "waived", "mode": "ask", "raised_by": "user", "source": "shell"}'
+  ```
+
   The two gates differ on purpose. shipgate's command gate passes a publish of a branch with
   no stream; this gate checks the session's bound stream instead, so in a lead session it
   holds. shipgate passes a branch of a finished lead stream; this gate holds it.
-  Known limits: after a lead session records the user's close-out answer on a finished child,
-  the session is bound to no stream until its next row on its own stream, and a publish with
-  no stream of its own passes there (issue #58 closes this window). The order of shipgate's
-  PreToolUse hook and this gate is not proven, so the hold text promises nothing about the
-  other gate.
+  From shipgate 0.61.0 a lead session stays bound to its lead stream after it records the
+  user's close-out answer on a finished child (shipgate ADR 0056, amendment A); with an older
+  shipgate it is bound to no stream until its next row on its own stream, and a publish with
+  no stream of its own passes there. The order of shipgate's PreToolUse hook and this gate is
+  not proven, so the hold text promises nothing about the other gate.
 
   You can also approve from the prompt with a `!` command, which no hook sees:
 
@@ -419,9 +448,10 @@ What the pane shows:
   the keys it knows`. The refresh still runs with the keys the HUD knows. A newer sidecar is
   never a failed read.
 
-The HUD writes two things only: the approval that the publish dialog's **Approve
-publishing** records in the journal (ADR 0010), and the Review tab's boards in the HUD's
-own store file under your Claude Code configuration directory (ADR 0011). It writes
+The HUD writes three things only: the approval that the publish dialog's **Approve
+publishing** records in the journal (ADR 0010), the waiver that its **Publish without the
+built-in review** records there (ADR 0005, amendment B), and the Review tab's boards in the
+HUD's own store file under your Claude Code configuration directory (ADR 0011). It writes
 nothing into the project. A veto goes through the prompt, and the orchestrator records the
 outcome.
 

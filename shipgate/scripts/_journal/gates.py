@@ -13,11 +13,13 @@ from typing import Any, Dict, List, Optional, Tuple, get_args
 from .vocab import (
     BUILD_EVIDENCE_TYPES, CLOSEOUT_CHOSEN_PLACEHOLDER, CLOSEOUT_QUESTION_PLACEHOLDER,
     Disposition, GATE_WAIVED, GateViolation, GoGate, InfraError, NEEDS_CLARIFICATION,
-    PHASE_ORDER, ReviewVerdict, SCREENS_WAIVED, SESSION_ENV, TASK_ID_RE, UsageError,
+    PHASE_ORDER, PublishHoldReason, ReviewVerdict, SCREENS_WAIVED, SESSION_ENV,
+    TASK_ID_RE, UsageError,
 )
 from .plugin import (
     _db_file, _journal_command, _request_command, _suggest,
     CONFIRMING_QUESTION_PLACEHOLDER, digest_step, GATE_QUESTION_PLACEHOLDER, NO_COMMAND,
+    waiver_command,
 )
 from .text import _count_or_none, _in_backticks, _vocabulary_map, _waiver_reason
 from .store import Event, read_events
@@ -342,15 +344,132 @@ MR_OPENED_REFUSAL = (
 )
 
 
+# The briefed-pass holds (ADR 0023 amendment C6): what each says about the stream, and
+# the parts its texts share. `authorize`, `mr-opened`, `position` and `handoff` print them.
+_SECURITY_HOLD_CONDITION: Dict[PublishHoldReason, str] = {
+    "security-review": (
+        "records a briefed security pass and no ready built-in /security-review verdict "
+        "since its last task-done"),
+    "not-ready": (
+        "records a briefed security pass, and its newest review-verdict since its last "
+        "task-done is not-ready"),
+    "builtin-finding": (
+        "records a briefed security pass, and a built-in /security-review run found "
+        "something and no ready built-in verdict came after it"),
+}
+_BUILTIN_RECORD = (
+    'record its verdict with "security_review": {"kind": "builtin", "ref": "<sha>", '
+    '"files": <n>}'
+)
+_NOT_READY_STEPS = (
+    "No waiver lifts this hold. Fix the finding in a fix round: the fix, its task-done, "
+    "the re-review, and the built-in /security-review on the fix commit. If the finding "
+    "is a false positive, record a new ready verdict that closes it as rejected."
+)
+# Each follows "run" or "Run".
+_FINDING_RUN = (
+    " the built-in /security-review on the fix commit and " + _BUILTIN_RECORD
+    + ". If its finding is a false positive, close it as rejected in that ready verdict."
+)
+_SKIPPED_RUN = (
+    " the built-in /security-review on the commit and " + _BUILTIN_RECORD
+    + "; a finding is a not-ready verdict and a fix round."
+)
+_OWN_COMMAND = "The user can still run the command with their own `!` command."
+SECURITY_HOLD_NEVER = "Never record a go or a waiver on the user's behalf."
+_SECURITY_HOLD_SENTENCE: Dict[PublishHoldReason, str] = {
+    "security-review": (
+        "This stream also owes the built-in /security-review on the commit, or the "
+        "user's waiver, before the push. Never record the waiver on their behalf."),
+    "builtin-finding": (
+        "This stream also owes a ready built-in /security-review run on the fix commit "
+        "before the push; no waiver applies."),
+    "not-ready": (
+        "This stream's newest verdict is also not-ready: the push waits for the fix "
+        "round; no waiver applies."),
+}
+# The one-line way forward of each hold, for `position` and `handoff` (FR-012). Each
+# value stays within `BRIEF_LINE_CHARS`; the printed line adds its prefix, as other
+# open-gate lines do.
+SECURITY_HOLD_LINE: Dict[PublishHoldReason, str] = {
+    "security-review": "a built-in /security-review on the commit, or the user's waiver",
+    "builtin-finding": "a ready built-in /security-review on the fix commit; no waiver",
+    "not-ready": "a fix round or a ready verdict that rejects the finding; no waiver",
+}
+
+
+def security_hold_text(reason: PublishHoldReason) -> str:
+    """A held ``publish`` with a briefed-pass hold, on one line: its name, its way
+    forward and the never clause. `position` prints it; `handoff` prints it after
+    ``publish``."""
+    return f"held ({reason}): waits for {SECURITY_HOLD_LINE[reason]}. {SECURITY_HOLD_NEVER}"
+
+
+def _waiver_clause(db_path: Optional[Path], stream: str) -> str:
+    """Who waives a skipped built-in run, and the user's own `!` command for it."""
+    command = None if db_path is None else waiver_command(db_path, stream)
+    shown = (
+        f"their own `!` command: `{command}`." if command else
+        'their own `!` command, an append of a gate-decision with "gate": '
+        '"security-review", "decision": "waived", "raised_by": "user" and "source": '
+        '"shell" by --actor user.'
+    )
+    return ('Only the user waives the built-in run: with "Publish without the built-in '
+            'review" in the shipgate-hud publish dialog, or with ' + shown)
+
+
+def _security_hold_message(
+    db_path: Optional[Path], stream: str, hold: PublishHoldReason
+) -> str:
+    """`authorize`'s text for a stream with the user's publish go and a briefed-pass hold
+    (ADR 0023 C6). Only the skipped-run text prints the waiver command."""
+    condition = _SECURITY_HOLD_CONDITION[hold]
+    head = f"shipgate held this publish: stream {stream!r} {condition}."
+    if hold == "not-ready":
+        body = f"{_NOT_READY_STEPS} {_OWN_COMMAND}"
+    elif hold == "builtin-finding":
+        body = ("No waiver lifts this hold. If this line also commits, run the commit on "
+                f"its own first. Then run{_FINDING_RUN} {_OWN_COMMAND}")
+    else:
+        body = ("If this line also commits, run the commit on its own first: the user's "
+                f"publish go covers it. Then run{_SKIPPED_RUN} "
+                f"{_waiver_clause(db_path, stream)} If the user has just chosen that "
+                "option in the dialog for this command, run the command once more.")
+    return f"{head} {body} {SECURITY_HOLD_NEVER}"
+
+
+def _security_hold_sentence(hold: PublishHoldReason) -> str:
+    """The sentence a no-go text gains on a stream with a briefed-pass hold (C5)."""
+    return _SECURITY_HOLD_SENTENCE[hold]
+
+
+def _mr_opened_security_refusal(
+    db_path: Optional[Path], stream: str, hold: PublishHoldReason
+) -> str:
+    """`mr-opened`'s refusal under a briefed-pass hold (ADR 0023 C7)."""
+    condition = _SECURITY_HOLD_CONDITION[hold]
+    head = f"mr-opened in stream {stream!r} is held: the stream {condition}."
+    if hold == "not-ready":
+        body = _NOT_READY_STEPS
+    elif hold == "builtin-finding":
+        body = f"No waiver lifts this hold. Run{_FINDING_RUN}"
+    else:
+        body = f"Run{_SKIPPED_RUN} {_waiver_clause(db_path, stream)}"
+    return f"{head} {body} {SECURITY_HOLD_NEVER} --force does not waive this."
+
+
 def _validate_mr_opened(
     conn: sqlite3.Connection, stream: str, data: Dict[str, Any]
 ) -> None:
     events = read_events(
         conn, stream=stream, types=("task-done", "review-verdict", "gate-decision"),
     )
-    if publish_authorization(events)["kind"] == "authorized":
+    publish = publish_authorization(events)
+    if publish["kind"] == "authorized":
         return
     db_path = _go_db_path(conn, stream)
+    if "reason" in publish:
+        raise GateViolation(_mr_opened_security_refusal(db_path, stream, publish["reason"]))
     raise GateViolation(MR_OPENED_REFUSAL.format(
         stream=repr(stream),
         request=_in_backticks(None if db_path is None else _request_command(

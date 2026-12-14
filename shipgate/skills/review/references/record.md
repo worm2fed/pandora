@@ -130,6 +130,9 @@ MR/PR creation). A publish go also covers the commit. A go lasts until the strea
 `task-done`. On a journaled project the command gate holds a model's `git commit` until the
 stream holds a commit go, and a `git push`, `gh pr create` or `glab mr create` until it holds
 a publish go. A ready verdict is no go.
+On a stream that records a briefed security pass, the publish go is not enough: the
+briefed-pass hold holds the push until a ready built-in `/security-review` verdict is newer
+than the last `task-done`, or the user waives a skipped run (`security-review.md`).
 
 **While a commit go is in force, ask no new one.** This is the exception to the steps
 below. Commit the next group with no new go request and no question. The go is in force

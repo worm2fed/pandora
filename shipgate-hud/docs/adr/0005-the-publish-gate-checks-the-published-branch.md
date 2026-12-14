@@ -2,19 +2,21 @@
 type: adr
 title: "0005. The publish gate checks the published branch's stream"
 created: 2026-10-20
-updated: 2026-12-13
+updated: 2026-12-14
 tags:
   - adr
   - shipgate-hud
-status: accepted (amendment A accepted 2026-12-13, shipgate-hud 0.14.2, #158)
+status: accepted (amendment A accepted 2026-12-13, shipgate-hud 0.14.2, #158; amendment B accepted 2026-12-14, shipgate-hud 0.15.0, #58)
 date: 2026-10-20
-issue: "none / ad-hoc; amended by #158 (https://github.com/worm2fed/pandora/issues/158)"
+issue: "none / ad-hoc; amended by #158 (https://github.com/worm2fed/pandora/issues/158) and #58 (https://github.com/worm2fed/pandora/issues/58)"
 related:
   - "0004-a-session-binds-to-a-stream-only-on-evidence.md"
   - "../prd/session-stream-attribution.worklog.md"
   - "0010-the-publish-dialog-records-the-approval.md"
   - "../prd/hud-publish-fallback.md"
   - "../../../shipgate/docs/adr/0053-a-lead-stream-is-marked-when-it-opens-and-lifts-no-gate.md"
+  - "../../../shipgate/docs/adr/0023-the-users-go-is-recorded-where-the-user-answers.md"
+  - "../../../shipgate/docs/prd/briefed-pass-hold.md"
 ---
 
 # 0005. The publish gate checks the published branch's stream
@@ -26,6 +28,11 @@ related:
 > **Amended 2026-12-13 (shipgate-hud 0.14.2, #158):** a lead stream's publish authorization
 > opens nothing. A publish whose target is a lead stream, or that falls back to a bound lead
 > stream, holds with a lead hold, and the dialog offers no approval on it.
+>
+> **Amended 2026-12-14 (shipgate-hud 0.15.0, #58):** a stream that the journal holds for its
+> built-in security review holds with its own kind. The dialog offers the user's waiver of a
+> skipped built-in run, never of a not-ready verdict or an open built-in finding, and never
+> beside "Approve publishing". A line that holds a finding offers no recording answer.
 
 ## Context
 
@@ -179,6 +186,11 @@ null`, `branch_match: null` and `lead_match` naming the lead stream, and `git pu
 `main` passes with no dialog. The cause is shipgate's binding rule; this amendment does not
 change the binding. The user decided that the fix goes into #58, which closes this limit.
 
+*Closed 2026-12-14 (shipgate 0.61.0, #58):* a close-out row and a row that ends a stream
+bind no session (shipgate ADR 0056, amendment A). The lead stays bound to its lead stream,
+and this gate holds a fallback publish there with the lead hold. With a shipgate older than
+0.61.0 the window stays.
+
 ### What a planted mark gains
 
 A `flow-started` with `kind: lead`, or a `lead-stream` deviation, on any stream:
@@ -221,3 +233,93 @@ A `flow-started` with `kind: lead`, or a `lead-stream` deviation, on any stream:
   from the example entries.
 - The `Hold` union gains a variant. #58 may change the hold text later; this change keeps the
   texts of the other holds as they are.
+
+## Amendment B (2026-12-14, #58): the security-review, not-ready and finding holds
+
+Status: accepted. The user chose the waiver through this dialog and the `!` command (fork 2
+of #58) and limited it to a skipped built-in run (confirm item 3). The lead ruled that a
+dialog offers at most one recording answer (confirm item 2), that a built-in finding voids
+every waiver until a newer ready built-in verdict, and, from the user's words "a finding
+still holds", that a line with a finding offers no recording answer at all. The rule is
+shipgate ADR 0023, amendment C.
+
+### Context
+
+From shipgate 0.61.0, a stream that records a briefed security pass is held at the publish
+gate until a ready built-in `/security-review` verdict is newer than its last `task-done`,
+or until the user waives a skipped run; a `not-ready` verdict there holds until a fix
+round, and a built-in finding holds until a ready built-in run. The
+journal prints the hold as `publish: {kind: held, reason}`. Read as a plain `held`, the hold
+offers "Approve publishing", whose go ends no such hold: the dialog would ask again after
+each approval.
+
+### Decision
+
+B1. **The reason is read.** `publish` of kind `held` may carry `reason`: `security-review`,
+    `not-ready` or `builtin-finding`. No key is the hold of 0.14.2. Any other value is a read
+    that failed, and the gate holds as for any failed read.
+B2. **Three hold kinds.** A held stream with `security-review` holds `SecurityReview`; with
+    `not-ready`, `NotReady`; with `builtin-finding`, `BuiltinFinding`. None is an
+    `Unreviewed` hold, so none offers "Approve publishing" and no approval records on its
+    stream.
+B3. **The waiver answer.** A line whose every hold is a `SecurityReview` hold offers
+    "Publish without the built-in review" as its third answer. It records one
+    `gate-decision` per distinct `SecurityReview` stream, in textual order, by the actor
+    `user`, with `gate: security-review`, `decision: waived`, `raised_by: user`,
+    `mode: ask`, `source: dialog` and a question that names the held commands. The run sets
+    `CLAUDE_CODE_SESSION_ID` as ADR 0010 does. Then the line passes this gate. A failed
+    record still passes. A stream a lead hold names gets no waiver.
+B4. **At most one recording answer, and none past a finding.** A recording answer passes
+    the whole line, so a line with any `NotReady` or `BuiltinFinding` hold offers `Refuse`
+    and `Let it through once` only: no "Approve publishing" and no waiver. Otherwise a line
+    with an `Unreviewed` hold offers "Approve publishing" and no waiver, as in 0.14.2. The
+    waiver shows only when every hold of the line is a `SecurityReview` hold, so a later try
+    that holds for the security review alone offers it. A line of lead holds or failed reads
+    offers `Refuse` and `Let it through once` only.
+B5. **The texts.** The `SecurityReview` text names the stream, the built-in run, the waiver
+    answer and the user's own `!` command. The `NotReady` text names the stream, the fix round
+    and the false-positive verdict. The `BuiltinFinding` text names the stream and the ready
+    built-in run owed on the fix commit. Both of these say that no waiver applies. All three
+    say that "Let it through once" passes this gate only. The `Unreviewed` text states the
+    true condition: the newest verdict since the last `task-done` is ready (a forced one does
+    not count), or the user's approval.
+B6. **The lead hold comes first.** `gateStreamOf` turns a lead stream into a lead hold
+    before `publish` is read (amendment A), so no new kind names a lead stream.
+
+### Where the two gates differ
+
+- **The hook order.** shipgate's command gate is a PreToolUse hook. This gate is a mod's
+  `tool.check`, which the mod API of Claude Code 2.1.346 runs after the PreToolUse hooks,
+  with their decision in the verdict beneath it. This gate asks before it reads that
+  verdict. So after a waiver click the command gate's earlier answer denies that one call;
+  when both gates read the same stream, the command passes when the model runs it again.
+  Not probed live.
+- **"Let it through once"** passes this gate only. shipgate's command gate checks the branch
+  of the command's directory, not the published branch, so it may or may not hold the same
+  command. The texts say only that another gate may still hold it (the rule of amendment A:
+  a text never promises the other gate's verdict).
+
+### What a planted row or value gains
+
+- A planted briefed or `not-ready` verdict adds a hold. A planted ready built-in verdict ends
+  the `SecurityReview` and `BuiltinFinding` holds, as a ready verdict ends the `Unreviewed`
+  hold today.
+- A waiver row needs a `source` marker. shipgate's forgery net refuses a model's append that
+  carries one, so the model writes no waiver through its tools.
+- A `reason` outside the three values holds as a failed read. It never passes.
+
+### Alternatives considered
+
+- **Read `reason` and change only the text.** The dialog would still offer "Approve
+  publishing", whose go ends no hold.
+- **"Approve publishing" also records the waiver.** One click would then publish past the
+  built-in run without the user choosing that.
+- **Offer both recording answers on a mixed line.** Rejected by the lead: one meaning and one
+  write per dialog.
+
+### Consequences
+
+- The HUD writes a second kind of row, the waiver, by the same path as the approval.
+- With a shipgate older than 0.61.0 no `reason` arrives, and the gate behaves as 0.14.2.
+- The `Hold` union gains three variants; every reader with no exhaustive switch gets its case
+  from a test.

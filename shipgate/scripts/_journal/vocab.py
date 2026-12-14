@@ -173,6 +173,15 @@ FindingState = Literal["fixing", "fixed", "rejected", "deferred"]
 # Which security review a verdict rests on (#40): the built-in `/security-review` on a
 # commit, a reviewer briefed with its criteria on the working tree, or none.
 SecurityReviewKind = Literal["builtin", "briefed", "none"]
+# Why a stream that records a briefed security pass holds its publish (ADR 0023
+# amendment C): its newest verdict since the last `task-done` is `not-ready`; a built-in
+# run found something and no ready built-in run came after it; or the built-in run is owed.
+PublishHoldReason = Literal["security-review", "builtin-finding", "not-ready"]
+# The user's waiver of a skipped built-in run (ADR 0023 C3): a `gate-decision` at this
+# gate with this decision, `raised_by: user`, a user marker and the actor role `user`.
+# It is no go.
+SECURITY_REVIEW_GATE = "security-review"
+WAIVED_DECISION = "waived"
 # A lead's record (ADR 0054): the role of the session a `brief-sent` names, and what a
 # `next-step` waits for.
 BriefRole = Literal["analysis", "design", "build"]
