@@ -17,7 +17,9 @@ from typing import Any, Dict, List, Optional, Sequence
 from .vocab import EXIT_OK, UsageError
 from .plugin import _config
 from .text import _clip, _one_line
-from .project import _display_path, find_sidecar, project_settings, setting_source
+from .project import (
+    _display_path, find_sidecar, journal_path, project_settings, setting_source,
+)
 
 
 def _json_safe(value: Any) -> Any:
@@ -42,15 +44,24 @@ def _shown(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
-def config_doc(resolved: Any, keys: Sequence[str]) -> Dict[str, Any]:
+# The setting that names the journal; its entry and its line also name the journal's
+# absolute path (#164).
+DB_KEY = "db"
+
+
+def config_doc(resolved: Any, keys: Sequence[str], *,
+               journal: Optional[Path]) -> Dict[str, Any]:
     """The ``--json`` form: ``{settings: {key: {value, source, path[, section]}},
-    problems: [...], legacy: {count, until, ended}}``. KEYS are leaf keys."""
+    problems: [...], legacy: {count, until, ended}}``. KEYS are leaf keys. The ``db``
+    entry also holds ``journal``: JOURNAL, the absolute path every write uses, or null."""
     settings: Dict[str, Any] = {}
     for key in keys:
         setting = resolved.get(key)
         entry = {"value": setting.value, "source": setting.source, "path": setting.path}
         if setting.section is not None:
             entry["section"] = setting.section
+        if key == DB_KEY:
+            entry["journal"] = None if journal is None else str(journal)
         settings[key] = entry
     return {
         "settings": settings,
@@ -61,9 +72,28 @@ def config_doc(resolved: Any, keys: Sequence[str]) -> Dict[str, Any]:
     }
 
 
+# Characters that a shell reads as quoting: a path that holds one is no plain word.
+_QUOTING = frozenset("'\"`$\\")
+
+
+def _journal_shown(journal: Optional[Path]) -> str:
+    """The end of the ``db`` line. Its last word, split on whitespace, opens the
+    journal from any directory, or holds no path: no ``/`` and no ``.`` (#164: a reader
+    once gave ``sqlite3`` the last word). So the line prints the journal's absolute path
+    only when it is one plain word: printable, with no whitespace and no quoting
+    character. Any other path is in ``--json`` only, where it is exact."""
+    if journal is None:
+        return "no journal"
+    text = str(journal)
+    if not text.isprintable() or len(text.split()) != 1 or _QUOTING & set(text):
+        return "path not shown, see --json"
+    return text
+
+
 def cmd_config(args, resolution: Optional[Any] = None) -> int:
     """``config [KEY ...] [--json] [--start DIR]``: each setting's resolved value and
-    its source. It opens no journal database.
+    its source, and for ``db`` the journal's absolute path. It opens no journal database
+    and creates no file.
 
     Exit 0; 2 when a printed key holds a value outside its set in a settings file, or
     a KEY is unknown; 1 when a printed key's walk reached a settings file that is not a
@@ -85,6 +115,9 @@ def cmd_config(args, resolution: Optional[Any] = None) -> int:
                 f"{key} is no setting; the settings are: {', '.join(known)}"
             ) from None
 
+    # Only a `db` line or entry names the journal: no other call resolves its path.
+    journal = journal_path(sidecar) if DB_KEY in keys else None
+
     for problem in resolved.problems:
         print(f"journal.py: {problem.message}", file=sys.stderr)
     refusals: List[int] = []
@@ -95,12 +128,17 @@ def cmd_config(args, resolution: Optional[Any] = None) -> int:
             refusals.append(exc.exit_code)
 
     if args.json:
-        print(json.dumps(config_doc(resolved, keys), sort_keys=True))
+        print(json.dumps(config_doc(resolved, keys, journal=journal), sort_keys=True))
     else:
+        # The source first and the value last: the last word of a line is its value,
+        # never the settings file's path (#164). The `db` line ends in the journal.
         for key in keys:
             setting = resolved.get(key)
-            print(f"{_one_line(key)} = {_shown(setting.value)}  "
-                  f"({_one_line(setting_source(setting, project_dir))})")
+            line = (f"{_one_line(key)} ({_one_line(setting_source(setting, project_dir))})"
+                    f" = {_shown(setting.value)}")
+            if key == DB_KEY:
+                line += f" -> {_journal_shown(journal)}"
+            print(line)
     # A file that cannot be read (1) outranks a value outside its set (2).
     return min(refusals) if refusals else EXIT_OK
 

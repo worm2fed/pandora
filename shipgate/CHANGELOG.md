@@ -2,6 +2,38 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.61.1 — `journal.py config db` names the journal's absolute path, and no line of `config`
+ends in the settings file's path (#164).
+
+**The defect.** `config db` printed `db = .claude/shipgate.db  (project
+.claude/shipgate.json)`. The 14 journaled-project sentences of the skills run it, so a model
+reads the line in every flow. A session took its last word, the settings file's path with a
+bracket, as the journal's path for a `sqlite3` query. `sqlite3` created an empty database with
+that name in a nested repository and reported no error. No form of the command printed the
+journal's absolute path: `--json` gave `value`, relative to the settings file's directory, and
+`path`, the settings file. From a nested repository under an umbrella, or from a linked
+worktree, `value` points to a wrong place.
+
+**The fix (ADR 0028, M1 amended).** Each line of `config` is `key (source) = value`: the
+source first, with its file, and the value last. The `db` line ends in `-> ` and the journal's
+absolute path. It resolves as every write resolves it (`resolve_db`, the hooks'
+`sidecar_db_path`): the settings file's directory, `--start`, the main checkout in a linked
+worktree, `~` expanded. A path that is not one plain word (whitespace, a quote, `$`, a
+backslash, a character that does not print) ends the line in `-> path not shown, see --json`,
+and with no journal (`"db": null`, no settings file) in `-> no journal`. So the last word of a
+`db` line, split on whitespace, opens the journal, or holds no `/` and no `.`. A `db` with a
+NUL no longer stops `config` with a traceback. In `--json`, the `db` entry gains `journal`:
+the same path, or null. A test runs `init` and `append` from the plain layout, a nested
+repository and a linked worktree, and finds the event in the file that `journal` names and no
+other journal file. The `verify` skill and the README say to read raw rows with `journal.py
+log --json` or `export`, never with `sqlite3`.
+
+**Unchanged.** Every other key and value of `config --json`, the exit codes (2 for a bad
+value, 1 for a settings file that is not a JSON object), and `config` needs no journal and
+creates no file. Only a call that prints `db` resolves the journal's path. The status brief's
+`settings:` line and the handoff's `Autonomy mode` line have their own renderers and do not
+change. shipgate-hud runs `status --json` and `position --json` only. No hook file changes.
+
 v0.61.0 — a briefed security pass holds the publish until the built-in `/security-review` is
 on record, only the user waives a skipped built-in run, and a close-out record binds no
 session (#58).

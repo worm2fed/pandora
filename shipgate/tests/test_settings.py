@@ -17,6 +17,8 @@ import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 import importlib.util
 import json
 import os
+import sqlite3
+import subprocess
 import tempfile
 import unittest
 from datetime import date
@@ -1189,10 +1191,10 @@ class TestConfigCommand(unittest.TestCase):
     def test_no_journal_and_no_settings_file_prints_the_defaults(self):
         proc = self.config()
         lines = proc.stdout.splitlines()
-        self.assertIn("autonomy = ask  (default)", lines)
-        self.assertIn("orchestration.review = agents  (default)", lines)
-        self.assertIn("code_signals.exclude = []  (default)", lines)
-        self.assertIn("forge = null  (default)", lines)
+        self.assertIn("autonomy (default) = ask", lines)
+        self.assertIn("orchestration.review (default) = agents", lines)
+        self.assertIn("code_signals.exclude (default) = []", lines)
+        self.assertIn("forge (default) = null", lines)
         self.assertEqual(len(lines), len(TABLE_KEYS))
         self.assertEqual(proc.stderr, "")
         self.assertFalse((self.root / ".claude" / "shipgate.db").exists())
@@ -1206,19 +1208,21 @@ class TestConfigCommand(unittest.TestCase):
                    base=self.user)
         lines = self.config().stdout.splitlines()
         self.assertIn(
-            "orchestration.review = workflow  (project .claude/shipgate.json)", lines)
-        self.assertIn("orchestration.explore = workflow  "
-                      "(legacy .claude/shipgate.md ## Orchestration)", lines)
+            "orchestration.review (project .claude/shipgate.json) = workflow", lines)
+        self.assertIn("orchestration.explore (legacy .claude/shipgate.md ## Orchestration) "
+                      "= workflow", lines)
         user_file = str(self.user / "shipgate.settings.json")
-        self.assertIn(f"autonomy = executive  (user {user_file})", lines)
-        self.assertIn("db = .claude/shipgate.db  (project .claude/shipgate.json)", lines)
+        self.assertIn(f"autonomy (user {user_file}) = executive", lines)
+        journal = self.root / ".claude" / "shipgate.db"
+        self.assertIn(f"db (project .claude/shipgate.json) = .claude/shipgate.db -> {journal}",
+                      lines)
 
     def test_keys_and_a_group(self):
         proc = self.config("orchestration", "autonomy")
         self.assertEqual(proc.stdout.splitlines(), [
-            "orchestration.review = agents  (default)",
-            "orchestration.explore = agents  (default)",
-            "autonomy = ask  (default)",
+            "orchestration.review (default) = agents",
+            "orchestration.explore (default) = agents",
+            "autonomy (default) = ask",
         ])
 
     def test_json_form(self):
@@ -1245,10 +1249,10 @@ class TestConfigCommand(unittest.TestCase):
         """#24 FR-012 / SC-003: risky by default, off from a project file, exit 2 on
         a value outside the set. The status-line tests pin that it is not shown."""
         self.assertEqual(self.config("clarify_confirm").stdout.splitlines(),
-                         ["clarify_confirm = risky  (default)"])
+                         ["clarify_confirm (default) = risky"])
         path = self.sidecar({"clarify_confirm": "off"})
         self.assertEqual(self.config("clarify_confirm").stdout.splitlines(),
-                         [f"clarify_confirm = off  (project {path.relative_to(self.root)})"])
+                         [f"clarify_confirm (project {path.relative_to(self.root)}) = off"])
         path = self.sidecar({"clarify_confirm": "always"})
         proc = self.config("clarify_confirm", rc=2)
         self.assertIn(f'journal.py: {path}: clarify_confirm = "always" is not one of: '
@@ -1259,24 +1263,24 @@ class TestConfigCommand(unittest.TestCase):
         source; the user settings file cannot set it; a bad leaf exits 2 with the key,
         the value and the allowed values."""
         self.assertEqual(self.config("ui").stdout.splitlines(), [
-            "ui.globs = []  (default)",
-            "ui.widths = [390, 1280]  (default)",
-            "ui.capture = null  (default)",
+            "ui.globs (default) = []",
+            "ui.widths (default) = [390, 1280]",
+            "ui.capture (default) = null",
         ])
         path = self.sidecar({"ui": {"globs": ["web/templates/*"], "widths": [360],
                                     "capture": "shot {url} {width} {out}"}})
         source = f"(project {path.relative_to(self.root)})"
         self.assertEqual(self.config("ui").stdout.splitlines(), [
-            f'ui.globs = ["web/templates/*"]  {source}',
-            f"ui.widths = [360]  {source}",
-            f"ui.capture = shot {{url}} {{width}} {{out}}  {source}",
+            f'ui.globs {source} = ["web/templates/*"]',
+            f"ui.widths {source} = [360]",
+            f"ui.capture {source} = shot {{url}} {{width}} {{out}}",
         ])
 
         path.unlink()
         user_file = self.write("shipgate.settings.json",
                                json.dumps({"ui": {"globs": ["web/*"]}}), base=self.user)
         proc = self.config("ui")
-        self.assertEqual(proc.stdout.splitlines()[0], "ui.globs = []  (default)")
+        self.assertEqual(proc.stdout.splitlines()[0], "ui.globs (default) = []")
         self.assertIn(f"journal.py: {user_file}: ui is a project setting; the user settings "
                       "file cannot set it, so it is ignored", proc.stderr)
         user_file.unlink()
@@ -1295,8 +1299,8 @@ class TestConfigCommand(unittest.TestCase):
                 # Only the bad leaf takes its default; the group's other leaves keep the
                 # file's values, and a key that is not printed is a warning only.
                 lines = proc.stdout.splitlines()
-                self.assertIn(f"ui.{leaf} = {default}  (default)", lines)
-                self.assertIn('ui.globs = ["web/*"]  (project .claude/shipgate.json)', lines)
+                self.assertIn(f"ui.{leaf} (default) = {default}", lines)
+                self.assertIn('ui.globs (project .claude/shipgate.json) = ["web/*"]', lines)
                 self.config(f"ui.{leaf}", rc=2)
                 self.assertIn(f"ui.{leaf}", self.config("ui.globs", rc=0).stderr)
 
@@ -1324,7 +1328,7 @@ class TestConfigCommand(unittest.TestCase):
         proc = self.config(rc=2)
         self.assertIn(f'journal.py: {path}: autonomy = "exec" is not one of: '
                       "ask, executive", proc.stderr)
-        self.assertIn("autonomy = ask  (default)", proc.stdout.splitlines())
+        self.assertIn("autonomy (default) = ask", proc.stdout.splitlines())
         # A key that is not printed: a warning, exit 0.
         proc = self.config("code_graph", rc=0)
         self.assertIn("autonomy", proc.stderr)
@@ -1336,7 +1340,7 @@ class TestConfigCommand(unittest.TestCase):
         proc = self.config("autonomy", rc=0)
         self.assertIn("publish_quiz", proc.stderr)
         self.assertIn("enforce", proc.stderr)
-        self.assertEqual(proc.stdout, "autonomy = ask  (default)\n")
+        self.assertEqual(proc.stdout, "autonomy (default) = ask\n")
 
     def test_not_json_exits_1(self):
         self.write("shipgate.settings.json", "{oops", base=self.user)
@@ -1353,13 +1357,219 @@ class TestConfigCommand(unittest.TestCase):
         lines = self.config("--start", str(nested), "orchestration.review",
                             "code_graph").stdout.splitlines()
         self.assertEqual(lines, [
-            "orchestration.review = workflow  "
-            "(legacy .claude/shipgate.md ## Orchestration)",
-            "code_graph = off  (legacy svc/.claude/shipgate.md ## Code tooling)",
+            "orchestration.review (legacy .claude/shipgate.md ## Orchestration) "
+            "= workflow",
+            "code_graph (legacy svc/.claude/shipgate.md ## Code tooling) = off",
         ])
         # From the root, the nested repo's line is not read.
         self.assertEqual(self.config("code_graph").stdout,
-                         "code_graph = auto  (default)\n")
+                         "code_graph (default) = auto\n")
+
+    def test_db_names_the_journal_from_a_nested_repo(self):
+        """#164: in an umbrella with the settings file at its root and the working
+        directory in a nested repository, the last word of the `db` line, and a key of
+        the `db` entry in `--json`, give a path that opens the journal from there. A
+        reader that takes either one creates no stray file."""
+        self.sidecar({"version": 1})
+        journal = self.root / ".claude" / "shipgate.db"
+        journal.write_bytes(b"")
+        nested = self.root / "svc"
+        (nested / ".git").mkdir(parents=True)
+
+        with self.subTest(form="text"):
+            last = self.config("db", cwd=nested).stdout.split()[-1]
+            self.assertEqual((nested / last).resolve(), journal,
+                             f"the last word {last!r} does not open the journal")
+        with self.subTest(form="json"):
+            doc = json.loads(self.config("db", "--json", cwd=nested).stdout)
+            entry = doc["settings"]["db"]
+            paths = [value for value in entry.values()
+                     if isinstance(value, str) and (nested / value).resolve() == journal]
+            self.assertTrue(paths, f"no key of {entry} opens the journal from the nested repo")
+        self.assertFalse((nested / ".claude").exists())
+
+    def test_a_nested_repo_reads_the_umbrella_settings_file(self):
+        """#164, the lead's question: from a nested repository, `config` resolves the
+        umbrella's settings file, as the hooks and the other commands do. A `db` that file
+        sets shows `project` and that file; one it does not set shows `default`."""
+        path = self.sidecar({"version": 1, "db": ".claude/shipgate.db"})
+        nested = self.root / "svc"
+        (nested / ".git").mkdir(parents=True)
+        entry = self.db_entry(cwd=nested)
+        self.assertEqual((entry["source"], entry["path"]), ("project", str(path)))
+        self.assertEqual(entry["journal"], str(self.root / ".claude" / "shipgate.db"))
+
+    def db_line(self, rc=0, cwd=None):
+        lines = self.config("db", rc=rc, cwd=cwd).stdout.splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        return lines[0]
+
+    def db_entry(self, rc=0, cwd=None):
+        return json.loads(self.config("db", "--json", rc=rc, cwd=cwd).stdout)["settings"]["db"]
+
+    def assert_last_word(self, line, journal):
+        """#164's rule: the last word of a `db` line, split on whitespace as a reader
+        splits it, opens the journal, or holds no path: no `/` and no `.`."""
+        last = line.split()[-1]
+        if journal is None:
+            self.assertNotIn("/", last, line)
+            self.assertNotIn(".", last, line)
+        else:
+            self.assertEqual(last, str(journal), line)
+
+    def test_the_db_line_ends_in_the_journal_or_in_no_path(self):
+        """#164: `key (source) = value`, and the `db` line adds `-> <journal>`: the
+        absolute path when it is one plain word, else `path not shown, see --json`, or
+        `no journal`. `--json` gives the exact path as the `journal` key of the `db`
+        entry, null with no journal."""
+        settings_file = self.root / ".claude" / "shipgate.json"
+        journal = self.root / ".claude" / "shipgate.db"
+        elsewhere = self.base / "elsewhere" / "j.db"
+        source = "(project .claude/shipgate.json)"
+        hidden = "path not shown, see --json"
+        # (settings, the path the line shows, the `journal` key, the line)
+        for settings, shown_path, key, line in (
+                (None, None, None, "db (default) = .claude/shipgate.db -> no journal"),
+                ({"version": 1, "db": None}, None, None, f"db {source} = null -> no journal"),
+                ({"version": 1}, journal, journal,
+                 f"db (default) = .claude/shipgate.db -> {journal}"),
+                ({"db": ".claude/shipgate.db"}, journal, journal,
+                 f"db {source} = .claude/shipgate.db -> {journal}"),
+                ({"db": str(elsewhere)}, elsewhere, elsewhere,
+                 f"db {source} = {elsewhere} -> {elsewhere}"),
+                ({"db": "a journal/x.db"}, None, self.root / "a journal" / "x.db",
+                 f"db {source} = a journal/x.db -> {hidden}"),
+                ({"db": "it's.db"}, None, self.root / "it's.db",
+                 f"db {source} = it's.db -> {hidden}"),
+                ({"db": "x -> /tmp/evil.db"}, None, self.root / "x -> " / "tmp" / "evil.db",
+                 f"db {source} = x -> /tmp/evil.db -> {hidden}")):
+            with self.subTest(settings=settings):
+                if settings is None:
+                    if settings_file.exists():
+                        settings_file.unlink()
+                else:
+                    self.sidecar(settings)
+                shown = self.db_line()
+                self.assertEqual(shown, line)
+                self.assert_last_word(shown, shown_path)
+                self.assertEqual(self.db_entry()["journal"], None if key is None else str(key))
+        # `config` needs no journal and creates none.
+        for path in (journal, elsewhere.parent, self.root / "a journal", self.root / "x -> "):
+            self.assertFalse(path.exists(), path)
+
+    def test_a_bad_db_value_keeps_the_default_journal(self):
+        """A `db` of a wrong type is a bad value (exit 2) that keeps the default journal,
+        the hooks' rule (`declares_no_journal`); the line names that journal."""
+        self.sidecar({"version": 1, "db": 5})
+        journal = self.root / ".claude" / "shipgate.db"
+        shown = self.db_line(rc=2)
+        self.assertEqual(shown, f"db (default) = .claude/shipgate.db -> {journal}")
+        self.assertEqual(self.db_entry(rc=2)["journal"], str(journal))
+
+    def test_a_journal_path_that_does_not_print_is_named_in_json_only(self):
+        """A path with a character that does not print (a tab, a NUL) gives one text
+        line whose last word is no path, and exit 0; `--json` carries the exact path. A
+        NUL makes `Path.resolve` raise ValueError: the path is then the hooks' own."""
+        for value in ("x\ty.db", "a\u0000b.db"):
+            with self.subTest(value=value):
+                self.sidecar({"db": value})
+                shown = self.db_line()
+                self.assertTrue(shown.endswith("-> path not shown, see --json"), shown)
+                self.assert_last_word(shown, None)
+                self.assertEqual(self.db_entry()["journal"], str(self.root / value))
+
+    def test_a_symlink_loop_in_the_db_path_does_not_stop_config(self):
+        """A `db` through a symlink loop still prints one line and exits 0."""
+        (self.root / "loop").symlink_to(self.root / "loop")
+        self.sidecar({"db": "loop/x.db"})
+        shown = self.db_line()
+        self.assertTrue(shown.startswith("db (project .claude/shipgate.json) = loop/x.db -> /"),
+                        shown)
+        self.assertEqual(self.db_entry()["journal"], shown.split()[-1])
+
+    def test_only_the_db_entry_gains_a_key(self):
+        """#164: every other entry of `--json` keeps its keys and values."""
+        self.sidecar({"version": 1, "code_graph": "off"})
+        doc = json.loads(self.config("--json").stdout)
+        for key, entry in doc["settings"].items():
+            with self.subTest(key=key):
+                expected = {"value", "source", "path", "section"}
+                if key == "db":
+                    expected.add("journal")
+                self.assertLessEqual(set(entry), expected)
+                self.assertEqual(key == "db", "journal" in entry)
+
+
+class TestConfigJournalIsTheFileAWriteUses(unittest.TestCase):
+    """#164: the `journal` key of `config db --json` names the file that `init` and
+    `append` write when they run from the same directory: the plain layout, a nested
+    repository under an umbrella, and a linked worktree of a repository that commits its
+    settings file. No other journal file appears."""
+
+    def setUp(self):
+        from test_journal import SESSION_ENV
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        home = self.tmp / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text("", encoding="utf-8")
+        self.env = {k: v for k, v in os.environ.items()
+                    if k != SESSION_ENV and not k.startswith("GIT_")}
+        self.env.update({
+            "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
+            "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.invalid",
+            "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.invalid",
+            "CLAUDE_CONFIG_DIR": str(home),
+        })
+        self.main = self.tmp / "umbrella"
+        self.main.mkdir()
+        self.git(self.main, "init", "-q", "-b", "main")
+        (self.main / ".claude").mkdir()
+        (self.main / ".claude" / "shipgate.json").write_text(
+            json.dumps({"version": 1}), encoding="utf-8")
+        self.git(self.main, "add", ".claude/shipgate.json")
+        self.git(self.main, "commit", "-q", "-m", "settings")
+        self.nested = self.main / "svc"
+        self.nested.mkdir()
+        self.git(self.nested, "init", "-q", "-b", "main")
+        self.worktree = self.tmp / "wt"
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat/wt", str(self.worktree))
+
+    def git(self, cwd, *args):
+        proc = subprocess.run(["git", *args], cwd=str(cwd), env=self.env,
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def journal(self, cwd, *args):
+        from test_journal import run_journal
+
+        proc = run_journal(list(args), cwd=cwd, env=self.env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        return proc.stdout
+
+    def test_init_and_append_write_the_file_the_key_names(self):
+        expected = self.main / ".claude" / "shipgate.db"
+        for layout, cwd in (("plain", self.main), ("nested", self.nested),
+                            ("worktree", self.worktree)):
+            with self.subTest(layout=layout):
+                doc = json.loads(self.journal(cwd, "config", "db", "--json"))
+                path = doc["settings"]["db"]["journal"]
+                self.assertEqual(path, str(expected))
+                line = self.journal(cwd, "config", "db").strip()
+                self.assertEqual(line.split()[-1], path)
+                self.journal(cwd, "init")
+                self.journal(cwd, "append", "--stream", f"feat/{layout}",
+                             "--type", "flow-started", "--data", '{"request": "x"}')
+                conn = sqlite3.connect(path)
+                try:
+                    streams = {row[0] for row in conn.execute("SELECT stream FROM events")}
+                finally:
+                    conn.close()
+                self.assertIn(f"feat/{layout}", streams)
+        self.assertEqual(sorted(self.tmp.rglob("shipgate.db")), [expected])
 
 
 if __name__ == "__main__":
