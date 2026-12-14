@@ -1105,6 +1105,276 @@ export const STATUS_GOLDEN = {
       }
     }
   },
+  "holds": {
+    "branch_match": null,
+    "features": [
+      {
+        "age_days": 0,
+        "branch_match": false,
+        "current": {
+          "entered_at": "2026-10-01T11:56:00+00:00",
+          "implied": true,
+          "phase": "implement"
+        },
+        "dormant": false,
+        "feature": "golden-finding",
+        "gate_decision_count": 1,
+        "gate_decisions": [
+          {
+            "decision": "publish",
+            "gate": "publish",
+            "mode": "ask",
+            "question": "open the PR?",
+            "raised_by": "user",
+            "source": "dialog",
+            "ts": "2026-10-01T11:59:00+00:00"
+          }
+        ],
+        "go": {
+          "commit": {
+            "at": "2026-10-01T11:59:00+00:00",
+            "by": "gate-decision",
+            "kind": "authorized",
+            "seq": 31
+          },
+          "publish": {
+            "at": "2026-10-01T11:59:00+00:00",
+            "by": "gate-decision",
+            "kind": "authorized",
+            "seq": 31
+          }
+        },
+        "implied_phase": true,
+        "kind": "work",
+        "last_event": {
+          "seq": 31,
+          "ts": "2026-10-01T11:59:00+00:00",
+          "type": "gate-decision"
+        },
+        "last_verify": {
+          "outcome": "pass",
+          "scope": null,
+          "task_ids": [
+            "T002"
+          ],
+          "ts": "2026-10-01T11:57:00+00:00"
+        },
+        "last_writer": null,
+        "lead_match": false,
+        "lifecycle": "live",
+        "open_designs": [],
+        "other_session": null,
+        "phase": "implement",
+        "phase_entered_at": "2026-10-01T11:56:00+00:00",
+        "publish": {
+          "kind": "held",
+          "reason": "builtin-finding"
+        },
+        "pull_request": null,
+        "session_match": false,
+        "stream": "feature/golden-finding",
+        "task_ids": [
+          "T001",
+          "T002"
+        ],
+        "tasks_done": 2,
+        "terminal": false,
+        "version": 13
+      },
+      {
+        "age_days": 0,
+        "branch_match": false,
+        "current": {
+          "entered_at": "2026-10-01T11:42:00+00:00",
+          "implied": true,
+          "phase": "review"
+        },
+        "dormant": false,
+        "feature": "golden-not-ready",
+        "gate_decision_count": 1,
+        "gate_decisions": [
+          {
+            "decision": "publish",
+            "gate": "publish",
+            "mode": "ask",
+            "question": "open the PR?",
+            "raised_by": "user",
+            "source": "dialog",
+            "ts": "2026-10-01T11:45:00+00:00"
+          }
+        ],
+        "go": {
+          "commit": {
+            "at": "2026-10-01T11:45:00+00:00",
+            "by": "gate-decision",
+            "kind": "authorized",
+            "seq": 17
+          },
+          "publish": {
+            "at": "2026-10-01T11:45:00+00:00",
+            "by": "gate-decision",
+            "kind": "authorized",
+            "seq": 17
+          }
+        },
+        "implied_phase": true,
+        "kind": "work",
+        "last_event": {
+          "seq": 18,
+          "ts": "2026-10-01T11:46:00+00:00",
+          "type": "review-verdict"
+        },
+        "last_verify": {
+          "outcome": "pass",
+          "scope": null,
+          "task_ids": [
+            "T001"
+          ],
+          "ts": "2026-10-01T11:41:00+00:00"
+        },
+        "last_writer": null,
+        "lead_match": false,
+        "lifecycle": "live",
+        "open_designs": [],
+        "other_session": null,
+        "phase": "review",
+        "phase_entered_at": "2026-10-01T11:42:00+00:00",
+        "publish": {
+          "kind": "held",
+          "reason": "not-ready"
+        },
+        "pull_request": null,
+        "session_match": false,
+        "stream": "feature/golden-not-ready",
+        "task_ids": [
+          "T001"
+        ],
+        "tasks_done": 1,
+        "terminal": false,
+        "version": 10
+      },
+      {
+        "age_days": 0,
+        "branch_match": false,
+        "current": {
+          "entered_at": "2026-10-01T11:34:00+00:00",
+          "implied": true,
+          "phase": "review"
+        },
+        "dormant": false,
+        "feature": "golden-skipped-run",
+        "gate_decision_count": 1,
+        "gate_decisions": [
+          {
+            "decision": "publish",
+            "gate": "publish",
+            "mode": "ask",
+            "question": "open the PR?",
+            "raised_by": "user",
+            "source": "dialog",
+            "ts": "2026-10-01T11:36:00+00:00"
+          }
+        ],
+        "go": {
+          "commit": {
+            "at": "2026-10-01T11:36:00+00:00",
+            "by": "gate-decision",
+            "kind": "authorized",
+            "seq": 8
+          },
+          "publish": {
+            "at": "2026-10-01T11:36:00+00:00",
+            "by": "gate-decision",
+            "kind": "authorized",
+            "seq": 8
+          }
+        },
+        "implied_phase": true,
+        "kind": "work",
+        "last_event": {
+          "seq": 8,
+          "ts": "2026-10-01T11:36:00+00:00",
+          "type": "gate-decision"
+        },
+        "last_verify": {
+          "outcome": "pass",
+          "scope": null,
+          "task_ids": [
+            "T001"
+          ],
+          "ts": "2026-10-01T11:33:00+00:00"
+        },
+        "last_writer": null,
+        "lead_match": false,
+        "lifecycle": "live",
+        "open_designs": [],
+        "other_session": null,
+        "phase": "review",
+        "phase_entered_at": "2026-10-01T11:34:00+00:00",
+        "publish": {
+          "kind": "held",
+          "reason": "security-review"
+        },
+        "pull_request": null,
+        "session_match": false,
+        "stream": "feature/golden-skipped-run",
+        "task_ids": [
+          "T001"
+        ],
+        "tasks_done": 1,
+        "terminal": false,
+        "version": 8
+      }
+    ],
+    "hidden_terminal": 0,
+    "lead_match": null,
+    "ledger": {
+      "entries": 0,
+      "exists": false,
+      "nudge": false,
+      "path": "docs/ledger.md"
+    },
+    "legacy": {
+      "count": 0,
+      "ended": false,
+      "until": "2027-01-23"
+    },
+    "nested_matches": [],
+    "session_match": null,
+    "settings": {
+      "autonomy": {
+        "path": null,
+        "source": "default",
+        "value": "ask"
+      },
+      "code_graph": {
+        "path": null,
+        "source": "default",
+        "value": "auto"
+      },
+      "handoff": {
+        "path": null,
+        "source": "default",
+        "tokens": 500000,
+        "value": "500k"
+      },
+      "orchestration.explore": {
+        "path": null,
+        "source": "default",
+        "value": "agents"
+      },
+      "orchestration.review": {
+        "path": null,
+        "source": "default",
+        "value": "agents"
+      },
+      "writing_style": {
+        "path": null,
+        "source": "default",
+        "value": "plain"
+      }
+    }
+  },
   "lead": {
     "branch_match": null,
     "features": [
@@ -4295,6 +4565,246 @@ export const POSITION_GOLDEN = {
       "verdict": "not-ready"
     },
     "version": 17
+  },
+  "hold_builtin_finding": {
+    "artifacts": {
+      "adrs": [],
+      "prd": null,
+      "worklog": null,
+      "worklog_from": null
+    },
+    "current": {
+      "entered_at": "2026-10-01T11:56:00+00:00",
+      "implied": true,
+      "phase": "implement"
+    },
+    "decisions": [
+      {
+        "at": "2026-10-01T11:59:00+00:00",
+        "decision": "publish",
+        "gate": "publish",
+        "mode": "ask",
+        "question": "open the PR?",
+        "raised_by": "user",
+        "seq": 31
+      }
+    ],
+    "dispositions": {},
+    "go": {
+      "commit": {
+        "at": "2026-10-01T11:59:00+00:00",
+        "by": "gate-decision",
+        "kind": "authorized",
+        "seq": 31
+      },
+      "publish": {
+        "at": "2026-10-01T11:59:00+00:00",
+        "by": "gate-decision",
+        "kind": "authorized",
+        "seq": 31
+      }
+    },
+    "kind": "work",
+    "last_verify": {
+      "at": "2026-10-01T11:57:00+00:00",
+      "outcome": "pass",
+      "task_ids": [
+        "T002"
+      ]
+    },
+    "lifecycle": "live",
+    "phases": {
+      "capture": "todo",
+      "clarify": "skipped",
+      "design": "skipped",
+      "explore": "skipped",
+      "implement": "current",
+      "review": "revisited",
+      "route-and-map": "skipped",
+      "workspace": "skipped"
+    },
+    "publish": {
+      "kind": "held",
+      "reason": "builtin-finding"
+    },
+    "stream": "feature/golden-finding",
+    "tasks": null,
+    "trace": {
+      "design_ranking": null,
+      "review_ranking": null,
+      "signals_missing": []
+    },
+    "verdict": {
+      "at": "2026-10-01T11:55:00+00:00",
+      "criteria": {},
+      "dispositions": {},
+      "note": null,
+      "review_round": null,
+      "round": 3,
+      "seq": 27,
+      "verdict": "not-ready"
+    },
+    "version": 13
+  },
+  "hold_not_ready": {
+    "artifacts": {
+      "adrs": [],
+      "prd": null,
+      "worklog": null,
+      "worklog_from": null
+    },
+    "current": {
+      "entered_at": "2026-10-01T11:42:00+00:00",
+      "implied": true,
+      "phase": "review"
+    },
+    "decisions": [
+      {
+        "at": "2026-10-01T11:45:00+00:00",
+        "decision": "publish",
+        "gate": "publish",
+        "mode": "ask",
+        "question": "open the PR?",
+        "raised_by": "user",
+        "seq": 17
+      }
+    ],
+    "dispositions": {},
+    "go": {
+      "commit": {
+        "at": "2026-10-01T11:45:00+00:00",
+        "by": "gate-decision",
+        "kind": "authorized",
+        "seq": 17
+      },
+      "publish": {
+        "at": "2026-10-01T11:45:00+00:00",
+        "by": "gate-decision",
+        "kind": "authorized",
+        "seq": 17
+      }
+    },
+    "kind": "work",
+    "last_verify": {
+      "at": "2026-10-01T11:41:00+00:00",
+      "outcome": "pass",
+      "task_ids": [
+        "T001"
+      ]
+    },
+    "lifecycle": "live",
+    "phases": {
+      "capture": "todo",
+      "clarify": "skipped",
+      "design": "skipped",
+      "explore": "skipped",
+      "implement": "done",
+      "review": "current",
+      "route-and-map": "skipped",
+      "workspace": "skipped"
+    },
+    "publish": {
+      "kind": "held",
+      "reason": "not-ready"
+    },
+    "stream": "feature/golden-not-ready",
+    "tasks": null,
+    "trace": {
+      "design_ranking": null,
+      "review_ranking": null,
+      "signals_missing": []
+    },
+    "verdict": {
+      "at": "2026-10-01T11:46:00+00:00",
+      "criteria": {},
+      "dispositions": {},
+      "note": null,
+      "review_round": null,
+      "round": 3,
+      "seq": 18,
+      "verdict": "not-ready"
+    },
+    "version": 10
+  },
+  "hold_security_review": {
+    "artifacts": {
+      "adrs": [],
+      "prd": null,
+      "worklog": null,
+      "worklog_from": null
+    },
+    "current": {
+      "entered_at": "2026-10-01T11:34:00+00:00",
+      "implied": true,
+      "phase": "review"
+    },
+    "decisions": [
+      {
+        "at": "2026-10-01T11:36:00+00:00",
+        "decision": "publish",
+        "gate": "publish",
+        "mode": "ask",
+        "question": "open the PR?",
+        "raised_by": "user",
+        "seq": 8
+      }
+    ],
+    "dispositions": {},
+    "go": {
+      "commit": {
+        "at": "2026-10-01T11:36:00+00:00",
+        "by": "gate-decision",
+        "kind": "authorized",
+        "seq": 8
+      },
+      "publish": {
+        "at": "2026-10-01T11:36:00+00:00",
+        "by": "gate-decision",
+        "kind": "authorized",
+        "seq": 8
+      }
+    },
+    "kind": "work",
+    "last_verify": {
+      "at": "2026-10-01T11:33:00+00:00",
+      "outcome": "pass",
+      "task_ids": [
+        "T001"
+      ]
+    },
+    "lifecycle": "live",
+    "phases": {
+      "capture": "todo",
+      "clarify": "skipped",
+      "design": "skipped",
+      "explore": "skipped",
+      "implement": "done",
+      "review": "current",
+      "route-and-map": "skipped",
+      "workspace": "skipped"
+    },
+    "publish": {
+      "kind": "held",
+      "reason": "security-review"
+    },
+    "stream": "feature/golden-skipped-run",
+    "tasks": null,
+    "trace": {
+      "design_ranking": null,
+      "review_ranking": null,
+      "signals_missing": []
+    },
+    "verdict": {
+      "at": "2026-10-01T11:35:00+00:00",
+      "criteria": {},
+      "dispositions": {},
+      "note": null,
+      "review_round": null,
+      "round": 1,
+      "seq": 7,
+      "verdict": "ready"
+    },
+    "version": 8
   },
   "lead": {
     "artifacts": {

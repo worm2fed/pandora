@@ -736,6 +736,151 @@ class TestGateMrOpened(JournalTestCase):
         self.mr_opened(rc=GATE)
 
 
+# #58: `mr-opened`'s refusal under each briefed-pass hold, written out. `{stream}` is the
+# stream's repr, `{waiver}` its printed waiver command.
+MR_OPENED_SKIPPED_RUN = (
+    "mr-opened in stream {stream} is held: the stream records a briefed security pass and "
+    "no ready built-in /security-review verdict since its last task-done. Run the built-in "
+    "/security-review on the commit and record its verdict with \"security_review\": "
+    "{{\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}}; a finding is a "
+    "not-ready verdict and a fix round. Only the user waives the built-in run: with "
+    "\"Publish without the built-in review\" in the shipgate-hud publish dialog, or with "
+    "their own `!` command: `{waiver}`. Never record a go or a waiver on the user's "
+    "behalf. --force does not waive this."
+)
+MR_OPENED_NOT_READY = (
+    "mr-opened in stream {stream} is held: the stream records a briefed security pass, "
+    "and its newest review-verdict since its last task-done is not-ready. No waiver lifts "
+    "this hold. Fix the finding in a fix round: the fix, its task-done, the re-review, "
+    "and the built-in /security-review on the fix commit. If the finding is a false "
+    "positive, record a new ready verdict that closes it as rejected. Never record a go "
+    "or a waiver on the user's behalf. --force does not waive this."
+)
+MR_OPENED_FINDING = (
+    "mr-opened in stream {stream} is held: the stream records a briefed security pass, "
+    "and a built-in /security-review run found something and no ready built-in verdict "
+    "came after it. No waiver lifts this hold. Run the built-in "
+    "/security-review on the fix commit and record its verdict with \"security_review\": "
+    "{{\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}}. If its finding is a "
+    "false positive, close it as rejected in that ready verdict. Never record a go or a "
+    "waiver on the user's behalf. --force does not waive this."
+)
+
+
+class TestGateMrOpenedUnderTheBriefedPassHold(JournalTestCase):
+    """#58 T012 (SC-003, FR-010; ADR 0023 C7): `mr-opened` is refused under each
+    briefed-pass hold, with and without `--force`, and appends nothing. Its refusal names
+    the hold's steps. It is accepted where `authorize` passes."""
+
+    STREAM = "feature/x"
+    BUILTIN = {"kind": "builtin", "ref": "abc1234", "files": 3}
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.tasks = 1
+        self.verify()
+        self.append_event(self.STREAM, "task-done", {"task_id": "T001"})
+
+    def verify(self):
+        self.append_event(self.STREAM, "verify-run", {
+            "commands": [{"cmd": "make test", "exit": 0}], "outcome": "pass",
+            "task_ids": [f"T{self.tasks:03d}"]})
+
+    def verdict(self, verdict, kind):
+        if verdict == "ready":
+            self.verify()
+        review = self.BUILTIN if kind == "builtin" else {"kind": kind, "files": 3}
+        self.append_event(self.STREAM, "review-verdict",
+                          {"verdict": verdict, "security_review": review})
+
+    def go(self):
+        self.append_event(self.STREAM, "gate-decision", {
+            "gate": "publish", "question": "q", "decision": "publish", "mode": "ask",
+            "raised_by": "user", "source": "dialog"}, "--actor", "user")
+
+    def waiver(self):
+        self.append_event(self.STREAM, "gate-decision", {
+            "gate": "security-review", "question": "q", "decision": "waived",
+            "mode": "ask", "raised_by": "user", "source": "dialog"}, "--actor", "user")
+
+    def fix(self):
+        self.tasks += 1
+        self.verify()
+        self.append_event(self.STREAM, "task-done", {"task_id": f"T{self.tasks:03d}"})
+
+    def assertRefused(self, template):
+        j = load_journal_module()
+        expected = template.format(
+            stream=repr(self.STREAM),
+            waiver=j.waiver_command(self.db.resolve(), self.STREAM))
+        before = len(self.events(self.STREAM))
+        for force in ((), ("--force", "--force-reason", "x")):
+            with self.subTest(force=bool(force)):
+                proc = self.append_event(self.STREAM, "mr-opened",
+                                         {"url": "https://host.invalid/1"}, *force,
+                                         rc=GATE)
+                self.assertIn(expected, proc.stderr)
+                self.assertEqual(len(self.events(self.STREAM)), before)
+
+    def assertAccepted(self):
+        self.append_event(self.STREAM, "mr-opened", {"url": "https://host.invalid/1"})
+        self.assertEqual(self.events(self.STREAM)[-1]["type"], "mr-opened")
+
+    def test_the_skipped_run_hold_with_a_go(self):
+        self.verdict("ready", "briefed")
+        self.go()
+        self.assertRefused(MR_OPENED_SKIPPED_RUN)
+
+    def test_the_skipped_run_hold_on_a_ready_verdict_alone(self):
+        self.verdict("ready", "briefed")
+        self.assertRefused(MR_OPENED_SKIPPED_RUN)
+
+    def test_a_ready_built_in_verdict_opens_it(self):
+        self.verdict("ready", "briefed")
+        self.go()
+        self.verdict("ready", "builtin")
+        self.assertAccepted()
+
+    def test_a_waiver_on_a_skipped_run_hold_opens_it(self):
+        self.verdict("ready", "briefed")
+        self.go()
+        self.waiver()
+        self.assertAccepted()
+
+    def test_the_not_ready_hold_also_after_a_waiver(self):
+        self.verdict("ready", "briefed")
+        self.verdict("ready", "builtin")
+        self.go()
+        self.verdict("not-ready", "builtin")
+        self.assertRefused(MR_OPENED_NOT_READY)
+        self.waiver()
+        self.assertRefused(MR_OPENED_NOT_READY)
+
+    def test_the_finding_hold_also_after_a_waiver(self):
+        self.verdict("ready", "briefed")
+        self.verdict("ready", "builtin")
+        self.verdict("not-ready", "builtin")
+        self.fix()
+        self.go()
+        self.assertRefused(MR_OPENED_FINDING)
+        self.waiver()
+        self.assertRefused(MR_OPENED_FINDING)
+        self.verdict("ready", "builtin")
+        self.assertAccepted()
+
+    def test_a_stream_with_no_briefed_pass_gets_the_old_refusal(self):
+        """FR-021: the same rows with no briefed pass refuse with ``MR_OPENED_REFUSAL``."""
+        self.verdict("not-ready", "builtin")
+        proc = self.append_event(self.STREAM, "mr-opened",
+                                 {"url": "https://host.invalid/1"}, rc=GATE)
+        self.assertIn("mr-opened in stream 'feature/x' needs, recorded after the last "
+                      "task-done, either the newest review-verdict", proc.stderr)
+        self.assertNotIn("briefed security pass", proc.stderr)
+        self.go()
+        self.assertAccepted()
+
+
 class TestGateMisc(JournalTestCase):
     def setUp(self):
         super().setUp()

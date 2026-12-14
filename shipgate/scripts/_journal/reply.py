@@ -15,9 +15,10 @@ from .plugin import (
 from .text import _in_backticks
 from .store import Event, list_streams, read_events
 from .sessions import _actor_role, request_session
-from .approval import closes_request, commit_authorization, user_go
+from .approval import closes_request, commit_authorization, security_review_hold, user_go
 from .fold import branch_match, fold_stream, is_work_stream, session_stream
 from .lead import _by_stream, _lead_children, _open_go_request
+from .gates import _security_hold_message, _security_hold_sentence
 
 
 # --------------------------------------------------------------------------
@@ -460,18 +461,20 @@ def authorize(
     when the user's reply was no exact go and a confirming question is due (#52), ``no-go``
     otherwise. A ready verdict is no go. A live lead stream holds before any go is read
     (``lead-stream``, ADR 0053 amendment A1): the mark only adds a hold.
+
+    At the publish gate, a stream that records a briefed security pass can also hold for
+    its built-in review (ADR 0023 C5): with the go, the hold's name is the reason; with
+    no go, the no-go text gains one sentence. With no such hold the answer is 0.60.0's.
     """
     with_events = _fold_work_streams(conn)
     live = [entry["stream"] for entry, _ in with_events if not entry["terminal"]]
     stream = branch_match(branch, live)
-    reason = None
     if stream is None:
-        stream = branch_match(branch, [entry["stream"] for entry, _ in with_events])
-        reason = "not-live" if stream is not None else "no-stream"
+        found = branch_match(branch, [entry["stream"] for entry, _ in with_events])
+        return {"gate": gate, "stream": found, "verdict": "pass",
+                "reason": "not-live" if found is not None else "no-stream",
+                "message": ""}
     answer: Dict[str, Any] = {"gate": gate, "stream": stream}
-    if reason is not None:
-        answer.update({"verdict": "pass", "reason": reason, "message": ""})
-        return answer
     entry, events = next(
         (entry, e) for entry, e in with_events if entry["stream"] == stream
     )
@@ -483,6 +486,14 @@ def authorize(
                        "request_command": None})
         return answer
     go = commit_authorization(events) if gate == "commit" else user_go(events, gate)
+    hold = security_review_hold(events) if gate == "publish" else None
+    if go["kind"] == "authorized" and hold is not None:
+        message = _security_hold_message(db_path, stream, hold)
+        if subagent:
+            message += AUTHORIZE_SUBAGENT
+        answer.update({"verdict": "hold", "reason": hold, "message": message,
+                       "request_command": None})
+        return answer
     if go["kind"] == "authorized":
         answer.update({
             "verdict": "pass", "reason": "authorized",
@@ -491,6 +502,8 @@ def authorize(
         return answer
     witness = _waiting_witness(events, gate)
     message = _hold_message(db_path, stream, gate, witness)
+    if hold is not None:
+        message += " " + _security_hold_sentence(hold)
     if subagent:
         message += AUTHORIZE_SUBAGENT
     answer.update({

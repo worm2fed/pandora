@@ -21,6 +21,7 @@ import {
   usageWindowsOf,
 } from '../hooks/journal'
 import { parseJson } from '../hooks/json'
+import { recordOf } from '../hooks/json'
 import type { ReadFailure, ShapeError } from '../types'
 import { SIDECAR, olderStatus } from './fixtures'
 import { POSITION_GOLDEN, STATUS_GOLDEN, STATUS_GOLDEN_WITHOUT_HANDOFF } from './fixtures.journal'
@@ -839,5 +840,70 @@ describe('journal: a stream\'s kind (#158, HUD ADR 0005 amendment A1)', () => {
       'chore/golden-lead:lead',
       'chore/golden-lead:lead',
     ])
+  })
+})
+
+describe('journal: the reason of a held publish (#58, HUD ADR 0005 amendment B1)', () => {
+  const EXPECTED = "'security-review', 'builtin-finding' or 'not-ready'"
+
+  test('an absent reason (a shipgate older than 0.61.0) decodes as the hold of 0.14.2, with no reason key', async () => {
+    const status = statusOf(withFirstFeature({ ...FIRST, publish: { kind: 'held' } })).features[0]?.publish
+    const position = positionOf({ ...FLOW, publish: { kind: 'held' } }).publish
+    for (const publish of [status, position]) {
+      expect(publish).toEqual({ kind: 'held' })
+      expect(Object.keys(publish ?? {})).toEqual(['kind'])
+    }
+  })
+
+  for (const reason of ['security-review', 'builtin-finding', 'not-ready'] as const) {
+    test(`"${reason}" decodes as the key, in a status entry and at the top of a position`, async () => {
+      expect(statusOf(withFirstFeature({ ...FIRST, publish: { kind: 'held', reason } })).features[0]?.publish).toEqual({ kind: 'held', reason })
+      expect(positionOf({ ...FLOW, publish: { kind: 'held', reason } }).publish).toEqual({ kind: 'held', reason })
+    })
+  }
+
+  // FR-014: any other value is a read that failed, at its own path; null is no absent key
+  for (const value of ['Security-Review', '', null, 1] as const) {
+    test(`${JSON.stringify(value)} is a shape error at the reason's own path, never a hold reason`, async () => {
+      expect(statusError(withFirstFeature({ ...FIRST, publish: { kind: 'held', reason: value } }))).toEqual({ path: '$.features[0].publish.reason', expected: EXPECTED })
+      expect(positionError({ ...FLOW, publish: { kind: 'held', reason: value } })).toEqual({ path: '$.publish.reason', expected: EXPECTED })
+    })
+  }
+})
+
+describe('journal: the golden entries\' hold reasons (#58, T016)', () => {
+  /** A raw golden `publish` as journal.py printed it: its kind and its reason, the reason absent when it printed none. */
+  const printedPublish = (raw: unknown): string => {
+    const publish = recordOf(raw) ?? {}
+    return Object.hasOwn(publish, 'reason') ? `${String(publish['kind'])}:${String(publish['reason'])}` : String(publish['kind'])
+  }
+  const decodedPublish = (publish: { readonly kind: string; readonly reason?: string }): string => (publish.reason === undefined ? publish.kind : `${publish.kind}:${publish.reason}`)
+  const statuses = [...Object.values(STATUS_GOLDEN), STATUS_GOLDEN_WITHOUT_HANDOFF]
+  const positions = Object.values(POSITION_GOLDEN)
+
+  test('every golden entry that prints a reason decodes to that reason, in status features and in positions; the fixture holds one stream per reason in each', async () => {
+    const printed = [
+      ...statuses.flatMap(raw => raw.features.map(feature => `status ${feature.stream} ${printedPublish(feature.publish)}`)),
+      ...positions.map(raw => `position ${raw.stream} ${printedPublish(raw.publish)}`),
+    ]
+    const decoded = [
+      ...statuses.flatMap(raw => statusOf(raw).features.map(feature => `status ${feature.stream} ${decodedPublish(feature.publish)}`)),
+      ...positions.map(raw => `position ${raw.stream} ${decodedPublish(positionOf(raw).publish)}`),
+    ]
+    expect(decoded).toEqual(printed)
+    const reasons = decoded.filter(entry => /:(security-review|builtin-finding|not-ready)$/.test(entry)).map(entry => entry.replace(/^(status|position) \S+ held:/, '$1 '))
+    expect([...new Set(reasons)].sort()).toEqual(['position builtin-finding', 'position not-ready', 'position security-review', 'status builtin-finding', 'status not-ready', 'status security-review'])
+  })
+
+  test('every golden entry with a held publish and no reason decodes to exactly { kind: \'held\' }', async () => {
+    const heldWithout = [
+      ...statuses.flatMap(raw => {
+        const brief = statusOf(raw)
+        return raw.features.flatMap((feature, index) => (printedPublish(feature.publish) === 'held' ? [brief.features[index]?.publish] : []))
+      }),
+      ...positions.flatMap(raw => (printedPublish(raw.publish) === 'held' ? [positionOf(raw).publish] : [])),
+    ]
+    expect(heldWithout.length).toBeGreaterThan(0)
+    expect(heldWithout.filter(publish => JSON.stringify(publish) !== JSON.stringify({ kind: 'held' }))).toEqual([])
   })
 })

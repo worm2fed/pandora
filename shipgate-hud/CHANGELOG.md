@@ -2,6 +2,50 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.15.0 — the publish gate holds a stream that owes its built-in security review with its own
+kind, and the dialog offers the user's waiver of a skipped built-in run (#58).
+
+**The change in shipgate (0.61.0).** On a stream that records a briefed security pass, the
+journal holds the publish until a ready built-in `/security-review` verdict is newer than the
+last `task-done` (shipgate ADR 0023, amendment C). It prints the hold as
+`publish: {kind: held, reason}`, with one of three reasons: `security-review`,
+`builtin-finding` or `not-ready`. Read as a plain hold, the gate would offer "Approve
+publishing", whose go ends no such hold, and ask again after each approval.
+
+**Three hold kinds (HUD ADR 0005, amendment B).** The decoder reads `reason` strictly: no key
+is 0.14.2's hold, the three names are themselves, and any other value, `null` included, is a
+failed read, so the gate holds. A held stream with `security-review` holds `SecurityReview`,
+with `not-ready` `NotReady`, with `builtin-finding` `BuiltinFinding`. None is a stream that
+lacks review, so none offers "Approve publishing".
+
+**The waiver answer.** A line whose every hold is `SecurityReview` offers **Publish without
+the built-in review**. It records one `gate-decision` per held stream, in textual order, by the
+actor `user`, with `gate: security-review`, `decision: waived`, `raised_by: user`,
+`mode: ask`, `source: dialog` and a short question. It runs by the path of "Approve
+publishing": `$.process.run` with the args as a list and `CLAUDE_CODE_SESSION_ID` set to this
+session's id. Then the line passes. A failed record still passes. No answer records on a lead
+stream.
+
+**At most one recording answer, and none past a finding.** A recording answer passes the whole
+line. So a line with any `NotReady` or `BuiltinFinding` hold offers **Refuse** and **Let it
+through once** only. A line that also holds a stream that lacks review offers "Approve
+publishing" and no waiver, as 0.14.2 does.
+
+**The texts.** The `SecurityReview` text names the stream, the built-in run, the waiver answer
+and the user's own `!` command. The `NotReady` text names the fix round and the
+false-positive verdict, and the `BuiltinFinding` text the ready built-in run on the fix commit;
+both say that no waiver applies. On these holds **Let it through once** passes this gate only,
+and another gate may still hold the command: no text promises shipgate's verdict. The text for
+a stream that lacks review now states the true condition: the newest `review-verdict` since
+the last `task-done` is ready (a forced one does not count), or the user's approval.
+
+**The veto prompt** asks for a `deviation` with `kind: veto`: since shipgate 0.54.0 `append`
+refuses a deviation with no `kind`.
+
+**Compatibility.** With a shipgate older than 0.61.0 no `reason` arrives, and the gate behaves
+as 0.14.2. The dependency range stays `shipgate >=0.32.0`. The stored view keeps its shape tag
+`shipgate-hud.view-v6`: `reason` is optional, so a view that 0.14.2 stored reads as itself.
+
 v0.14.2 — a lead stream's go opens no publish in the gate, and the dialog records no approval on a
 lead stream (#158).
 

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from test_journal import JOURNAL, JournalTestCase, load_journal_module, OK
 from test_journal_layout import _layers
+import test_journal_approval
 
 J = load_journal_module()
 
@@ -539,6 +540,56 @@ class TestLeadCounts(unittest.TestCase):
         self.assertEqual(J.lead_counts([]), {
             "open": 0, "waiting_user": 0, "waiting_lead": 0, "suspended": 0, "done": 0,
         })
+
+
+class TestReplyAfterACloseOut(JournalTestCase):
+    """#58 T008 (FR-013, SC-006, ADR 0056 amendment A): a lead's close-out row on a child
+    binds no session, so a typed ``publish`` with no open request in the lead session
+    plans no row and prints the lead line."""
+
+    CHILD = "feat/1-a"
+    CLOSE_OUT = {"gate": "close-out", "question": "which close-out steps?",
+                 "decision": "1, 2", "mode": "ask", "raised_by": "user"}
+
+    reply = test_journal_approval.TestReplyPlan.reply
+    prompt = test_journal_approval.TestReplyPlan.prompt
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.append_event(LEAD, "flow-started", {"request": "lead", "kind": "lead"},
+                          "--actor", "orchestrator@A")
+        self.append_event(self.CHILD, "flow-started", {"request": "x"}, "--actor",
+                          "orchestrator@B")
+        self.append_event(LEAD, "brief-sent", {"stream": self.CHILD, "brief": "b"},
+                          "--actor", "orchestrator@A")
+
+    def close_out(self):
+        self.journal("--db", self.db, "append", "--stream", self.CHILD, "--type",
+                     "gate-decision", "--actor", "user", "--data",
+                     json.dumps(self.CLOSE_OUT), session_env="A", rc=OK)
+
+    def assertLeadLine(self, plan):
+        self.assertEqual(plan["events"], [])
+        self.assertEqual((plan["recorded"], plan["witnessed"]), ([], []))
+        self.assertIsNotNone(plan["context"])
+        self.assertTrue(plan["context"].startswith("shipgate: no go recorded. "),
+                        plan["context"])
+        self.assertIn(f"{LEAD!r} is a lead stream and takes no go", plan["context"])
+
+    def test_a_typed_publish_after_a_close_out_on_a_finished_child(self):
+        self.append_event(self.CHILD, "flow-completed", {}, "--actor", "orchestrator@B")
+        self.close_out()
+        self.assertLeadLine(self.prompt("publish"))
+
+    def test_a_typed_publish_after_a_close_out_on_a_live_child(self):
+        self.close_out()
+        self.assertLeadLine(self.prompt("publish"))
+
+    def test_a_typed_publish_after_the_leads_flow_completed_on_the_child(self):
+        self.close_out()
+        self.append_event(self.CHILD, "flow-completed", {}, "--actor", "orchestrator@A")
+        self.assertLeadLine(self.prompt("publish"))
 
 
 if __name__ == "__main__":

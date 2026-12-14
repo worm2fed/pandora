@@ -2,6 +2,74 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.61.0 — a briefed security pass holds the publish until the built-in `/security-review` is
+on record, only the user waives a skipped built-in run, and a close-out record binds no
+session (#58).
+
+**The defect (0.60.0).** Since 0.29.0 `review` runs the security pass twice: a briefed
+reviewer on the working tree, then the built-in `/security-review` on the commit. Nothing
+checked that the second run happened. The command gate read the user's publish go only, so a
+go asked before the built-in run still covered the push after that run found something. In
+three production journals, 2 of 18 PR streams recorded a briefed pass and published with no
+built-in verdict on record. In this repo's journal, 1 of 71 `mr-opened` rows went out after a
+built-in `not-ready` verdict.
+
+**The briefed-pass hold (ADR 0023, amendment C).** A stream records a briefed pass when it
+holds a `review-verdict` with `security_review.kind: briefed`, at any position. On such a
+stream, after the last `task-done`, one helper (`security_review_hold` in
+`_journal/approval.py`) names a hold, in this order when two apply:
+- `not-ready`: the newest verdict, a forced ready left out, is `not-ready`. A fix round or a
+  newer ready verdict ends it. No waiver ends it.
+- `builtin-finding`: a built-in `not-ready` verdict, forced or not, has no later ready
+  built-in verdict with no `forced` key. Only a ready built-in run ends it, also after the
+  fix round's `task-done`.
+- `security-review`: no ready built-in verdict with no `forced` key since the last
+  `task-done`. A ready built-in verdict or the user's waiver ends it.
+A stream with no briefed pass is never held this way, and its answers and texts are 0.60.0's
+byte for byte. The rule only adds holds: a test checks it over 16105 row sets.
+
+**The command gate.** At the publish gate, with the user's publish go on record and a hold,
+`journal.py authorize` answers `hold` with the hold's name as its reason and no
+`request_command`. The text names the steps: commit on its own when the line also pushes,
+run the built-in `/security-review` on the commit and record its verdict with
+`security_review` of kind `builtin`. The `security-review` text prints the user's own `!`
+waiver command in full and names the shipgate-hud dialog answer. The `not-ready` and
+`builtin-finding` texts print no waiver command and say that no waiver applies. With no go,
+the 0.60.0 reason and text stay, plus one sentence that names the hold's way forward. The
+commit gate does not change. No hook script changes: the PreToolUse hook reads `verdict`,
+`message` and `request_command` only.
+
+**The user's waiver.** A waiver is a `gate-decision` with `gate: security-review`,
+`decision: waived`, `raised_by: user`, a `source` marker and the actor `user`, after the
+last `task-done`. It ends the `security-review` hold until the next `task-done`, and nothing
+else: it is no go. shipgate-hud 0.15.0's dialog (`source: dialog`) and the user's own `!`
+command (`source: shell`) write it. The forgery net refuses a model's append of it in every
+form, the printed command included, because it carries a `source` marker.
+
+**`mr-opened` and the contract.** `mr-opened` is refused under a hold, with `--force` too,
+and the refusal names the hold's way forward. `publish` in `status --json` and
+`position --json` is `{kind: held, reason}` exactly when the 0.60.0 rule authorizes and the
+stream has a hold. Every other `held` carries no `reason`, and `go` does not change.
+`handoff`'s open-gates line and `position`'s text name the hold.
+
+**A close-out record binds no session (ADR 0056, amendment A).** A `gate-decision` at the gate
+`close-out` or `security-review` (trimmed, any case), a `flow-completed` and a
+`flow-abandoned` bind no session. A lead that records the user's close-out answer on a child,
+or ends the child, stays bound to its lead stream. In this repo's journal, 0 of 38 close-out
+rows left the lead bound to its lead stream before; now 38 of 38 do.
+
+**The skill texts.** `review/references/security-review.md` states the hold, the fix round's
+new built-in run, the user-only waiver and the finding that voids it.
+`review/references/record.md` ("The user's go") gains one sentence on the hold.
+
+**Known limits.** A ready built-in verdict is a claim the model writes, as a ready verdict is
+today: the rule catches a skipped step, not a forged record. A tree that takes `main` in after
+the built-in verdict, with no `task-done`, still counts as reviewed. The user's own `!` push
+passes under any hold, and `mr-opened` then stays refused until the hold ends. A model's own
+script that drives the journal can still write a waiver, as it can write a go. shipgate-hud
+older than 0.15.0 reads the hold as a stream that lacks review: its "Approve publishing" ends
+no hold, and the command gate still holds.
+
 v0.60.0 — on a lead stream's branch the command gate holds every model commit, push and PR
 creation, a gate word in a lead session records no go, every publish hold names the digest,
 and the Stop block offers no forced `task-done` (#149).

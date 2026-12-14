@@ -25,6 +25,7 @@ from .artifacts import (
     _committed_refs, _event_bound_worklog, _free_slug_named_worklog, _safe_ref,
     classify_artifact, parse_build_plan, PlanTask,
 )
+from .gates import security_hold_text
 
 
 # --------------------------------------------------------------------------
@@ -383,6 +384,17 @@ def _position_trace(events: Sequence[Event]) -> PositionTrace:
     }
 
 
+def _publish_text(publish: PublishAuthorization) -> str:
+    """``publish`` on one line: who authorized it, or ``held``, with a briefed-pass hold's
+    name and way forward when it has one (FR-012)."""
+    if publish["kind"] == "authorized":
+        return f"authorized by {publish['by']} (seq {publish['seq']})"
+    reason = publish.get("reason")
+    if reason is None:
+        return "held"
+    return security_hold_text(reason)
+
+
 def _render_position(position: PositionDoc) -> str:
     """The position for people; ``--json`` is the contract. A lead stream prints its kind
     and its decisions only (ADR 0055 point 4)."""
@@ -413,10 +425,7 @@ def _render_position(position: PositionDoc) -> str:
         "  phases       : " + " ".join(
             f"{name}={mark}" for name, mark in position["phases"].items()
         ),
-        "  publish      : " + (
-            f"authorized by {publish['by']} (seq {publish['seq']})"
-            if publish["kind"] == "authorized" else "held"
-        ),
+        "  publish      : " + _publish_text(publish),
         "  worklog      : " + (
             f"{_one_line(artifacts['worklog'])} (from {artifacts['worklog_from']})"
             if artifacts["worklog"] else "—"

@@ -1998,6 +1998,220 @@ describe('register', () => {
         expect(appendRuns(runs).length).toBe(1)
       })
     })
+
+    // #58 (HUD ADR 0005, amendment B): a stream that records a briefed security pass holds with
+    // its own kind; a line held for the skipped built-in run alone offers the user's waiver.
+    describe('a briefed security pass (#58, HUD ADR 0005 amendment B)', () => {
+      const WAIVE = 'Publish without the built-in review'
+      /** A status entry or a position whose held `publish` carries `reason`, as journal.py prints it since shipgate 0.61.0, or any other value. */
+      type Reasoned<A> = A & { readonly publish: { readonly kind: 'held'; readonly reason: unknown } }
+      const reasonedFeature = (stream: string, reason: unknown): FeatureJson => {
+        const entry: Reasoned<FeatureJson> = { ...featureOf(stream), publish: { kind: 'held', reason } }
+        return entry
+      }
+      const reasonedPosition = (stream: string, reason: unknown): PositionJson => {
+        const doc: Reasoned<PositionJson> = { ...EXAMPLE_POSITION, stream, publish: { kind: 'held', reason } }
+        return doc
+      }
+      /** The example checkout, its stream held for `reason`, and the other streams beside it held with theirs. */
+      const reasonWorld = (on: On, reason: unknown, others: Readonly<Record<string, unknown>> = {}) =>
+        journaledWorld(on, {
+          status: statusOver([reasonedFeature(EXAMPLE_STREAM, reason), ...Object.entries(others).map(([stream, its]) => (its === null ? featureOf(stream) : reasonedFeature(stream, its)))]),
+          position: stream => reasonedPosition(stream, stream === EXAMPLE_STREAM ? reason : (others[stream] ?? reason)),
+        })
+      /** The payload a waiver records, naming the held commands (FR-016). */
+      const waiverOf = (heads: string): Record<string, string> => ({
+        gate: 'security-review',
+        decision: 'waived',
+        raised_by: 'user',
+        mode: 'ask',
+        source: 'dialog',
+        question: `${heads} without the built-in /security-review, from the shipgate-hud publish gate`,
+      })
+
+      test('SC-008: the skipped-run hold offers the waiver; it runs one append with the waiver, as a list, with this session\'s id, then passes and refreshes', async ($, on) => {
+        engineWorld(on)
+        const { runs, cwds, envs } = reasonWorld(on, 'security-review')
+        const { asked, offered } = gateWorld(on, { label: WAIVE })
+        await $.session.start(START)
+        const verdict = await check($, 'git push')
+        expect(offered).toEqual([[REFUSE, ONCE, WAIVE]])
+        expect(asked[0]).toContain(`"${WAIVE}" records your waiver of the built-in run on stream feat/example-stream;`)
+        expect(verdict).toMatchObject(BENEATH)
+        const appends = appendRuns(runs)
+        expect(appends.length).toBe(1)
+        const [append] = appends
+        if (append === undefined) throw new Error('no append')
+        expect(append[1]?.endsWith('/shipgate/scripts/journal.py')).toBe(true)
+        expect(append.slice(2)).toEqual(['append', '--stream=feat/example-stream', '--type', 'gate-decision', '--actor', 'user', '--data', JSON.stringify(waiverOf('git push'))])
+        expect(dataOf(append)).toEqual(waiverOf('git push'))
+        const at = runs.indexOf(append)
+        expect(cwds[at]).toBe(START.cwd)
+        expect(envs[at]).toEqual({ CLAUDE_CODE_SESSION_ID: SESSION_ID })
+        expect(runs.slice(at + 1).some(argv => argv[0] === 'python3' && argv.includes('status'))).toBe(true)
+      })
+
+      test('SC-008: a line on two skipped-run streams: one waiver per stream, in line order', async ($, on) => {
+        engineWorld(on)
+        const { runs } = reasonWorld(on, 'security-review', { 'feat/a-stream': 'security-review', 'feat/b-stream': 'security-review' })
+        gateWorld(on, { label: WAIVE })
+        await $.session.start(START)
+        expect(await check($, TWO_PUSHES)).toMatchObject(BENEATH)
+        const appends = appendRuns(runs)
+        expect(appends.map(argv => argv[3])).toEqual(['--stream=feat/a-stream', '--stream=feat/b-stream'])
+        expect(appends.map(dataOf)).toEqual([waiverOf('git push'), waiverOf('git push')])
+      })
+
+      for (const [name, answer, decision] of [
+        ['Refuse', { label: REFUSE }, 'deny'],
+        ['Let it through once', { label: ONCE }, 'allow'],
+        ['a dismissed dialog', 'dismiss', 'deny'],
+        ['a typed Approve publishing', { label: APPROVE }, 'deny'],
+      ] as const) {
+        test(`SC-008: the skipped-run hold answered with ${name}: ${decision}, and no append runs`, async ($, on) => {
+          engineWorld(on)
+          const { runs } = reasonWorld(on, 'security-review')
+          const { asked } = gateWorld(on, answer)
+          await $.session.start(START)
+          const verdict = await check($, 'git push')
+          expect(asked.length).toBe(1)
+          if (decision === 'allow') expect(verdict).toMatchObject(BENEATH)
+          else expect(verdict.decision).toBe('deny')
+          expect(appendRuns(runs)).toEqual([])
+        })
+      }
+
+      for (const reason of ['not-ready', 'builtin-finding'] as const) {
+        for (const label of [WAIVE, APPROVE]) {
+          test(`SC-008: a ${reason} line offers Refuse and Let it through once only; a typed "${label}" denies and runs no append`, async ($, on) => {
+            engineWorld(on)
+            const { runs } = reasonWorld(on, reason)
+            const { asked, offered } = gateWorld(on, { label })
+            await $.session.start(START)
+            const verdict = await check($, 'git push')
+            expect(offered).toEqual([[REFUSE, ONCE]])
+            expect(asked[0]).toContain('No waiver applies')
+            expect(asked[0]).not.toContain(WAIVE)
+            expect(verdict.decision).toBe('deny')
+            expect(verdict.reason).toContain('No waiver applies')
+            expect(appendRuns(runs)).toEqual([])
+          })
+        }
+      }
+
+      test('SC-008: a skipped-run stream beside a not-ready stream: Refuse and Let it through once only; a typed waiver denies and runs no append', async ($, on) => {
+        engineWorld(on)
+        const { runs } = reasonWorld(on, 'security-review', { 'feat/a-stream': 'security-review', 'feat/b-stream': 'not-ready' })
+        const { offered } = gateWorld(on, { label: WAIVE })
+        await $.session.start(START)
+        expect((await check($, TWO_PUSHES)).decision).toBe('deny')
+        expect(offered).toEqual([[REFUSE, ONCE]])
+        expect(appendRuns(runs)).toEqual([])
+      })
+
+      test('SC-008: a skipped-run stream beside a stream that lacks review: "Approve publishing" only; it records on the stream that lacks review alone', async ($, on) => {
+        engineWorld(on)
+        const { runs } = reasonWorld(on, 'security-review', { 'feat/a-stream': 'security-review', 'feat/b-stream': null })
+        const { offered } = gateWorld(on, { label: APPROVE })
+        await $.session.start(START)
+        expect(await check($, TWO_PUSHES)).toMatchObject(BENEATH)
+        expect(offered).toEqual([[REFUSE, ONCE, APPROVE]])
+        const appends = appendRuns(runs)
+        expect(appends.map(argv => argv[argv.indexOf('--stream') + 1])).toEqual(['feat/b-stream'])
+        expect(appends.map(dataOf)).toEqual([approvalOf('git push')])
+      })
+
+      for (const [name, fault] of [
+        ['exits non-zero', exits(exited(1, 'error: the journal is locked'))],
+        ['is rejected', rejects('python3 could not start')],
+      ] as const) {
+        test(`FR-016: a waiver whose append ${name} still lets the line through`, async ($, on) => {
+          engineWorld(on)
+          const { faulted } = journalFaults(on, argv => (argv[2] === 'append' ? fault : null))
+          reasonWorld(on, 'security-review')
+          const { asked } = gateWorld(on, { label: WAIVE })
+          await $.session.start(START)
+          expect(await check($, 'git push')).toMatchObject(BENEATH)
+          expect(appendRuns(faulted).length).toBe(1)
+          expect(asked.length).toBe(1)
+        })
+      }
+
+      test('FR-015: a lead stream held for its security review holds with the lead hold; a typed waiver denies and runs no append', async ($, on) => {
+        engineWorld(on)
+        const LEAD = 'lead/x'
+        const leadEntry: FeatureJson & { readonly kind: unknown } = { ...reasonedFeature(LEAD, 'security-review'), kind: 'lead' }
+        const leadDoc: PositionJson & { readonly kind: unknown } = { ...reasonedPosition(LEAD, 'security-review'), kind: 'lead' }
+        const { runs } = journaledWorld(on, { status: statusOver([leadEntry], { [SESSION_ID]: LEAD }), position: () => leadDoc, branch: () => 'main' })
+        const { asked, offered } = gateWorld(on, { label: WAIVE })
+        await $.session.start(START)
+        const verdict = await check($, 'git push')
+        expect(offered).toEqual([[REFUSE, ONCE]])
+        expect(asked[0]).toContain(`stream ${LEAD}, a lead stream`)
+        expect(asked[0]).not.toContain(WAIVE)
+        expect(verdict.decision).toBe('deny')
+        expect(appendRuns(runs)).toEqual([])
+      })
+
+      test('FR-014: a target whose reason the HUD cannot read holds as a failed read naming $.features[0].publish.reason, with no recording answer', async ($, on) => {
+        engineWorld(on)
+        const BAD = 'feat/bad-reason'
+        const { runs } = journaledWorld(on, {
+          status: argv =>
+            flagValues(argv, 'session').length === 0 && flagValues(argv, 'branch')[0] === BAD
+              ? { features: [reasonedFeature(BAD, 'Security-Review')], session_match: null, branch_match: BAD, nested_matches: [] }
+              : statusOver([EXAMPLE_FEATURE])(argv),
+        })
+        const { asked, offered } = gateWorld(on, { label: WAIVE })
+        await $.session.start(START)
+        const verdict = await check($, `git push origin ${BAD}`)
+        expect(offered).toEqual([[REFUSE, ONCE]])
+        expect(asked[0]).toContain('$.features[0].publish.reason')
+        expect(verdict.decision).toBe('deny')
+        expect(appendRuns(runs)).toEqual([])
+      })
+
+      test('FR-020: a stored view of a held stream with no reason keeps the shape tag view-v6 and the 0.14.2 value, and reads back as itself', async ($, on) => {
+        const { moveSession } = engineWorld(on)
+        const stored: unknown[] = []
+        on('state.set', { plugin: 'shipgate-hud', key: 'view' }, async (_$, e, next) => {
+          stored.push(e.value)
+          // cast: the engine's declared event type re-maps the contract's branded numbers, so the event as received does not type as `next`'s input
+          return next(e as never)
+        })
+        stateWorld(on)
+        const { runs } = journaledWorld(on)
+        appendWorld(on)
+        await $.session.start(START)
+        const last = recordOf(stored.at(-1))
+        expect(last?.['shape']).toBe('shipgate-hud.view-v6')
+        const shown = recordOf(last?.['value'])
+        expect(shown?.['kind']).toBe('Bound')
+        const publish = recordOf(recordOf(shown?.['position'])?.['publish'])
+        expect(publish).toEqual({ kind: 'held' })
+        expect(Object.keys(publish ?? {})).toEqual(['kind'])
+        // the stored value is read back: an id that moves with no state reset draws it, and runs nothing
+        const ran = runs.length
+        moveSession('session-b')
+        await $.tool.call({ tool: 'Bash', tool_use_id: 'ls-1', command: 'ls' })
+        const band = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...BAND })
+        expect(await band.find({ type: 'Text', text: /feat\/example-stream/ })).toBeDefined()
+        await band.unmount()
+        expect(runs.length).toBe(ran)
+      })
+
+      test('FR-019: the veto prompt asks for a deviation with kind: veto', async ($, on) => {
+        const { submitted } = engineWorld(on)
+        journaledWorld(on)
+        await $.session.start(START)
+        const pane = await $.ui.mount({ plugin: 'shipgate-hud', surface: 'terminal', ...PANE })
+        await pane.press({ key: 'tab-flow' })
+        await pane.press({ key: 'veto-29' })
+        await pane.unmount()
+        const veto = submitted.find(text => text.startsWith('The user pressed Veto'))
+        expect(veto).toContain('record a deviation with `kind: veto` once you agree')
+      })
+    })
   })
 
   describe('a sidecar newer than this HUD knows', () => {

@@ -2,11 +2,11 @@
 type: adr
 title: "0010. The publish dialog records the user's approval"
 created: 2026-11-06
-updated: 2026-12-13
+updated: 2026-12-14
 tags:
   - adr
   - shipgate-hud
-status: accepted (amended 2026-11-20, shipgate-hud 0.11.1; pointer 2026-12-13, shipgate-hud 0.14.2)
+status: accepted (amended 2026-11-20, shipgate-hud 0.11.1; pointers 2026-12-13, shipgate-hud 0.14.2, and 2026-12-14, shipgate-hud 0.15.0)
 date: 2026-11-06
 issue: "#1"
 related:
@@ -39,6 +39,11 @@ once" the flow's `mr-opened` was still refused, and the next push asked again.
    to record on.
    *Pointer 2026-12-13 (shipgate-hud 0.14.2, #158):* a lead hold is no `Unreviewed` hold,
    so the dialog records no approval on a lead stream (HUD ADR 0005, amendment A4).
+   *Pointer 2026-12-14 (shipgate-hud 0.15.0, #58):* a line held only for a stream's built-in
+   security review offers "Publish without the built-in review" in place of "Approve
+   publishing". It records the user's waiver (`gate: security-review`, `source: dialog`) by the
+   path of decision 2. A dialog offers at most one recording answer, and a line that holds a
+   finding offers none (HUD ADR 0005, amendment B).
 2. **The record.** For each distinct `Unreviewed` stream, in textual order, one
    `journal.py append --stream <s> --type gate-decision --actor user` with
    `gate: publish`, `decision: publish`, `raised_by: user`, `mode: ask`,

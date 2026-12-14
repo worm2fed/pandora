@@ -287,10 +287,58 @@ LEAD_SCRIPT = [
 ]
 LEAD_STATUS_RUNS = {"lead": ["--session", LEAD_SESSION, "--branch", "main"]}
 LEAD_POSITION_RUNS = {"lead": LEAD}
+
+# shipgate #58 (ADR 0023 amendment C8): a stream with each briefed-pass hold, each with
+# the user's publish go, in a journal of its own, so the seqs and times of the other
+# journals stay as the HUD's tests pin them. `publish` is `{kind: held, reason}`.
+SKIPPED_RUN = "feature/golden-skipped-run"
+NOT_READY = "feature/golden-not-ready"
+FINDING = "feature/golden-finding"
+_GOLDEN_GO = {"gate": "publish", "question": "open the PR?", "decision": "publish",
+              "mode": "ask", "raised_by": "user", "source": "dialog"}
+_GOLDEN_BUILTIN = {"kind": "builtin", "ref": "abc1234", "files": 3}
+
+
+def _golden_verify(stream, task="T001"):
+    return (stream, "verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
+                                   "outcome": "pass", "task_ids": [task]}, None)
+
+
+def _golden_start(stream):
+    return [(stream, "flow-started", {"request": f"a briefed pass on {stream}"}, None),
+            _golden_verify(stream),
+            (stream, "task-done", {"task_id": "T001"}, None),
+            _golden_verify(stream),
+            (stream, "review-verdict", {"verdict": "ready", "security_review": {
+                "kind": "briefed", "files": 3}}, None)]
+
+
+HOLD_SCRIPT = [
+    *_golden_start(SKIPPED_RUN),
+    (SKIPPED_RUN, "gate-decision", _GOLDEN_GO, "user"),
+    *_golden_start(NOT_READY),
+    (NOT_READY, "review-verdict", {"verdict": "ready", "security_review": _GOLDEN_BUILTIN},
+     None),
+    (NOT_READY, "gate-decision", _GOLDEN_GO, "user"),
+    (NOT_READY, "review-verdict", {"verdict": "not-ready",
+                                   "security_review": _GOLDEN_BUILTIN}, None),
+    *_golden_start(FINDING),
+    (FINDING, "review-verdict", {"verdict": "ready", "security_review": _GOLDEN_BUILTIN},
+     None),
+    (FINDING, "review-verdict", {"verdict": "not-ready", "security_review": _GOLDEN_BUILTIN},
+     None),
+    _golden_verify(FINDING, "T002"),
+    (FINDING, "task-done", {"task_id": "T002"}, None),
+    (FINDING, "gate-decision", _GOLDEN_GO, "user"),
+]
+HOLD_STATUS_RUNS = {"holds": ["--all"]}
+HOLD_POSITION_RUNS = {"hold_security_review": SKIPPED_RUN, "hold_not_ready": NOT_READY,
+                      "hold_builtin_finding": FINDING}
 # Each journal of the golden file, with its `status --json` and `position` runs.
 GOLDEN_JOURNALS = (
     (SCRIPT, STATUS_RUNS, POSITION_RUNS),
     (LEAD_SCRIPT, LEAD_STATUS_RUNS, LEAD_POSITION_RUNS),
+    (HOLD_SCRIPT, HOLD_STATUS_RUNS, HOLD_POSITION_RUNS),
 )
 
 
@@ -653,6 +701,28 @@ class TestHudContract(unittest.TestCase):
                           self.position["flow"]["dispositions"].items()},
                          {"src/golden.py:12": "fixed", "src/other.py:?": "deferred"})
         self.assertEqual(self.position["started"]["dispositions"], {})
+
+    def test_the_hold_runs_cover_each_briefed_pass_hold(self):
+        """shipgate #58 (ADR 0023 C8): each hold stream holds with its reason and the
+        user's publish go; no other scenario prints a reason."""
+        reasons = {"hold_security_review": (SKIPPED_RUN, "security-review"),
+                   "hold_not_ready": (NOT_READY, "not-ready"),
+                   "hold_builtin_finding": (FINDING, "builtin-finding")}
+        brief = {f["stream"]: f for f in self.status["holds"]["features"]}
+        for name, (stream, reason) in reasons.items():
+            with self.subTest(scenario=name):
+                position = self.position[name]
+                self.assertEqual(position["publish"], {"kind": "held", "reason": reason})
+                self.assertEqual(position["go"]["publish"]["kind"], "authorized")
+                self.assertEqual(brief[stream]["publish"], position["publish"])
+        for name, doc in self.position.items():
+            if name not in reasons:
+                with self.subTest(scenario=name):
+                    self.assertNotIn("reason", doc["publish"])
+        for name, status in self.status.items():
+            if name != "holds":
+                for feature in status["features"]:
+                    self.assertNotIn("reason", feature["publish"])
 
     def test_no_volatile_value_is_left(self):
         """Every timestamp is a placeholder, and no temp path is printed."""

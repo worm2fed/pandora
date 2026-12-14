@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .vocab import SECURITY_REVIEW_GATE, WAIVED_DECISION
+
 
 def _load_hooks_common():
     """The hooks' shared module, loaded by path: `hooks/` is not a package.
@@ -123,8 +125,20 @@ def handoff_command(stream: str) -> str:
     return command if command.isprintable() else NO_COMMAND
 
 
+def waiver_command(db_path: Path, stream: str) -> Optional[str]:
+    """The user's own `!` waiver of ``stream``'s built-in security review (ADR 0023 C3):
+    `_suggest` of a ``gate-decision`` at the gate ``security-review`` with
+    ``source: shell`` and ``--actor user``, or None when `_suggest` cannot print it. The
+    forgery net refuses it from the model."""
+    return _suggest(db_path, stream, "gate-decision", {
+        "gate": SECURITY_REVIEW_GATE, "decision": WAIVED_DECISION, "raised_by": "user",
+        "mode": "ask", "source": "shell",
+        "question": f"publish {stream} without the built-in /security-review",
+    }, actor="user")
+
+
 def _suggest(db_path: Path, stream: str, event_type: str,
-             data: Dict[str, Any]) -> Optional[str]:
+             data: Dict[str, Any], actor: Optional[str] = None) -> Optional[str]:
     """A ready `append` for ``stream``, or None when its name cannot be printed.
 
     The command reaches the session inside the Stop block text. A stream name comes from
@@ -142,6 +156,7 @@ def _suggest(db_path: Path, stream: str, event_type: str,
         "append",
         "--stream=" + quote(stream),
         "--type", quote(event_type),
+        *(["--actor", quote(actor)] if actor else []),
         "--data", quote(json.dumps(data, sort_keys=True)),
     ])
     return command if command.isprintable() else None

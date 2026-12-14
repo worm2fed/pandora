@@ -3,7 +3,7 @@
 // need `$`) and builds one GateInputs value; `gateVerdict` decides. No `$` here, so the tests
 // run it without an engine.
 
-import type { BranchName, PublishAuthorization, ReadFailure, StreamName } from '../types'
+import type { BranchName, PublishAuthorization, PublishHoldReason, ReadFailure, StreamName } from '../types'
 import { failureText } from './journal'
 import { absurd } from './json'
 
@@ -114,12 +114,17 @@ export type GateInputs =
 export type LeadVia = 'Target' | 'Bound'
 
 /**
- * Why a publish is held: its stream lacks the evidence `mr-opened` demands, the stream is a
- * lead stream, which takes no go (HUD ADR 0005, amendment A3), or the journal could not be
- * read.
+ * Why a publish is held: its stream lacks the evidence `mr-opened` demands, the stream records
+ * a briefed security pass and owes the built-in review (`SecurityReview`: a skipped run the
+ * user may waive; `NotReady`: its newest verdict is not-ready; `BuiltinFinding`: a built-in
+ * run found something, HUD ADR 0005, amendment B2), the stream is a lead stream, which takes
+ * no go (HUD ADR 0005, amendment A3), or the journal could not be read.
  */
 export type Hold =
   | { readonly kind: 'Unreviewed'; readonly head: PublishHead; readonly stream: StreamName }
+  | { readonly kind: 'SecurityReview'; readonly head: PublishHead; readonly stream: StreamName }
+  | { readonly kind: 'NotReady'; readonly head: PublishHead; readonly stream: StreamName }
+  | { readonly kind: 'BuiltinFinding'; readonly head: PublishHead; readonly stream: StreamName }
   | { readonly kind: 'LeadStream'; readonly head: PublishHead; readonly stream: StreamName; readonly via: LeadVia }
   | { readonly kind: 'Unreadable'; readonly head: PublishHead; readonly failure: ReadFailure }
 
@@ -163,7 +168,8 @@ export function scanCommand(command: string): CommandScan {
 
 /**
  * The gate's decision, total over GateInputs. Each publish command is judged on its own: its
- * target's stream decides (authorized passes, held holds `Unreviewed`, a lead stream holds
+ * target's stream decides (authorized passes, held holds `Unreviewed`, or the kind its reason
+ * names, `streamVerdict`; a lead stream holds
  * `LeadStream`, a failed read holds `Unreadable`); a target with no stream (`NoStream`) or no
  * resolvable branch (`Unresolved`) falls back to `bound` the same way, and no bound stream
  * passes (`NoStream`). A lead stream carries no publish authorization, so its holds never pass
@@ -238,15 +244,33 @@ function boundVerdict(head: PublishHead, bound: BoundStream): PublishVerdict {
   }
 }
 
-/** An authorized stream passes; a held one holds `Unreviewed`. */
+/**
+ * An authorized stream passes; a held one holds `Unreviewed` when it carries no reason (every
+ * hold of a shipgate older than 0.61.0), else the kind its reason names (HUD ADR 0005,
+ * amendment B2).
+ */
 function streamVerdict(head: PublishHead, stream: StreamName, publish: PublishAuthorization): PublishVerdict {
   switch (publish.kind) {
     case 'authorized':
       return { kind: 'Pass', why: 'Authorized' }
     case 'held':
-      return holding({ kind: 'Unreviewed', head, stream })
+      return holding(publish.reason === undefined ? { kind: 'Unreviewed', head, stream } : reasonHold(head, stream, publish.reason))
     default:
       return absurd(publish)
+  }
+}
+
+/** The hold a held stream's reason names. */
+function reasonHold(head: PublishHead, stream: StreamName, reason: PublishHoldReason): Hold {
+  switch (reason) {
+    case 'security-review':
+      return { kind: 'SecurityReview', head, stream }
+    case 'not-ready':
+      return { kind: 'NotReady', head, stream }
+    case 'builtin-finding':
+      return { kind: 'BuiltinFinding', head, stream }
+    default:
+      return absurd(reason)
   }
 }
 
@@ -1121,11 +1145,13 @@ export function publishCommandOf(command: string): PublishHead | null {
 }
 
 /**
- * What `mr-opened` demands (shipgate ADR 0015): a ready verdict, or the user's approval. The
- * approval carries a `source` marker that only the user's own paths write.
+ * What `mr-opened` demands (shipgate ADR 0015), as the rule computes it (FR-018): the newest
+ * verdict since the last `task-done` is ready, a forced ready left out, or the user's approval.
+ * The approval carries a `source` marker that only the user's own paths write.
  */
 const MISSING =
-  'a `review-verdict` with `verdict: ready`, or the user\'s approval: a `gate-decision` with `gate: publish`, `raised_by: user`, ' +
+  'a `review-verdict` with `verdict: ready` that is the newest verdict since the last `task-done` (a forced one does not count), ' +
+  'or the user\'s approval: a `gate-decision` with `gate: publish`, `raised_by: user`, ' +
   '`decision: publish` and the marker `source: dialog` or `source: shell`, recorded after the last `task-done`'
 
 /**
@@ -1183,6 +1209,9 @@ function leadClauses(holds: Holds): string {
 function subjectOf(hold: Hold): string {
   switch (hold.kind) {
     case 'Unreviewed':
+    case 'SecurityReview':
+    case 'NotReady':
+    case 'BuiltinFinding':
       return `stream ${hold.stream}`
     case 'LeadStream':
       return `stream ${hold.stream}, a lead stream`
@@ -1210,18 +1239,23 @@ const andList = (items: readonly [string, ...string[]]): string => {
  * there are any, then why no go opens a lead stream (HUD ADR 0005, amendment A5).
  */
 function heldText(verb: 'holds' | 'refused', holds: Holds): string {
+  if (hasSecurityHold(holds)) return securityHeldText(verb, holds)
   if (hasLeadHold(holds)) return leadHeldText(verb, holds)
   return `${heldSentence(verb, holds)} Publishing needs ${MISSING}${holds.length === 1 ? '' : ', on each stream'}.`
 }
 
 /**
  * The held commands as one sentence: the one-command wording for one hold, else every held
- * command in textual order. An unreviewed hold on a stream that a lead hold of the same line
- * names (two journal reads that disagree on its kind) is named as the lead stream it is.
+ * command in textual order. A work stream's hold (unreviewed, security review, not-ready,
+ * finding) on a stream that a lead hold of the same line names (two journal reads that
+ * disagree on its kind) is named as the lead stream it is.
  */
 function heldSentence(verb: 'holds' | 'refused', holds: Holds): string {
   const leads = leadStreamsOf(holds)
-  const named = (hold: Hold): string => (hold.kind === 'Unreviewed' && leads.has(hold.stream) ? `\`${hold.head}\` for stream ${hold.stream}, a lead stream` : heldCommand(hold))
+  const named = (hold: Hold): string => {
+    const stream = workStreamOf(hold)
+    return stream !== null && leads.has(stream) ? `\`${hold.head}\` for stream ${stream}, a lead stream` : heldCommand(hold)
+  }
   const [first, ...rest] = holds
   return rest.length === 0 ? `shipgate-hud ${verb} ${named(first)}.` : `shipgate-hud ${verb} this line: ${holds.map(named).join('; ')}.`
 }
@@ -1229,7 +1263,7 @@ function heldSentence(verb: 'holds' | 'refused', holds: Holds): string {
 /** `heldText` for a line with a lead hold: the held commands, what an unreviewed work stream needs (when the line holds one), the lead clauses. */
 function leadHeldText(verb: 'holds' | 'refused', holds: Holds): string {
   // the evidence `mr-opened` demands is named for a work stream held for want of it, never for a lead stream or an unread journal
-  const others = canApprove(holds) ? [`Publishing on a stream that is no lead stream needs ${MISSING}.`] : []
+  const others = unreviewedStreams(holds).length > 0 ? [`Publishing on a stream that is no lead stream needs ${MISSING}.`] : []
   return [heldSentence(verb, holds), ...others, leadClauses(holds)].join(' ')
 }
 
@@ -1284,18 +1318,36 @@ function stepOf(hold: Hold): string {
       return hold.via === 'Bound' ? LEAD_BOUND_STEP : LEAD_TARGET_STEP
     case 'Unreadable':
       return READ_STEP
+    case 'SecurityReview':
+      return SECURITY_STEP
+    case 'NotReady':
+      return NOT_READY_STEP
+    case 'BuiltinFinding':
+      return FINDING_STEP
     default:
       return absurd(hold)
   }
 }
 
-/** What the model may do about a line of holds: the review of each held stream, named; the read, once, when one failed; each lead step, once. */
+/** `for stream a, <step>` or `for each of stream a and stream b, <step>`; none when no stream. */
+function streamsStep(streams: readonly StreamName[], step: string): readonly string[] {
+  const [stream, ...others] = streams.map(name => `stream ${name}`)
+  return stream === undefined ? [] : [`for ${others.length === 0 ? '' : 'each of '}${andList([stream, ...others])}, ${step}`]
+}
+
+/**
+ * What the model may do about a line of holds: the review of each held stream, named; the
+ * built-in run, the fix round and the run on the fix commit, each for its streams, named; the
+ * read, once, when one failed; each lead step, once.
+ */
 function lineSteps(holds: Holds): readonly string[] {
-  const [stream, ...others] = unreviewedStreams(holds).map(name => `stream ${name}`)
-  const review = stream === undefined ? [] : [`for ${others.length === 0 ? '' : 'each of '}${andList([stream, ...others])}, ${REVIEW_STEP}`]
+  const review = streamsStep(unreviewedStreams(holds), REVIEW_STEP)
+  const security = streamsStep(securityStreamsOf(holds, 'SecurityReview'), SECURITY_STEP)
+  const notReady = streamsStep(securityStreamsOf(holds, 'NotReady'), NOT_READY_STEP)
+  const finding = streamsStep(securityStreamsOf(holds, 'BuiltinFinding'), FINDING_STEP)
   const read = holds.some(hold => hold.kind === 'Unreadable') ? [READ_STEP] : []
   const lead = [...new Set(leadHoldsOf(holds).map(stepOf))]
-  return [...review, ...read, ...lead]
+  return [...review, ...security, ...notReady, ...finding, ...read, ...lead]
 }
 
 /** What the model may do, as one clause: one hold's step as before, or the line's steps. */
@@ -1315,6 +1367,7 @@ function stepsOf(holds: Holds): string {
  * amendment A5).
  */
 export function denyReason(holds: Holds): string {
+  if (hasSecurityHold(holds)) return securityDenyReason(holds)
   if (!hasLeadHold(holds)) return `${heldText('refused', holds)} ${stepsOf(holds)}, ${USER_DECIDES}`
   const ask = canApprove(holds) ? USER_DECIDES : LEAD_ASK
   return `${heldText('refused', holds)} ${stepsOf(holds)}, ${ask} ${LEAD_USER_DECIDES}`
@@ -1326,6 +1379,176 @@ export const FAIL_CLOSED =
   'Run the command again; if it keeps failing, ask the user.'
 
 // ---------------------------------------------------------------------------------------
+// The security-review, not-ready and finding holds (HUD ADR 0005, amendment B)
+// ---------------------------------------------------------------------------------------
+
+/** A hold for a stream's briefed security pass. */
+type SecurityKind = Extract<Hold, { readonly kind: 'SecurityReview' | 'NotReady' | 'BuiltinFinding' }>['kind']
+
+/** The security kind of a hold, or null for a hold of another kind. */
+function securityKindOf(hold: Hold): SecurityKind | null {
+  switch (hold.kind) {
+    case 'SecurityReview':
+    case 'NotReady':
+    case 'BuiltinFinding':
+      return hold.kind
+    case 'Unreviewed':
+    case 'LeadStream':
+    case 'Unreadable':
+      return null
+    default:
+      return absurd(hold)
+  }
+}
+
+/** The work stream a hold names: the stream of an unreviewed or a security hold; null for a lead hold or an unread journal. */
+function workStreamOf(hold: Hold): StreamName | null {
+  switch (hold.kind) {
+    case 'Unreviewed':
+    case 'SecurityReview':
+    case 'NotReady':
+    case 'BuiltinFinding':
+      return hold.stream
+    case 'LeadStream':
+    case 'Unreadable':
+      return null
+    default:
+      return absurd(hold)
+  }
+}
+
+/** Does the line hold a publish for a stream's security review? */
+const hasSecurityHold = (holds: Holds): boolean => holds.some(hold => securityKindOf(hold) !== null)
+
+/** The streams the holds of `kind` name, each once, in textual order, a stream that a lead hold of the line names left out. */
+function securityStreamsOf(holds: Holds, kind: SecurityKind): readonly StreamName[] {
+  const leads = leadStreamsOf(holds)
+  return [
+    ...new Set(
+      holds.flatMap(hold => {
+        const stream = securityKindOf(hold) === kind ? workStreamOf(hold) : null
+        return stream === null || leads.has(stream) ? [] : [stream]
+      }),
+    ),
+  ]
+}
+
+/**
+ * "Let it through once" on a line held for a security review passes this gate only. The text
+ * promises nothing about another gate, as 0.14.2's `LEAD_TARGET_WAY` does: shipgate checks the
+ * branch of the command's directory, not the published one, so another gate may or may not hold.
+ */
+const ONCE_THIS_GATE = 'passes this gate only: another gate may still hold the command.'
+
+/**
+ * Does a security line name "Let it through once" for this gate only? Not when a target lead
+ * hold of the line already does (`LEAD_TARGET_WAY`): the clause shows once in a text.
+ */
+const namesOnceThisGate = (holds: Holds): boolean => hasSecurityHold(holds) && !leadHoldsOf(holds).some(hold => hold.via === 'Target')
+
+/** The streams as the subject of a sentence: `Stream a`, `Stream a and stream b`. */
+const subjectList = ([first, ...rest]: readonly [StreamName, ...StreamName[]]): string => {
+  const list = andList([`stream ${first}`, ...rest.map(name => `stream ${name}`)])
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)}`
+}
+
+/** What a group of security holds of one kind says: the streams, what the journal records on them, and the way forward. */
+function securityClause(holds: Holds, kind: SecurityKind): readonly string[] {
+  const [first, ...rest] = securityStreamsOf(holds, kind)
+  if (first === undefined) return []
+  const one = rest.length === 0
+  const subject = `${subjectList([first, ...rest])} ${one ? 'records' : 'each record'} a briefed security pass`
+  switch (kind) {
+    case 'SecurityReview': {
+      const way = canWaive(holds)
+        ? `"${WAIVE}" in the dialog this gate shows, or the user's own \`!\` command`
+        : `the user's own \`!\` command; the dialog this gate shows offers "${WAIVE}" only on a line held for the built-in review alone`
+      return [
+        `${subject} and no ready built-in \`/security-review\` verdict since the last \`task-done\`. ` +
+          `Publishing there needs that verdict, or the user's waiver of the built-in run: ${way}.`,
+      ]
+    }
+    case 'NotReady':
+      return [
+        `${subject}, and ${one ? 'its' : 'the'} newest \`review-verdict\` since the last \`task-done\` is not-ready. ` +
+          'No waiver applies: publishing there waits for a fix round (the fix, its `task-done`, the re-review and a new built-in `/security-review` run on the fix commit), ' +
+          'or a new ready verdict that closes the finding as a false positive.',
+      ]
+    case 'BuiltinFinding':
+      return [
+        `${subject}, and a built-in \`/security-review\` run found something and no ready built-in verdict came after it. ` +
+          'No waiver applies: publishing there waits for a ready built-in `/security-review` run on the fix commit; a false positive is closed as rejected in that ready verdict.',
+      ]
+    default:
+      return absurd(kind)
+  }
+}
+
+/** The user's own `!` command, named once on a line that holds a finding: no answer of the dialog records past it. */
+const FINDING_BANG = "The command still runs with the user's own `!` command."
+
+/**
+ * `heldText` for a line that holds for a stream's security review: the held commands; what an
+ * unreviewed work stream needs (when the line holds one); each security kind with its streams
+ * and its way forward; the lead clauses when the line holds a lead stream.
+ */
+function securityHeldText(verb: 'holds' | 'refused', holds: Holds): string {
+  const [first, ...rest] = unreviewedStreams(holds).map(name => `stream ${name}`)
+  const unreviewed = first === undefined ? [] : [`Publishing on ${andList([first, ...rest])} needs ${MISSING}.`]
+  const bang = holdsVerdictOrFinding(holds) ? [FINDING_BANG] : []
+  const lead = hasLeadHold(holds) ? [leadClauses(holds)] : []
+  return [
+    heldSentence(verb, holds),
+    ...unreviewed,
+    ...securityClause(holds, 'SecurityReview'),
+    ...securityClause(holds, 'NotReady'),
+    ...securityClause(holds, 'BuiltinFinding'),
+    ...bang,
+    ...lead,
+  ].join(' ')
+}
+
+/** What the model may do about a skipped built-in run: run it and record its verdict. */
+const SECURITY_STEP =
+  'run the built-in `/security-review` on the commit and record its verdict with `journal.py append --type review-verdict` and ' +
+  '`"security_review": {"kind": "builtin", "ref": "<sha>", "files": <n>}` (a finding is a not-ready verdict and a fix round)'
+
+/** What the model may do about a not-ready verdict: the fix round, or a ready verdict that closes a false positive. */
+const NOT_READY_STEP =
+  'fix the finding in a fix round: the fix, its `task-done`, the re-review and the built-in `/security-review` on the fix commit; ' +
+  'if the finding is a false positive, record a new ready verdict that closes it as rejected'
+
+/** What the model may do about an open built-in finding: a ready built-in run on the fix commit. */
+const FINDING_STEP =
+  'run the built-in `/security-review` on the fix commit and record its ready verdict with `"security_review": {"kind": "builtin", "ref": "<sha>", "files": <n>}`; ' +
+  'if its finding is a false positive, close it as rejected in that ready verdict'
+
+/** Where the user's waiver of a skipped built-in run is taken: the dialog's waiver answer, or the user's own `!` command; never a record the model writes (FR-016). */
+const WAIVER_DECIDES =
+  'or stop and ask the user: only they waive the built-in run, with "Publish without the built-in review" in the dialog this gate shows ' +
+  '(it records a `gate-decision` with `gate: security-review` and `source: dialog`) or with their own `!` command; ' +
+  'a waiver or a go is never recorded on their behalf. Then run the command again.'
+
+/** The model's way out on a line held for a security review with no recording answer: the user. */
+const SECURITY_ASK = 'or stop and ask the user. Never record a go, a verdict or a waiver on their behalf.'
+
+/** The approval of 0.14.2 on a line that also holds for a security review: it records no waiver. */
+const NO_WAIVER_RECORD = 'A waiver is never recorded on their behalf either.'
+
+/**
+ * `denyReason` for a line that holds for a stream's security review: the held commands and
+ * their ways forward, the model's steps, the user's word (the approval when offered, else the
+ * waiver when offered, else the user alone), the lead clause when the line holds a lead
+ * stream, and "Let it through once" for this gate only, unless a target lead hold already says it.
+ */
+function securityDenyReason(holds: Holds): string {
+  const ask = canApprove(holds) ? `${USER_DECIDES} ${NO_WAIVER_RECORD}` : canWaive(holds) ? WAIVER_DECIDES : SECURITY_ASK
+  const lead = hasLeadHold(holds) ? [LEAD_USER_DECIDES] : []
+  const once = namesOnceThisGate(holds) ? [`"${ONCE}" in the dialog this gate shows ${ONCE_THIS_GATE}`] : []
+  return [`${heldText('refused', holds)} ${stepsOf(holds)}, ${ask}`, ...lead, ...once].join(' ')
+}
+
+// ---------------------------------------------------------------------------------------
 // The dialog's answers, and the approval it records (HUD ADR 0010)
 // ---------------------------------------------------------------------------------------
 
@@ -1333,35 +1556,79 @@ export const FAIL_CLOSED =
 export const REFUSE = 'Refuse'
 export const ONCE = 'Let it through once'
 export const APPROVE = 'Approve publishing'
+export const WAIVE = 'Publish without the built-in review'
 
 /**
  * The person's answer to a held line. `Refuse`: also a dismissed dialog, a run with no one to
  * ask, free text, or a label the dialog did not offer. `Once`: pass, record nothing. `Approve`:
- * record the approval on each held stream, then pass.
+ * record the approval on each held stream, then pass. `Waive`: record the user's waiver of
+ * the built-in security review on each stream a security-review hold names, then pass (HUD ADR
+ * 0005, amendment B3).
  */
-export type HoldAnswer = 'Refuse' | 'Once' | 'Approve'
+export type HoldAnswer = 'Refuse' | 'Once' | 'Approve' | 'Waive'
 
-/** Does the dialog offer "Approve publishing"? Only when a hold names a stream: an unreadable journal has none to record on. */
-export const canApprove = (holds: Holds): boolean => unreviewedStreams(holds).length > 0
+/**
+ * Does the line hold a not-ready hold or a finding hold: a newest verdict that is not-ready, or
+ * an open built-in finding? No recording answer passes such a line (HUD ADR 0005, amendment B4).
+ */
+const holdsVerdictOrFinding = (holds: Holds): boolean => holds.some(hold => securityKindOf(hold) === 'NotReady' || securityKindOf(hold) === 'BuiltinFinding')
 
-/** The labels the dialog offers for `holds`, in order: `Approve publishing` last, and only when `canApprove`. */
-export const holdOptions = (holds: Holds): readonly string[] => (canApprove(holds) ? [REFUSE, ONCE, APPROVE] : [REFUSE, ONCE])
+/**
+ * Does the dialog offer "Approve publishing"? Only when a hold names a stream that lacks
+ * review (an unreadable journal has none to record on), and no hold of the line is a finding:
+ * a recording answer passes the whole line (HUD ADR 0005, amendment B4).
+ */
+export const canApprove = (holds: Holds): boolean => unreviewedStreams(holds).length > 0 && !holdsVerdictOrFinding(holds)
+
+/**
+ * The labels the dialog offers for `holds`, in order: `Refuse`, `Let it through once`, then
+ * at most one recording answer: `Approve publishing` when `canApprove`, else `Publish without
+ * the built-in review` when `canWaive`.
+ */
+export const holdOptions = (holds: Holds): readonly string[] => {
+  if (canApprove(holds)) return [REFUSE, ONCE, APPROVE]
+  return canWaive(holds) ? [REFUSE, ONCE, WAIVE] : [REFUSE, ONCE]
+}
 
 /** The answer a chosen label means, among the labels offered for `holds` (`holdOptions`): any other text refuses. */
 export function holdAnswerOf(holds: Holds, label: string): HoldAnswer {
   if (label === ONCE) return 'Once'
-  return label === APPROVE && canApprove(holds) ? 'Approve' : 'Refuse'
+  if (label === APPROVE && canApprove(holds)) return 'Approve'
+  return label === WAIVE && canWaive(holds) ? 'Waive' : 'Refuse'
+}
+
+/**
+ * What "Approve publishing" records, on a line that offers it. Beside a security-review hold it
+ * also says that the answer lets the whole line through this gate and records no waiver there
+ * (review F8). A line with no security-review hold keeps 0.14.2's clause.
+ */
+function approveClause(holds: Holds): string {
+  const named = (streams: readonly StreamName[]): string | null => {
+    const [first, ...rest] = streams.map(name => `stream ${name}`)
+    return first === undefined ? null : andList([first, ...rest])
+  }
+  const approved = named(unreviewedStreams(holds))
+  if (approved === null) return ''
+  const waivable = named(waivedStreams(holds))
+  return waivable === null
+    ? `"${APPROVE}" records your approval on ${approved}; `
+    : `"${APPROVE}" records your approval on ${approved} and lets the whole line through this gate; it records no waiver for ${waivable}; `
 }
 
 /**
  * The dialog's question: the hold (`holdReason`), what each passing answer records, then the
- * ask. "Approve publishing" is named only when it is offered.
+ * ask. A recording answer is named only when it is offered. On a line that holds for a
+ * stream's security review, "Let it through once" passes this gate only.
  */
 export function holdQuestion(holds: Holds): string {
-  const streams = unreviewedStreams(holds).map(name => `stream ${name}`)
-  const [first, ...rest] = streams
-  const approve = first === undefined ? '' : `"${APPROVE}" records your approval on ${andList([first, ...rest])}; `
-  return `${holdReason(holds)} ${approve}"${ONCE}" records nothing. Let it through?`
+  const recorded = (label: string, what: string, streams: readonly StreamName[]): string => {
+    const [first, ...rest] = streams.map(name => `stream ${name}`)
+    return first === undefined ? '' : `"${label}" records your ${what} on ${andList([first, ...rest])}; `
+  }
+  const approve = canApprove(holds) ? approveClause(holds) : ''
+  const waive = canWaive(holds) ? recorded(WAIVE, 'waiver of the built-in run', waivedStreams(holds)) : ''
+  const once = namesOnceThisGate(holds) ? `"${ONCE}" records nothing and ${ONCE_THIS_GATE}` : `"${ONCE}" records nothing.`
+  return `${holdReason(holds)} ${approve}${waive}${once} Let it through?`
 }
 
 /** One approval the dialog records: the held stream, and the held commands on it, each once, in textual order. */
@@ -1370,8 +1637,9 @@ export interface Approval {
   readonly heads: readonly [PublishHead, ...PublishHead[]]
 }
 
-/** One approval per held stream (`unreviewedStreams`), in textual order. Empty when no hold names a stream. */
+/** One approval per held stream (`unreviewedStreams`), in textual order. Empty when no hold names a stream, or when the dialog offers no approval (`canApprove`). */
 export function approvalsOf(holds: Holds): readonly Approval[] {
+  if (!canApprove(holds)) return []
   return unreviewedStreams(holds).flatMap(stream => {
     const [head, ...rest] = [...new Set(holds.flatMap(hold => (hold.kind === 'Unreviewed' && hold.stream === stream ? [hold.head] : [])))]
     return head === undefined ? [] : [{ stream, heads: [head, ...rest] }]
@@ -1414,4 +1682,65 @@ export const approvalArgs = (approval: Approval): readonly string[] => [
   'user',
   '--data',
   approvalData(approval),
+]
+
+/**
+ * The streams a security-review hold names, each once, in textual order: the streams "Publish
+ * without the built-in review" records on. A stream that a lead hold of the same line names is
+ * left out (HUD ADR 0005, amendment B3).
+ */
+export const waivedStreams = (holds: Holds): readonly StreamName[] => securityStreamsOf(holds, 'SecurityReview')
+
+/**
+ * Does the dialog offer "Publish without the built-in review"? Only when every hold of the
+ * line is a security-review hold: a recording answer passes the whole line (amendment B4).
+ * Then `waivedStreams` is not empty.
+ */
+export const canWaive = (holds: Holds): boolean => holds.every(hold => securityKindOf(hold) === 'SecurityReview') && waivedStreams(holds).length > 0
+
+/** One waiver the dialog records: the stream a security-review hold names, and the held commands on it, each once, in textual order. */
+export interface Waiver {
+  readonly stream: StreamName
+  readonly heads: readonly [PublishHead, ...PublishHead[]]
+}
+
+/** One waiver per stream of `waivedStreams`, in textual order. Empty when none, or when the dialog offers no waiver (`canWaive`). */
+export function waiversOf(holds: Holds): readonly Waiver[] {
+  if (!canWaive(holds)) return []
+  return waivedStreams(holds).flatMap(stream => {
+    const [head, ...rest] = [...new Set(holds.flatMap(hold => (hold.kind === 'SecurityReview' && hold.stream === stream ? [hold.head] : [])))]
+    return head === undefined ? [] : [{ stream, heads: [head, ...rest] }]
+  })
+}
+
+/**
+ * The payload of one waiver: the user's waiver of the built-in review with the dialog's marker
+ * (shipgate ADR 0023, amendment C3; FR-016), and a short question that names the held
+ * commands. Well under journal.py's 1 KB cap.
+ */
+export function waiverData(waiver: Waiver): string {
+  return JSON.stringify({
+    gate: 'security-review',
+    decision: 'waived',
+    raised_by: 'user',
+    mode: 'ask',
+    source: 'dialog',
+    question: `${andList(waiver.heads)} without the built-in /security-review, from the shipgate-hud publish gate`,
+  })
+}
+
+/**
+ * The journal.py arguments that record one waiver: a `gate-decision` on its stream, by the user.
+ * The stream rides in one `--stream=<name>` argument, as shipgate's `_suggest` prints it, so a
+ * name that starts with `-` is never read as an option (review F1).
+ */
+export const waiverArgs = (waiver: Waiver): readonly string[] => [
+  'append',
+  `--stream=${waiver.stream}`,
+  '--type',
+  'gate-decision',
+  '--actor',
+  'user',
+  '--data',
+  waiverData(waiver),
 ]

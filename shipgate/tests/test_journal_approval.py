@@ -186,6 +186,396 @@ class TestPublishAuthorization(unittest.TestCase):
         )
 
 
+# #58: the rows of the briefed-pass hold, each as (type, data, actor). A row set is a
+# tuple of names; `TestSecurityReviewHold.rows` numbers the rows from seq 1.
+def _hold_verdict(verdict, kind=None, forced=None, security_review=None):
+    data = {"verdict": verdict}
+    if kind == "builtin":
+        data["security_review"] = {"kind": "builtin", "ref": "abc1234", "files": 3}
+    elif kind is not None:
+        data["security_review"] = {"kind": kind, "files": 3}
+    if security_review is not None:
+        data["security_review"] = security_review
+    if forced is not None:
+        data.update({"forced": forced, "force_reason": "x"})
+    return ("review-verdict", data, "orchestrator@s")
+
+
+def _hold_waiver(decision="waived", gate="security-review", raised_by="user",
+                 source="dialog", actor="user"):
+    data = {"gate": gate, "question": "publish feature/x without the built-in "
+            "/security-review", "decision": decision, "mode": "ask",
+            "raised_by": raised_by}
+    if source is not None:
+        data["source"] = source
+    return ("gate-decision", data, actor)
+
+
+HOLD_ROWS = {
+    "TD": ("task-done", {"task_id": "T001"}, "orchestrator@s"),
+    "BR": _hold_verdict("ready", "briefed"),
+    "BN": _hold_verdict("not-ready", "briefed"),
+    "BRF": _hold_verdict("ready", "briefed", forced=True),
+    "IR": _hold_verdict("ready", "builtin"),
+    "IN": _hold_verdict("not-ready", "builtin"),
+    "IRF": _hold_verdict("ready", "builtin", forced=True),
+    "INF": _hold_verdict("not-ready", "builtin", forced=True),
+    "R": _hold_verdict("ready"),
+    "N": _hold_verdict("not-ready"),
+    "GO": ("gate-decision", {"gate": "publish", "question": "q", "decision": "publish",
+                             "mode": "ask", "raised_by": "user", "source": "dialog"},
+           "user"),
+    "W": _hold_waiver(),
+    # A waiver in another valid form.
+    "W_SHELL": _hold_waiver(source="shell"),
+    "W_QUESTION": _hold_waiver(source="question"),
+    "W_PROMPT": _hold_waiver(source="prompt"),
+    "W_LABEL": _hold_waiver(actor="user@alice"),
+    "W_CASE": _hold_waiver(decision="  Waived\n"),
+    # No waiver.
+    "W_NO_SOURCE": _hold_waiver(source=None),
+    "W_OTHER_SOURCE": _hold_waiver(source="hud"),
+    "W_LIST_SOURCE": _hold_waiver(source=["dialog"]),
+    "W_ORCHESTRATOR": _hold_waiver(actor="orchestrator@s"),
+    "W_NO_ACTOR": _hold_waiver(actor=None),
+    "W_APPROVED": _hold_waiver(decision="approved"),
+    "W_LIST_DECISION": _hold_waiver(decision=["waived"]),
+    "W_GATE_PUBLISH": _hold_waiver(gate="publish"),
+    "W_LIST_GATE": _hold_waiver(gate=["security-review"]),
+    "W_RAISED_BY_ORCHESTRATOR": _hold_waiver(raised_by="orchestrator"),
+    # A security_review that is not an object, or whose kind is not a string.
+    "BR_STRING": _hold_verdict("ready", security_review="briefed"),
+    "BR_LIST": _hold_verdict("ready", security_review=["briefed"]),
+    "BR_LIST_KIND": _hold_verdict("ready", security_review={"kind": ["briefed"]}),
+    "BR_NULL_KIND": _hold_verdict("ready", security_review={"kind": None}),
+    "IN_STRING": _hold_verdict("not-ready", security_review="builtin"),
+    "IR_INT_KIND": _hold_verdict("ready", security_review={"kind": 1}),
+    # `forced` is read as the code reads it: a truthy value is forced.
+    "IR_FORCED_YES": _hold_verdict("ready", "builtin", forced="yes"),
+    "IR_FORCED_FALSE": _hold_verdict("ready", "builtin", forced=False),
+}
+
+
+class TestSecurityReviewHold(unittest.TestCase):
+    """#58 (ADR 0023 amendment C, FR-001 to FR-005, FR-011, SC-001): the briefed-pass
+    hold of one stream, the reason ``publish_authorization`` prints, and two laws."""
+
+    # Each case: its row names in seq order, and the hold the helper names.
+    TABLE = (
+        ("no rows", (), None),
+        ("no briefed verdict: a ready verdict", ("TD", "R"), None),
+        ("no briefed verdict: a built-in not-ready", ("TD", "IN"), None),
+        ("no briefed verdict: a built-in not-ready and a waiver", ("TD", "IN", "W"), None),
+        ("a briefed ready, no built-in verdict", ("TD", "BR"), "security-review"),
+        ("a built-in ready after the last task-done", ("TD", "BR", "IR"), None),
+        ("a built-in ready before the last task-done", ("BR", "IR", "TD"),
+         "security-review"),
+        ("a built-in ready in an earlier round", ("TD", "BR", "IR", "TD"),
+         "security-review"),
+        ("a built-in ready, then a not-ready", ("TD", "BR", "IR", "BN"), "not-ready"),
+        ("a built-in ready, then a built-in not-ready", ("TD", "BR", "IR", "IN"),
+         "not-ready"),
+        ("a not-ready, then a built-in ready that rejects the finding",
+         ("TD", "BR", "IN", "IR"), None),
+        ("a forced built-in ready", ("TD", "BR", "IRF"), "security-review"),
+        ("a briefed ready after a built-in ready, no task-done between",
+         ("TD", "IR", "BR"), None),
+        ("a forced briefed verdict is a briefed pass", ("TD", "BRF"), "security-review"),
+        ("a forced briefed verdict and a built-in ready", ("TD", "BRF", "IR"), None),
+        ("a briefed pass in an earlier round", ("BR", "TD", "R"), "security-review"),
+        ("a waiver after the last task-done", ("TD", "BR", "W"), None),
+        ("a waiver before the last task-done", ("BR", "W", "TD"), "security-review"),
+        ("a waiver in an earlier round", ("TD", "BR", "W", "TD"), "security-review"),
+        ("a waiver after a newer not-ready", ("TD", "BR", "BN", "W"), "not-ready"),
+        ("a waiver before a newer not-ready", ("TD", "BR", "W", "BN"), "not-ready"),
+        ("a briefed not-ready, then a task-done and no built-in run", ("BN", "TD"),
+         "security-review"),
+        ("a briefed not-ready, a task-done and a waiver", ("BN", "TD", "W"), None),
+        ("a built-in not-ready, then a task-done, no built-in run and a waiver",
+         ("BR", "IN", "TD", "W"), "builtin-finding"),
+        ("a built-in not-ready, then a briefed ready, no task-done between",
+         ("TD", "IN", "BR"), "builtin-finding"),
+        ("a built-in not-ready, then a forced built-in ready", ("TD", "BR", "IN", "IRF"),
+         "not-ready"),
+        ("a built-in not-ready, a forced built-in ready, then a task-done",
+         ("BR", "IN", "IRF", "TD"), "builtin-finding"),
+        ("a forced built-in not-ready is a finding", ("BR", "INF", "TD"),
+         "builtin-finding"),
+        ("a built-in not-ready in an earlier round, a ready built-in verdict after it, a "
+         "task-done and a waiver", ("BR", "IN", "IR", "TD", "W"), None),
+        # Rule 2's overlaps: not-ready first, builtin-finding after the fix's task-done.
+        ("right after a built-in not-ready, before the fix round's task-done",
+         ("BR", "IR", "TD", "IN"), "not-ready"),
+        ("after the fix round's task-done", ("BR", "IR", "TD", "IN", "TD"),
+         "builtin-finding"),
+        ("after the fix round's task-done, with a waiver",
+         ("BR", "IR", "TD", "IN", "TD", "W"), "builtin-finding"),
+        ("after the fix round's task-done, a ready built-in run",
+         ("BR", "IR", "TD", "IN", "TD", "IR"), None),
+        ("a not-ready closed by a ready verdict of no kind", ("TD", "BR", "BN", "R"),
+         "security-review"),
+        # The edge (the user's ruling, round 3): a ready built-in verdict lifts the owed
+        # hold only when it is newer than the last task-done and the newest built-in
+        # not-ready verdict, forced or not.
+        ("a built-in ready, a built-in not-ready, then a briefed ready, no task-done "
+         "between", ("TD", "BR", "IR", "IN", "BR"), "builtin-finding"),
+        ("... with a task-done between the not-ready and the briefed ready",
+         ("TD", "BR", "IR", "IN", "TD", "BR"), "builtin-finding"),
+        ("... and a forced built-in ready after it", ("TD", "BR", "IR", "IN", "BR", "IRF"),
+         "builtin-finding"),
+        ("a built-in ready, a built-in not-ready, then a forced built-in ready",
+         ("TD", "BR", "IR", "IN", "IRF"), "not-ready"),
+        ("... and a waiver after it", ("TD", "BR", "IR", "IN", "BR", "W"),
+         "builtin-finding"),
+        ("... and a new ready built-in verdict after it",
+         ("TD", "BR", "IR", "IN", "BR", "IR"), None),
+        ("a built-in ready, a forced built-in not-ready, then a briefed ready",
+         ("TD", "BR", "IR", "INF", "BR"), "builtin-finding"),
+        # The waiver: each valid form, and each row that is no waiver.
+        ("a waiver by the user's shell command", ("TD", "BR", "W_SHELL"), None),
+        ("a waiver with the marker question", ("TD", "BR", "W_QUESTION"), None),
+        ("a waiver with the marker prompt", ("TD", "BR", "W_PROMPT"), None),
+        ("a waiver by a labelled user", ("TD", "BR", "W_LABEL"), None),
+        ("a waiver's decision is trimmed and read in any case", ("TD", "BR", "W_CASE"),
+         None),
+        ("a waiver with no source", ("TD", "BR", "W_NO_SOURCE"), "security-review"),
+        ("a waiver with another source", ("TD", "BR", "W_OTHER_SOURCE"),
+         "security-review"),
+        ("a waiver whose source is a list", ("TD", "BR", "W_LIST_SOURCE"),
+         "security-review"),
+        ("a waiver with another actor", ("TD", "BR", "W_ORCHESTRATOR"), "security-review"),
+        ("a waiver with no actor", ("TD", "BR", "W_NO_ACTOR"), "security-review"),
+        ("a waiver with decision approved", ("TD", "BR", "W_APPROVED"), "security-review"),
+        ("a waiver whose decision is a list", ("TD", "BR", "W_LIST_DECISION"),
+         "security-review"),
+        ("a waiver at the gate publish", ("TD", "BR", "W_GATE_PUBLISH"),
+         "security-review"),
+        ("a waiver whose gate is a list", ("TD", "BR", "W_LIST_GATE"), "security-review"),
+        ("a waiver the user did not raise", ("TD", "BR", "W_RAISED_BY_ORCHESTRATOR"),
+         "security-review"),
+        ("a publish go is no waiver", ("TD", "BR", "GO"), "security-review"),
+        # A security_review that is not an object, or a kind that is not a string.
+        ("a security_review string is no briefed pass", ("TD", "BR_STRING"), None),
+        ("a security_review list is no briefed pass", ("TD", "BR_LIST"), None),
+        ("a list kind is no briefed pass", ("TD", "BR_LIST_KIND"), None),
+        ("a null kind is no briefed pass", ("TD", "BR_NULL_KIND"), None),
+        ("a security_review string is no built-in finding", ("BR", "IN_STRING", "TD"),
+         "security-review"),
+        ("an integer kind is no built-in verdict", ("TD", "BR", "IR_INT_KIND"),
+         "security-review"),
+        ("a truthy forced is forced", ("TD", "BR", "IR_FORCED_YES"), "security-review"),
+        ("a false forced is not forced", ("TD", "BR", "IR_FORCED_FALSE"), None),
+    )
+
+    # The exhaustive row sets of the laws: every sequence of these rows, up to 4 long.
+    LAW_ROWS = ("TD", "BR", "BN", "BRF", "IR", "IN", "IRF", "INF", "R", "GO", "W")
+    LAW_LENGTH = 4
+
+    def setUp(self):
+        self.journal = load_journal_module()
+
+    def rows(self, names):
+        return [
+            self.journal.Event(
+                seq=seq, stream="feature/x", version=seq, type=HOLD_ROWS[name][0],
+                data=HOLD_ROWS[name][1], ts=f"2026-10-01T09:{seq:02d}:00+00:00",
+                actor=HOLD_ROWS[name][2],
+            )
+            for seq, name in enumerate(names, start=1)
+        ]
+
+    def hold(self, names):
+        return self.journal.security_review_hold(self.rows(names))
+
+    def authorize(self, names):
+        return self.journal.publish_authorization(self.rows(names))
+
+    def publish_060(self, events):
+        """0.60.0's ``publish_authorization``, written out: the laws' reference."""
+        ordered = sorted(events, key=lambda event: event.seq)
+        last_task_done = max((e.seq for e in ordered if e.type == "task-done"), default=0)
+        newest = next(
+            (e for e in reversed(ordered)
+             if e.seq > last_task_done and e.type == "review-verdict"
+             and e.data.get("verdict") in ("ready", "not-ready")
+             and not (e.data.get("verdict") == "ready" and e.data.get("forced"))),
+            None,
+        )
+        verdict = newest if newest is not None and newest.data["verdict"] == "ready" else None
+        go = self.journal.user_go(ordered, "publish")
+        if go["kind"] == "authorized" and (verdict is None or go["seq"] < verdict.seq):
+            return go
+        if verdict is not None:
+            return {"kind": "authorized", "by": "review-verdict", "seq": verdict.seq,
+                    "at": verdict.ts}
+        return {"kind": "held"}
+
+    def row_sets(self):
+        from itertools import product
+        for length in range(self.LAW_LENGTH + 1):
+            yield from product(self.LAW_ROWS, repeat=length)
+
+    @staticmethod
+    def shape(answer):
+        return (answer["kind"], answer.get("by"), answer.get("reason"))
+
+    @staticmethod
+    def open_finding(names):
+        """A built-in not-ready, forced or not, with no later non-forced built-in ready."""
+        return any(
+            name in ("IN", "INF") and "IR" not in names[index + 1:]
+            for index, name in enumerate(names)
+        )
+
+    def test_the_table(self):
+        for name, names, expected in self.TABLE:
+            with self.subTest(case=name):
+                self.assertEqual(self.hold(names), expected)
+
+    def test_the_rows_are_read_in_seq_order_not_list_order(self):
+        for name, names, expected in self.TABLE:
+            with self.subTest(case=name):
+                self.assertEqual(
+                    self.journal.security_review_hold(list(reversed(self.rows(names)))),
+                    expected,
+                )
+
+    def test_publish_carries_a_reason_only_where_the_old_rule_authorizes(self):
+        """FR-011: ``reason`` exactly when 0.60.0's rule authorizes and a hold applies."""
+        def at(seq):
+            return f"2026-10-01T09:{seq:02d}:00+00:00"
+
+        cases = (
+            (("TD",), {"kind": "held"}),
+            (("TD", "BR"), {"kind": "held", "reason": "security-review"}),
+            (("TD", "BR", "GO"), {"kind": "held", "reason": "security-review"}),
+            (("TD", "BN"), {"kind": "held"}),
+            (("TD", "BN", "GO"), {"kind": "held", "reason": "not-ready"}),
+            (("TD", "BR", "IN"), {"kind": "held"}),
+            (("TD", "BR", "IN", "GO"), {"kind": "held", "reason": "not-ready"}),
+            (("BR", "IN", "TD", "GO"), {"kind": "held", "reason": "builtin-finding"}),
+            (("BR", "IN", "TD", "GO", "W"), {"kind": "held", "reason": "builtin-finding"}),
+            (("BR", "IN", "TD"), {"kind": "held"}),
+            (("TD", "BR", "IR"),
+             {"kind": "authorized", "by": "review-verdict", "seq": 3, "at": at(3)}),
+            (("TD", "BR", "W"),
+             {"kind": "authorized", "by": "review-verdict", "seq": 2, "at": at(2)}),
+            (("TD", "BN", "GO", "W"),
+             {"kind": "held", "reason": "not-ready"}),
+            (("TD", "BRF", "GO", "W"),
+             {"kind": "authorized", "by": "gate-decision", "seq": 3, "at": at(3)}),
+            (("TD", "IN", "GO"),
+             {"kind": "authorized", "by": "gate-decision", "seq": 3, "at": at(3)}),
+        )
+        for names, expected in cases:
+            with self.subTest(rows=names):
+                self.assertEqual(self.authorize(names), expected)
+
+    def test_the_go_does_not_change(self):
+        """FR-011: ``go`` stays the user's go only."""
+        rows = self.rows(("TD", "BR", "GO"))
+        self.assertEqual(self.journal.go_answer(rows)["publish"], {
+            "kind": "authorized", "by": "gate-decision", "seq": 3,
+            "at": "2026-10-01T09:03:00+00:00",
+        })
+        self.assertEqual(self.journal.user_go(self.rows(("TD", "BR", "W")), "publish"),
+                         {"kind": "held"})
+
+    def test_law_the_rule_only_adds_holds(self):
+        """When 0.60.0's rule holds, 0.61.0's holds with the same value. Where 0.60.0
+        authorizes, 0.61.0 gives the same value or a held with the hold's name. A
+        stream with no briefed pass gets 0.60.0's value (FR-021)."""
+        count = 0
+        for names in self.row_sets():
+            rows = self.rows(names)
+            old = self.publish_060(rows)
+            new = self.journal.publish_authorization(rows)
+            hold = self.journal.security_review_hold(rows)
+            if old["kind"] == "held" or hold is None:
+                self.assertEqual(new, old, names)
+            else:
+                self.assertEqual(new, {"kind": "held", "reason": hold}, names)
+            if not {"BR", "BN", "BRF"} & set(names):
+                self.assertIsNone(hold, names)
+            count += 1
+        self.assertEqual(count, sum(len(self.LAW_ROWS) ** n
+                                    for n in range(self.LAW_LENGTH + 1)))
+
+    def test_law_a_waiver_ends_only_a_hold_the_rule_adds(self):
+        """A waiver added at any seq is no go (0.60.0's value stays), never adds a hold,
+        and changes 0.61.0's value only from the skipped-run hold to 0.60.0's value."""
+        pairs = 0
+        for names in self.row_sets():
+            before = self.authorize(names)
+            old_before = self.publish_060(self.rows(names))
+            for index in range(len(names) + 1):
+                waived = names[:index] + ("W",) + names[index:]
+                rows = self.rows(waived)
+                after = self.journal.publish_authorization(rows)
+                old_after = self.publish_060(rows)
+                self.assertEqual(self.shape(old_after), self.shape(old_before), waived)
+                if self.shape(after) != self.shape(before):
+                    self.assertEqual(before, {"kind": "held", "reason": "security-review"},
+                                     waived)
+                    self.assertEqual(self.shape(after), self.shape(old_after), waived)
+                pairs += 1
+        self.assertEqual(pairs, sum((n + 1) * len(self.LAW_ROWS) ** n
+                                    for n in range(self.LAW_LENGTH + 1)))
+
+    def test_law_an_open_built_in_finding_voids_every_waiver(self):
+        """On every row set with a built-in not-ready and no later non-forced built-in
+        ready, a waiver added at any seq changes neither the hold nor ``publish``."""
+        row_sets = pairs = held = 0
+        for names in self.row_sets():
+            if not self.open_finding(names):
+                continue
+            row_sets += 1
+            hold = self.hold(names)
+            before = self.shape(self.authorize(names))
+            held += hold is not None
+            if {"BR", "BN", "BRF"} & set(names) and "IR" not in names:
+                self.assertIn(hold, ("not-ready", "builtin-finding"), names)
+            for index in range(len(names) + 1):
+                waived = names[:index] + ("W",) + names[index:]
+                self.assertEqual(self.hold(waived), hold, waived)
+                self.assertEqual(self.shape(self.authorize(waived)), before, waived)
+                pairs += 1
+        self.assertGreater(held, 0)
+        self.assertEqual((row_sets, pairs), (7616, 37452))
+
+
+class TestBriefedPassHoldTables(unittest.TestCase):
+    """Review round 1, F6 and F15: each hold-text table names each hold of
+    ``PublishHoldReason`` once, and a ``security_review.kind`` outside
+    ``SecurityReviewKind`` is no kind."""
+
+    def setUp(self):
+        self.journal = load_journal_module()
+
+    def test_each_table_is_keyed_by_the_holds(self):
+        from typing import get_args
+        holds = set(get_args(self.journal.PublishHoldReason))
+        for name in ("_SECURITY_HOLD_CONDITION", "_SECURITY_HOLD_SENTENCE",
+                     "SECURITY_HOLD_LINE"):
+            with self.subTest(table=name):
+                self.assertEqual(set(getattr(self.journal, name)), holds)
+                self.assertEqual(len(getattr(self.journal, name)), len(holds))
+
+    def test_a_kind_outside_the_vocabulary_is_no_kind(self):
+        def kind(value):
+            return self.journal._security_kind(self.journal.Event(
+                seq=1, stream="feature/x", version=1, type="review-verdict",
+                data={"verdict": "ready", "security_review": {"kind": value}},
+                ts="2026-10-01T09:00:00+00:00", actor="orchestrator@s"))
+
+        for value in ("builtin", "briefed", "none"):
+            with self.subTest(kind=value):
+                self.assertEqual(kind(value), value)
+        for value in ("Builtin", "briefed ", "other", "", 1, None):
+            with self.subTest(kind=value):
+                self.assertIsNone(kind(value))
+
+
 class TestUserGo(unittest.TestCase):
     """ADR 0023 §1, §2 and amendment A4: the user's go for a gate, as the command gate
     reads it."""
@@ -1544,6 +1934,364 @@ class TestAuthorizeOnALeadStream(JournalTestCase):
                         self.assertEqual(after["verdict"], "hold")
                         if before["verdict"] == "hold":
                             self.assertEqual(after["verdict"], "hold")
+
+
+# #58: 0.60.0's publish texts, written out. The placeholders are the stream's repr, its
+# printed go request, its confirming request, its digest command and its plain name.
+NO_GO_060 = (
+    "shipgate held this publish: stream {stream} holds no go for the publish gate since "
+    "its last task-done. A ready verdict is no go. Ways forward: record a go request with "
+    "`{request}`. For `Publish`, first run the digest, `{digest}`, and print its output, "
+    "as printed, as a message right before the question. Then ask with the header "
+    "`Publish` and `Publish` as the first option; or let the user type `publish`. The "
+    "user may also approve in the shipgate-hud publish dialog or with their own `!` "
+    "command. Never record the go on their behalf."
+)
+WITNESS_060 = (
+    "shipgate held this publish: stream {stream} holds no go for the publish gate since "
+    "its last task-done. The user's reply to the go request was no exact go. Unless it "
+    "refused, record a new go-requested for the publish gate of {name} (`{confirm}`), "
+    "then ask one confirming question with the header `Publish` and `Publish` as the "
+    "first option; the recorder records the click. For `Publish`, first run the digest, "
+    "`{digest}`, and print its output, as printed, as a message right before the "
+    "question. If the user refused or did not confirm, wait for the user. Never record "
+    "the go on their behalf."
+)
+PASS_060 = "the user's go for {gate} on {name} is seq {seq}"
+# #58: the three holds of a stream with the user's publish go, and the sentence each
+# adds to a no-go text.
+SKIPPED_RUN_HOLD = (
+    "shipgate held this publish: stream {stream} records a briefed security pass and no "
+    "ready built-in /security-review verdict since its last task-done. If this line also "
+    "commits, run the commit on its own first: the user's publish go covers it. Then run "
+    "the built-in /security-review on the commit and record its verdict with "
+    "\"security_review\": {{\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}}; a "
+    "finding is a not-ready verdict and a fix round. Only the user waives the built-in "
+    "run: with \"Publish without the built-in review\" in the shipgate-hud publish "
+    "dialog, or with their own `!` command: `{waiver}`. If the user has just chosen that "
+    "option in the dialog for this command, run the command once more. Never record a go "
+    "or a waiver on the user's behalf."
+)
+NOT_READY_HOLD = (
+    "shipgate held this publish: stream {stream} records a briefed security pass, and "
+    "its newest review-verdict since its last task-done is not-ready. No waiver lifts "
+    "this hold. Fix the finding in a fix round: the fix, its task-done, the re-review, "
+    "and the built-in /security-review on the fix commit. If the finding is a false "
+    "positive, record a new ready verdict that closes it as rejected. The user can still "
+    "run the command with their own `!` command. Never record a go or a waiver on the "
+    "user's behalf."
+)
+FINDING_HOLD = (
+    "shipgate held this publish: stream {stream} records a briefed security pass, and a "
+    "built-in /security-review run found something and no ready built-in verdict came "
+    "after it. No waiver lifts this hold. If this line also commits, "
+    "run the commit on its own first. Then run the built-in /security-review on the fix "
+    "commit and record its verdict with \"security_review\": {{\"kind\": \"builtin\", "
+    "\"ref\": \"<sha>\", \"files\": <n>}}. If its finding is a false positive, close it "
+    "as rejected in that ready verdict. The user can still run the command with their "
+    "own `!` command. Never record a go or a waiver on the user's behalf."
+)
+HOLD_SENTENCES = {
+    "security-review": (
+        "This stream also owes the built-in /security-review on the commit, or the "
+        "user's waiver, before the push. Never record the waiver on their behalf."),
+    "builtin-finding": (
+        "This stream also owes a ready built-in /security-review run on the fix commit "
+        "before the push; no waiver applies."),
+    "not-ready": (
+        "This stream's newest verdict is also not-ready: the push waits for the fix "
+        "round; no waiver applies."),
+}
+HOLD_MESSAGES = {"security-review": SKIPPED_RUN_HOLD, "not-ready": NOT_READY_HOLD,
+                 "builtin-finding": FINDING_HOLD}
+WAIVER_LABEL = "Publish without the built-in review"
+
+
+class TestAuthorizeTheBriefedPassHold(JournalTestCase):
+    """#58 T010 (SC-002, FR-006 to FR-009, FR-021; ADR 0023 C5, C6): `authorize` at the
+    publish gate holds a stream that records a briefed pass until its built-in review is
+    on record. A stream with no briefed pass gets 0.60.0's answer and text byte for byte.
+    Each state is its own stream, its branch its name."""
+
+    # Each state: its steps, the publish answer (verdict, reason) and, for a hold, the
+    # name of the briefed-pass hold the text carries (None: 0.60.0's text alone).
+    STATES = (
+        ("briefed go", ("briefed", "go"), ("hold", "security-review"), "security-review"),
+        ("briefed go builtin", ("briefed", "go", "builtin"), ("pass", "authorized"), None),
+        ("briefed builtin go builtin-not-ready",
+         ("briefed", "builtin", "go", "builtin-not-ready"), ("hold", "not-ready"),
+         "not-ready"),
+        ("... and a waiver", ("briefed", "builtin", "go", "builtin-not-ready", "waiver"),
+         ("hold", "not-ready"), "not-ready"),
+        ("briefed builtin builtin-not-ready fix go",
+         ("briefed", "builtin", "builtin-not-ready", "fix", "go"),
+         ("hold", "builtin-finding"), "builtin-finding"),
+        ("... and a waiver",
+         ("briefed", "builtin", "builtin-not-ready", "fix", "go", "waiver"),
+         ("hold", "builtin-finding"), "builtin-finding"),
+        ("... and a new ready built-in verdict",
+         ("briefed", "builtin", "builtin-not-ready", "fix", "go", "waiver", "builtin"),
+         ("pass", "authorized"), None),
+        ("briefed go waiver", ("briefed", "go", "waiver"), ("pass", "authorized"), None),
+        ("briefed, no go", ("briefed",), ("hold", "no-go"), "security-review"),
+        ("briefed builtin builtin-not-ready, no go",
+         ("briefed", "builtin", "builtin-not-ready"), ("hold", "no-go"), "not-ready"),
+        ("briefed builtin-not-ready fix, no go", ("briefed", "builtin-not-ready", "fix"),
+         ("hold", "no-go"), "builtin-finding"),
+        ("briefed, a waiting witness", ("briefed", "witness"), ("hold", "witness-waits"),
+         "security-review"),
+        ("briefed, a commit go", ("briefed", "commit-go"), ("hold", "no-go"),
+         "security-review"),
+        ("no briefed pass, no go", (), ("hold", "no-go"), None),
+        ("no briefed pass, a ready verdict", ("ready",), ("hold", "no-go"), None),
+        ("no briefed pass, a waiting witness", ("witness",), ("hold", "witness-waits"),
+         None),
+        ("no briefed pass, a go", ("go",), ("pass", "authorized"), None),
+        ("no briefed pass, a built-in not-ready and a go", ("builtin-not-ready", "go"),
+         ("pass", "authorized"), None),
+    )
+
+    authorize = TestAuthorize.authorize
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j = load_journal_module()
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.tasks = {}
+
+    def name(self, index):
+        return f"feat/s{index:02d}"
+
+    def verify(self, stream):
+        task = f"T{self.tasks.get(stream, 1):03d}"
+        self.append_event(stream, "verify-run",
+                          {"commands": [{"cmd": "make test", "exit": 0}],
+                           "outcome": "pass", "task_ids": [task]})
+        return task
+
+    def step(self, stream, step):
+        go = {"question": "q", "mode": "ask", "raised_by": "user", "source": "question"}
+        builtin = {"kind": "builtin", "ref": "abc1234", "files": 3}
+        if step == "fix":
+            self.tasks[stream] = self.tasks.get(stream, 1) + 1
+            task = self.verify(stream)
+            self.append_event(stream, "task-done", {"task_id": task})
+        elif step in ("briefed", "builtin", "ready"):
+            self.verify(stream)
+            data = {"verdict": "ready"}
+            if step == "briefed":
+                data["security_review"] = {"kind": "briefed", "files": 3}
+            elif step == "builtin":
+                data["security_review"] = builtin
+            self.append_event(stream, "review-verdict", data)
+        elif step == "builtin-not-ready":
+            self.append_event(stream, "review-verdict",
+                              {"verdict": "not-ready", "security_review": builtin})
+        elif step in ("go", "commit-go"):
+            gate = "publish" if step == "go" else "commit"
+            self.append_event(stream, "gate-decision", dict(go, gate=gate, decision=gate),
+                              "--actor", "user")
+        elif step == "waiver":
+            self.append_event(stream, "gate-decision", {
+                "gate": "security-review", "question": "q", "decision": "waived",
+                "mode": "ask", "raised_by": "user", "source": "shell"}, "--actor", "user")
+        elif step == "witness":
+            self.journal("--db", self.db, "append", "--stream", stream, "--type",
+                         "go-requested", "--data",
+                         json.dumps({"gate": "publish", "question": "q"}),
+                         session_env="A", rc=OK)
+            request = self.events(stream)[-1]["seq"]
+            self.append_event(stream, "reply-witnessed", {
+                "request": request, "gate": "publish", "via": "prompt", "session": "A",
+            }, "--actor", "hook")
+        else:
+            raise AssertionError(step)
+
+    def build(self, stream, steps):
+        self.append_event(stream, "flow-started", {"request": "x"},
+                          "--actor", "orchestrator@A")
+        self.verify(stream)
+        self.append_event(stream, "task-done", {"task_id": "T001"})
+        for step in steps:
+            self.step(stream, step)
+
+    def texts(self, stream):
+        """The parts that 0.60.0's texts and the new ones print for ``stream``. The CLI
+        prints the db path resolved."""
+        j = self.j
+        db = self.db.resolve()
+        return {
+            "stream": repr(stream), "name": stream,
+            "request": j._request_command(db, stream, "publish",
+                                          j.GATE_QUESTION_PLACEHOLDER),
+            "confirm": j._request_command(db, stream, "publish"),
+            "digest": j._journal_command(db, "digest", "--stream=" + stream),
+            "waiver": j.waiver_command(db, stream),
+        }
+
+    def expected(self, stream, reason, hold, seq=None):
+        """The message `authorize --gate publish` prints in a state."""
+        parts = self.texts(stream)
+        if reason == "authorized":
+            return PASS_060.format(gate="publish", name=stream, seq=seq)
+        if reason in HOLD_MESSAGES:
+            return HOLD_MESSAGES[reason].format(**parts)
+        base = (NO_GO_060 if reason == "no-go" else WITNESS_060).format(**parts)
+        return base if hold is None else base + " " + HOLD_SENTENCES[hold]
+
+    def read(self, stream):
+        conn = self.j.connect(self.db)
+        try:
+            return self.j.read_events(conn, stream=stream)
+        finally:
+            conn.close()
+
+    def test_each_state(self):
+        """Each state's publish answer and text; the commit gate as in 0.60.0; and the
+        law: when 0.60.0's publish gate holds (no publish go), 0.61.0 holds with 0.60.0's
+        reason, and a stream with no briefed pass gets 0.60.0's answer."""
+        for index, (label, steps, _, _) in enumerate(self.STATES):
+            self.build(self.name(index), steps)
+        law = 0
+        for index, (label, steps, (verdict, reason), hold) in enumerate(self.STATES):
+            stream = self.name(index)
+            events = self.read(stream)
+            go = self.j.user_go(events, "publish")
+            answer = self.authorize("publish", stream)
+            with self.subTest(state=label, steps=steps, read="publish"):
+                self.assertEqual((answer["verdict"], answer["reason"]), (verdict, reason))
+                self.assertEqual((answer["gate"], answer["stream"]), ("publish", stream))
+                self.assertEqual(answer["message"], self.expected(
+                    stream, reason, hold, go.get("seq")))
+                if reason in HOLD_MESSAGES:
+                    self.assertIsNone(answer["request_command"])
+                elif verdict == "hold":
+                    self.assertEqual(answer["request_command"], self.j._request_command(
+                        self.db.resolve(), stream, "publish",
+                        self.j.CONFIRMING_QUESTION_PLACEHOLDER if reason == "witness-waits"
+                        else self.j.GATE_QUESTION_PLACEHOLDER))
+                else:
+                    self.assertNotIn("request_command", answer)
+            with self.subTest(state=label, read="law"):
+                old_reason = ("authorized" if go["kind"] == "authorized"
+                              else "witness-waits" if "witness" in steps else "no-go")
+                if go["kind"] != "authorized":
+                    self.assertEqual((answer["verdict"], answer["reason"]),
+                                     ("hold", old_reason))
+                if "briefed" not in steps:
+                    self.assertIsNone(self.j.security_review_hold(events))
+                    self.assertEqual(answer["reason"], old_reason)
+                law += 1
+            with self.subTest(state=label, read="commit"):
+                commit = self.authorize("commit", stream)
+                go = self.j.commit_authorization(events)
+                if go["kind"] == "authorized":
+                    self.assertEqual((commit["verdict"], commit["reason"]),
+                                     ("pass", "authorized"))
+                    self.assertEqual(commit["message"], PASS_060.format(
+                        gate="commit", name=stream, seq=go["seq"]))
+                else:
+                    self.assertEqual(commit["verdict"], "hold")
+                    self.assertIn(commit["reason"], ("no-go", "witness-waits"))
+                    self.assertNotIn("security-review", commit["message"])
+                    self.assertNotIn("waive", commit["message"])
+        self.assertEqual(law, len(self.STATES))
+
+    def test_the_skipped_run_text_holds_its_steps(self):
+        stream = self.name(0)
+        self.build(stream, ("briefed", "go"))
+        message = self.authorize("publish", stream)["message"]
+        waiver = self.j.waiver_command(self.db.resolve(), stream)
+        for part in ("/security-review", '"kind": "builtin"', WAIVER_LABEL,
+                     f"`{waiver}`", "--actor user", '"source": "shell"', "once more",
+                     "Never record a go or a waiver on the user's behalf."):
+            with self.subTest(part=part):
+                self.assertIn(part, message)
+
+    def test_the_not_ready_and_finding_texts_print_no_waiver(self):
+        self.build(self.name(0), ("briefed", "builtin", "go", "builtin-not-ready",
+                                  "waiver"))
+        self.build(self.name(1), ("briefed", "builtin", "builtin-not-ready", "fix", "go",
+                                  "waiver"))
+        for stream, reason in ((self.name(0), "not-ready"),
+                               (self.name(1), "builtin-finding")):
+            with self.subTest(reason=reason):
+                answer = self.authorize("publish", stream)
+                self.assertEqual(answer["reason"], reason)
+                message = answer["message"]
+                self.assertIn("No waiver", message)
+                self.assertIn("false positive", message)
+                self.assertIn("fix commit", message)
+                self.assertIn("Never record a go or a waiver on the user's behalf.",
+                              message)
+                for absent in (WAIVER_LABEL, "--actor", "security-review\"", "append",
+                               "go-requested"):
+                    self.assertNotIn(absent, message)
+
+    def test_a_subagent_gets_the_subagent_tail(self):
+        self.build(self.name(0), ("briefed", "go"))
+        self.build(self.name(1), ("briefed",))
+        for stream, reason in ((self.name(0), "security-review"), (self.name(1), "no-go")):
+            with self.subTest(reason=reason):
+                answer = self.authorize("publish", stream, "--subagent")
+                self.assertEqual(answer["reason"], reason)
+                self.assertTrue(answer["message"].endswith(self.j.AUTHORIZE_SUBAGENT),
+                                answer["message"])
+                plain = self.authorize("publish", stream)["message"]
+                self.assertEqual(answer["message"], plain + self.j.AUTHORIZE_SUBAGENT)
+
+    def test_a_lead_stream_answers_lead_stream_first(self):
+        """ADR 0053 A1 stays first: a lead stream with a forced briefed verdict and a go."""
+        lead = "chore/lead"
+        force = ("--force", "--force-reason", "a fixture")
+        self.append_event(lead, "flow-started", {"request": "x", "kind": "lead"})
+        self.append_event(lead, "review-verdict", {
+            "verdict": "ready", "security_review": {"kind": "briefed", "files": 3}}, *force)
+        self.append_event(lead, "gate-decision", {
+            "gate": "publish", "question": "q", "decision": "publish", "mode": "ask",
+            "raised_by": "user", "source": "question"}, "--actor", "user")
+        answer = self.authorize("publish", lead)
+        self.assertEqual((answer["verdict"], answer["reason"]), ("hold", "lead-stream"))
+        self.assertNotIn("security-review", answer["message"])
+
+    def test_the_waiver_command_is_pinned(self):
+        import shlex
+        prefix = " ".join(["python3", shlex.quote(str(JOURNAL.resolve())), "--db",
+                           shlex.quote(str(self.db))])
+        for stream in ("feat/1-x", "-odd"):
+            with self.subTest(stream=stream):
+                data = shlex.quote(json.dumps({
+                    "decision": "waived", "gate": "security-review", "mode": "ask",
+                    "question": f"publish {stream} without the built-in /security-review",
+                    "raised_by": "user", "source": "shell"}, sort_keys=True))
+                self.assertEqual(
+                    self.j.waiver_command(self.db, stream),
+                    f"{prefix} append --stream={stream} --type gate-decision --actor user "
+                    f"--data {data}")
+        self.assertIsNone(self.j.waiver_command(self.db, "a\nb"))
+
+    def test_the_printed_waiver_command_run_by_the_user_ends_the_skipped_run_hold(self):
+        import shlex
+        stream = self.name(0)
+        self.build(stream, ("briefed", "go"))
+        self.assertEqual(self.authorize("publish", stream)["reason"], "security-review")
+        argv = shlex.split(self.j.waiver_command(self.db, stream))
+        env = isolated_env({k: v for k, v in os.environ.items() if k != SESSION_ENV})
+        env[SESSION_ENV] = "A"
+        proc = subprocess.run([sys.executable, *argv[1:]], capture_output=True, text=True,
+                              cwd=str(self.root), env=env)
+        self.assertEqual(proc.returncode, OK, proc.stderr)
+        row = self.events(stream)[-1]
+        self.assertEqual((row["type"], row["actor"]), ("gate-decision", "user"))
+        self.assertEqual(self.authorize("publish", stream)["reason"], "authorized")
+
+    def test_the_reasons_come_from_the_vocabulary(self):
+        from typing import get_args
+        self.assertEqual(set(HOLD_MESSAGES), set(get_args(self.j.PublishHoldReason)))
+        self.assertEqual(set(HOLD_SENTENCES), set(get_args(self.j.PublishHoldReason)))
 
 
 class TestStatsGoMarkers(JournalTestCase):

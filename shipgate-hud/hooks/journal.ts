@@ -30,6 +30,7 @@ import type {
   PhaseMark,
   ProjectPath,
   PublishAuthorization,
+  PublishHoldReason,
   RaisedBy,
   RankedFile,
   Ranking,
@@ -385,6 +386,7 @@ const PHASE_NAMES: Readonly<Record<Phase, true>> = {
 
 const PUBLISH_KINDS: Readonly<Record<PublishAuthorization['kind'], true>> = { held: true, authorized: true }
 const AUTHORIZED_BY: Readonly<Record<AuthorizedBy, true>> = { 'review-verdict': true, 'gate-decision': true }
+const HOLD_REASONS: Readonly<Record<PublishHoldReason, true>> = { 'security-review': true, 'builtin-finding': true, 'not-ready': true }
 const RAISED_BY: Readonly<Record<RaisedBy, true>> = { user: true, orchestrator: true }
 const GATE_MODES: Readonly<Record<GateMode, true>> = { ask: true, executive: true }
 const VERIFY_OUTCOMES: Readonly<Record<VerifyOutcome, true>> = { pass: true, fail: true }
@@ -478,14 +480,26 @@ const decodeCurrent: Decoder<CurrentPhase> = (value, path) => {
   return ok({ phase: phase.value, enteredAt: enteredAt.value, isImplied: isImplied.value })
 }
 
+/**
+ * Why a held stream holds (shipgate 0.61.0; HUD ADR 0005, amendment B1): absent is a stream
+ * that lacks review, as a shipgate older than 0.61.0 prints every hold; the three names are
+ * themselves. Any other value is a shape error, null included (absent is not null), so the
+ * read fails and the gate holds with no recording answer.
+ */
+const decodeHoldReason: Decoder<PublishHoldReason | null> = (value, path) =>
+  value === undefined ? ok(null) : decodeMember(HOLD_REASONS, value, path, "'security-review', 'builtin-finding' or 'not-ready'")
+
 const decodePublish: Decoder<PublishAuthorization> = (value, path) => {
   const raw = decodeRecord(value, path)
   if (!raw.ok) return raw
   const kind = fieldOf(raw.value, path, 'kind', member(PUBLISH_KINDS, "'held' or 'authorized'"))
   if (!kind.ok) return kind
   switch (kind.value) {
-    case 'held':
-      return ok({ kind: 'held' })
+    case 'held': {
+      const reason = fieldOf(raw.value, path, 'reason', decodeHoldReason)
+      if (!reason.ok) return reason
+      return ok(reason.value === null ? { kind: 'held' } : { kind: 'held', reason: reason.value })
+    }
     case 'authorized': {
       const by = fieldOf(raw.value, path, 'by', member(AUTHORIZED_BY, "'review-verdict' or 'gate-decision'"))
       if (!by.ok) return by

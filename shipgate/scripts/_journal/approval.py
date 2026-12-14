@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from typing import (
-    Any, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict, Union, get_args,
+    Any, cast, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict, Union, get_args,
 )
 
-from .vocab import DecisionSource, GoGate, ReviewVerdict
+from .vocab import (
+    DecisionSource, GoGate, PublishHoldReason, ReviewVerdict, SECURITY_REVIEW_GATE,
+    SecurityReviewKind, WAIVED_DECISION,
+)
 from .store import Event
 from .sessions import _actor_role, USER_MARKERS
 
@@ -41,9 +44,7 @@ def _user_go_events(events: Sequence[Event]) -> List[Tuple[Event, str]]:
     is none, whatever its witness (#52, ADR 0023 amendment A4).
     """
     ordered = sorted(events, key=lambda event: event.seq)
-    last_task_done_seq = max(
-        (event.seq for event in ordered if event.type == "task-done"), default=0
-    )
+    last_task_done_seq = _last_task_done_seq(ordered)
     found: List[Tuple[Event, str]] = []
     for event in ordered:
         if event.type != "gate-decision" or event.seq <= last_task_done_seq:
@@ -51,18 +52,55 @@ def _user_go_events(events: Sequence[Event]) -> List[Tuple[Event, str]]:
         gate = _go_gate(event.data)
         if gate is None:
             continue
-        if event.data.get("source") in USER_MARKERS and _actor_role(event) == "user":
+        if _is_user_row(event):
             found.append((event, gate))
     return found
+
+
+def _is_user_row(event: Event) -> bool:
+    """A row of the user's (ADR 0023 §2): raised by the user, with a user marker and the
+    actor role ``user``. A go and a waiver are each such a row."""
+    return (
+        event.data.get("raised_by") == "user"
+        and event.data.get("source") in USER_MARKERS
+        and _actor_role(event) == "user"
+    )
+
+
+def _last_task_done_seq(ordered: Sequence[Event]) -> int:
+    """The seq of the stream's last ``task-done``, or 0 when it has none."""
+    return max((event.seq for event in ordered if event.type == "task-done"), default=0)
+
+
+def _counted_verdicts(ordered: Sequence[Event]) -> List[Event]:
+    """The ``review-verdict`` rows after the last ``task-done`` whose verdict is in
+    ``ReviewVerdict``, a forced ready left out (ADR 0023 §17; a not-ready counts, forced
+    or not), in the order of ``ordered`` (seq order)."""
+    last_task_done_seq = _last_task_done_seq(ordered)
+    return [
+        event for event in ordered
+        if event.seq > last_task_done_seq
+        and event.type == "review-verdict"
+        and event.data.get("verdict") in get_args(ReviewVerdict)
+        and not (event.data.get("verdict") == "ready" and event.data.get("forced"))
+    ]
 
 
 PublishBy = Literal["review-verdict", "gate-decision"]
 
 
-class PublishHeld(TypedDict):
-    """Nothing after the stream's last ``task-done`` authorizes publishing."""
+class GoHeld(TypedDict):
+    """No go: nothing after the stream's last ``task-done`` gives one."""
 
     kind: Literal["held"]
+
+
+class PublishHeld(GoHeld, total=False):
+    """Nothing after the stream's last ``task-done`` authorizes publishing, or the
+    stream holds for its built-in security review (``reason``, ADR 0023 amendment C8).
+    ``reason`` is set only by ``publish_authorization``, never on a go."""
+
+    reason: PublishHoldReason
 
 
 class PublishAuthorized(TypedDict):
@@ -77,17 +115,19 @@ class PublishAuthorized(TypedDict):
 # May the stream publish? The `mr-opened` gate, `status --json` and `position` all read
 # this one value, from one helper (ADR 0009).
 PublishAuthorization = Union[PublishHeld, PublishAuthorized]
+# The user's go for one gate: the shape of ``publish`` with no ``reason``.
+GoAuthorization = Union[GoHeld, PublishAuthorized]
 
 
 class GoAnswer(TypedDict):
     """``go`` in ``status --json`` and ``position --json`` (ADR 0023 §16): the user's
     go for each gate, in the shape of ``publish``. ``by`` is always ``gate-decision``."""
 
-    commit: PublishAuthorization
-    publish: PublishAuthorization
+    commit: GoAuthorization
+    publish: GoAuthorization
 
 
-def user_go(events: Sequence[Event], gate: str) -> PublishAuthorization:
+def user_go(events: Sequence[Event], gate: str) -> GoAuthorization:
     """The user's go for ``gate`` on one stream, and the row that gives it (ADR 0023).
 
     ``events`` are one stream's, in any order. The first go after the last
@@ -105,13 +145,90 @@ def user_go(events: Sequence[Event], gate: str) -> PublishAuthorization:
     return {"kind": "held"}
 
 
-def commit_authorization(events: Sequence[Event]) -> PublishAuthorization:
+def commit_authorization(events: Sequence[Event]) -> GoAuthorization:
     """May a model commit on this stream? Only with the user's go (ADR 0023 §14)."""
     return user_go(events, "commit")
 
 
 def go_answer(events: Sequence[Event]) -> GoAnswer:
     return {"commit": user_go(events, "commit"), "publish": user_go(events, "publish")}
+
+
+def security_review_hold(events: Sequence[Event]) -> Optional[PublishHoldReason]:
+    """The briefed-pass hold of one stream (ADR 0023 amendment C2, C3), or None.
+
+    ``events`` are one stream's, in any order. A stream that records no briefed pass
+    holds nothing. Otherwise ``not-ready`` (the newest verdict since the last
+    ``task-done`` says so), ``builtin-finding`` (a built-in ``not-ready`` with no later
+    ready built-in verdict) or ``security-review`` (no ready built-in verdict since the
+    last ``task-done`` and no waiver of the user's) names the hold. When two apply, one
+    name wins, in this order: ``not-ready``, ``builtin-finding``, ``security-review``
+    (ADR 0023 C4). The last two never apply together.
+    """
+    ordered = sorted(events, key=lambda event: event.seq)
+    if not any(_security_kind(event) == "briefed" for event in ordered):
+        return None
+    last_task_done_seq = _last_task_done_seq(ordered)
+    after = _counted_verdicts(ordered)
+    if after and after[-1].data.get("verdict") == "not-ready":
+        return "not-ready"
+    # A ready built-in verdict lifts the owed hold only when it is newer than the last
+    # task-done and the newest built-in not-ready verdict, forced or not: so the open
+    # finding is read before the ready built-in verdicts after the last task-done.
+    open_finding = False
+    for event in ordered:
+        if _security_kind(event) != "builtin":
+            continue
+        if event.data.get("verdict") == "not-ready":
+            open_finding = True
+        elif _is_builtin_ready(event):
+            open_finding = False
+    if open_finding:
+        return "builtin-finding"
+    if any(_is_builtin_ready(event) for event in after):
+        return None
+    if any(event.seq > last_task_done_seq and _is_waiver(event) for event in ordered):
+        return None
+    return "security-review"
+
+
+def _security_kind(event: Event) -> Optional[SecurityReviewKind]:
+    """The ``security_review.kind`` of a ``review-verdict``, or None. A ``security_review``
+    that is not an object, or a kind outside ``SecurityReviewKind``, gives None (#124's
+    rule)."""
+    if event.type != "review-verdict":
+        return None
+    review = event.data.get("security_review")
+    if not isinstance(review, dict):
+        return None
+    kind = review.get("kind")
+    if isinstance(kind, str) and kind in get_args(SecurityReviewKind):
+        return cast(SecurityReviewKind, kind)
+    return None
+
+
+def _is_builtin_ready(event: Event) -> bool:
+    """A ready built-in verdict that is not forced (``forced`` read as truthy, §17)."""
+    return (
+        _security_kind(event) == "builtin"
+        and event.data.get("verdict") == "ready"
+        and not event.data.get("forced")
+    )
+
+
+def _is_waiver(event: Event) -> bool:
+    """The user's waiver of a skipped built-in run (ADR 0023 C3): a row of the user's
+    (``_is_user_row``, as a go is) at the gate ``security-review`` whose decision is
+    ``waived``. A field of the wrong type is no waiver."""
+    if event.type != "gate-decision":
+        return False
+    decision = event.data.get("decision")
+    return (
+        event.data.get("gate") == SECURITY_REVIEW_GATE
+        and isinstance(decision, str)
+        and decision.strip().lower() == WAIVED_DECISION
+        and _is_user_row(event)
+    )
 
 
 def publish_authorization(events: Sequence[Event]) -> PublishAuthorization:
@@ -132,22 +249,25 @@ def publish_authorization(events: Sequence[Event]) -> PublishAuthorization:
     ``_validate_mr_opened`` raises when this is held, ``fold_stream`` prints it as
     ``publish`` and ``build_position`` copies it, so the gate and the HUD cannot
     disagree.
+
+    Where that rule authorizes and ``security_review_hold`` names a hold, the answer is
+    ``{kind: held, reason: <hold>}`` (ADR 0023 C8): the rule only adds holds.
     """
+    base = _publish_base(events)
+    if base["kind"] != "authorized":
+        return base
+    hold = security_review_hold(events)
+    if hold is None:
+        return base
+    return {"kind": "held", "reason": hold}
+
+
+def _publish_base(events: Sequence[Event]) -> PublishAuthorization:
+    """0.60.0's publish rule: a ready verdict or the user's publish go (ADR 0023 §16)."""
     ordered = sorted(events, key=lambda event: event.seq)
-    last_task_done_seq = max(
-        (event.seq for event in ordered if event.type == "task-done"), default=0
-    )
     # A forced ready is skipped (ADR 0023 §17); a not-ready holds, forced or not.
-    newest = next(
-        (
-            event for event in reversed(ordered)
-            if event.seq > last_task_done_seq
-            and event.type == "review-verdict"
-            and event.data.get("verdict") in get_args(ReviewVerdict)
-            and not (event.data.get("verdict") == "ready" and event.data.get("forced"))
-        ),
-        None,
-    )
+    counted = _counted_verdicts(ordered)
+    newest = counted[-1] if counted else None
     verdict = (
         newest if newest is not None and newest.data.get("verdict") == "ready" else None
     )
