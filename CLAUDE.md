@@ -33,12 +33,16 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   root (never `-t .`: `shipgate/tests` has no `__init__.py`; test modules import each other
   by plain name). The suite also runs as three parts by file pattern:
   `-p 'test_[a-i]*.py'`, `-p 'test_j*.py'` and `-p 'test_[k-z]*.py'`. The first part takes
-  about 355 s and the second about 515 s. The main session runs these first two parts
-  itself, with a 600000 ms timeout: a subagent's Bash call that runs past 180 s moves to
-  the background, and the journal then does not observe the run. A main-session run moves
-  to the background too when a message arrives while it runs: run that part again in the
-  foreground before you cite it. A run of one module takes seconds and is not limited by
-  this. shipgate's scripts stay Python 3.9 compatible (no `match`, no runtime `X | Y`).
+  about 355 s and the second (the j-part) about 515 s. When the j-part runs past a 600000 ms
+  timeout on a loaded machine, run it as three slices: `-p 'test_journal_[a-h]*.py'`,
+  `-p 'test_journal_[i-z]*.py'` and `-p 'test_journal.py'`. The three patterns take every
+  file of the j-part once, so their counts add up to the j-part's. The main session runs the
+  first two parts itself, with a 600000 ms timeout: a subagent's Bash call that runs past
+  180 s moves to the background, and the journal then does not observe the run. A
+  main-session run moves to the background too when a message arrives while it runs: run
+  that part again in the foreground before you cite it. A run of one module takes seconds
+  and is not limited by this. shipgate's scripts stay Python 3.9 compatible (no `match`, no
+  runtime `X | Y`).
 - astrolabe's tests run with `python3 -m unittest discover -s astrolabe/tests` from the
   repo root. They pin rule headings, each rule's anchor phrase and the pointers between
   files; a reword of an anchor phrase updates its test. Their private-name test checks
@@ -87,6 +91,14 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `open_read_only` in `_journal/store.py`). With no `-wal` and `-shm` file, `mode=ro`
   fails on the SQLite that macOS ships with `/usr/bin/python3`, and leaves both files
   behind on other builds. Run its test on `/usr/bin/python3` too.
+- A path that comes from a settings file (a checkout writes it) resolves inside
+  `except (OSError, RuntimeError, ValueError)`. `Path.resolve()` raises ValueError on a NUL,
+  and RuntimeError on a symlink loop before Python 3.13 (`journal_path` and `_display_path`
+  in `shipgate/scripts/_journal/project.py`). A test for it runs on `/usr/bin/python3` too.
+- A text line that a model may reuse as a path (a script's output, a skill's example) ends
+  in that path, or in words with no `/` and no `.`. A path that is not one plain word goes
+  in `--json` only. In #164 a session gave `sqlite3` the last word of `config db`, the
+  settings file's path, and `sqlite3` created an empty database.
 - Apple's `/usr/bin/python3` sets `sys.pycache_prefix` to
   `$HOME/Library/Caches/com.apple.python`. A test that audits every file a process opens
   allows the standard library's mirror under that prefix (`audit_driver` in
@@ -106,8 +118,9 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   in words) is `.claude/shipgate.md`; the journal is `.claude/shipgate.db` (local, gitignored).
 - A behaviour change to a plugin bumps its version in `<plugin>/.claude-plugin/plugin.json`
   and the matching entry in `.claude-plugin/marketplace.json`, in the same change.
-- Every shipgate release gets a git tag `shipgate--v<version>` on the commit that bumps its
-  version: run `claude plugin tag --push` in `shipgate/` once that commit is on `main`.
+- Every shipgate release gets a git tag `shipgate--v<version>` on the PR's merge commit on
+  `main`: run `claude plugin tag --push` in `shipgate/` once that commit is on `main`. The
+  tags up to v0.38.0, and v0.39.0, sit on their bump commits.
   shipgate-hud declares `shipgate >=0.32.0`, and Claude Code resolves that range against
   these tags. Install and auto-update fetch the highest tagged shipgate, so an untagged
   release never reaches a HUD user. shipgate-hud releases are tagged too:
