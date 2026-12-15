@@ -2,6 +2,41 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.61.2 — six follow-ups of finished builds: the not-ready hold names a built-in verdict for a
+false positive that the built-in run found, a lead suggests a fresh session only when it is
+long, and four skill and template lines.
+
+**The not-ready hold's false-positive route (G1 of the #58 review).** On a stream with a
+briefed pass, the `not-ready` hold text said: "If the finding is a false positive, record a new
+ready verdict that closes it as rejected." When the built-in `/security-review` found the
+finding, a ready verdict of another kind left the `builtin-finding` hold, so a round was lost.
+It never let a publish through. The text of `authorize` and of the `mr-opened` refusal now
+adds: when the built-in run found it, give that verdict the built-in run's `security_review`
+of kind `builtin`. `review/references/security-review.md`, the README and FR-008 of the PRD
+(a dated note) say the same. What holds a publish and what ends a hold do not change. The
+one-line way forward that `position` and `handoff` print stays as it is: `handoff` clips an
+open-gate line to 160 characters, and the line has no room.
+
+**A fresh lead session only when it is long (ADR 0056, amendment B).** The `lead` skill's third
+standing rule said that at each idle point the lead suggests a fresh lead session. A lead runs
+several items, so a suggestion after each one is noise. Now the lead records a `next-step` at
+each idle point and suggests a fresh lead session only when its context is past the `handoff`
+threshold, or it was compacted.
+
+**Four lines.**
+- `review/references/workflow-path.md`: a session that a lead's brief started cannot get the
+  user's opt-in for the `Workflow` tool itself, so it runs the `agents` path and records
+  `workflow-fallback`, unless its brief says the user opted in.
+- `model-tiers`, worker brief item 4: a fix that changes shared code names every test module
+  that reads that code. Grep the symbol and the command that runs it: the graph's `callers`
+  can miss a test that runs a script. Four sentences that the skill states elsewhere are cut,
+  so the skill stays within its budget.
+- `review/references/record.md`, at the `review-disposition` form: a key is a location, a name
+  goes in `labels`, `append` refuses a payload over 1024 bytes counted with a space after each
+  `,` and `:`, and the count of keys has no limit, so a long key set splits over two or more
+  events.
+- `config-template.md`: the Close-out example tags the PR's merge commit.
+
 v0.61.1 — `journal.py config db` names the journal's absolute path, and no line of `config`
 ends in the settings file's path (#164).
 

@@ -257,7 +257,8 @@ interface, from the journal shipgate already keeps.
     publishing**, then lets the line through. The waiver lasts until the stream's next
     `task-done`. It is no approval.
   - `not-ready`: the newest verdict since the last `task-done` is `not-ready`. The text names
-    the fix round and a ready verdict that closes a false positive.
+    the fix round and a ready verdict that closes a false positive, a built-in one when a
+    built-in run found it.
   - `builtin-finding`: a built-in run found something and no ready built-in run came after it.
     The text names the ready built-in run owed on the fix commit.
 

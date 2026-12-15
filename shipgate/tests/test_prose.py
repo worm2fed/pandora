@@ -1557,10 +1557,11 @@ RETRO_STANDING_RULES = (
     "**Every proposal passes the follow-up bar or says where it waits.**",
 )
 # `lead`'s standing rules (ADR 0056 point 1, FR-019): what the lead never does on its own, the
-# handoff before its own notes, and a fresh lead session at each idle point.
+# handoff before its own notes, and a fresh lead session only when the session is long (ADR
+# 0056 amendment B).
 LEAD_STANDING_RULES = (
     "**Never on its own.**", "**The handoff first.**",
-    "**A fresh lead session at each idle point.**",
+    "**A fresh lead session only when it is long.**",
 )
 
 
@@ -2339,9 +2340,10 @@ LEAD_ANCHORS = {
         "The project's own checks before a merge are project config.",
     ),
     "keep the record": ("The plan is a `next-step` with no `stream` and the plan file in `refs`.",),
-    "a fresh lead session at an idle point": (
-        "At each idle point the lead records a `next-step` and suggests a fresh lead session to "
-        "the user.",
+    "a fresh lead session only when it is long": (
+        "At each idle point the lead records a `next-step`.",
+        "It suggests a fresh lead session to the user only when the session is long: its "
+        "context is past the `handoff` threshold, or it was compacted.",
     ),
 }
 # The plugin text the go and the merge point at: the go request with its digest, and the

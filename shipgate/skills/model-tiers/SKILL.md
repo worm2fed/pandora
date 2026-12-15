@@ -6,10 +6,10 @@ description: Who types the code. The orchestrator keeps the judgment work (analy
 # Model tiers — orchestrate, don't type
 
 The orchestrator's context is the most expensive context in the run. Spend it on judgment
-(analysis, design, review, verification), not keystrokes. Push the typing down to cheaper
-tiers. The roles are relative. They are not tied to specific model names, because those
-rotate with subscriptions. The *orchestrator* directs. *Workers* one tier down implement, but
-never below Opus. The cheapest capable tier does only the mechanical grind.
+(analysis, design, review, verification), not keystrokes. The roles are relative. They are
+not tied to specific model names, because those rotate with subscriptions. The
+*orchestrator* directs. *Workers* one tier down implement, but never below Opus. The
+cheapest capable tier does only the mechanical grind.
 
 > **Config:** Read each setting from the `settings:` line of the status brief. For a key that
 > line does not show, or with no brief, run
@@ -64,7 +64,7 @@ Three invariants survive any model lineup:
 
 A session on Opus dispatches workers on Opus, its own tier. Then dispatch is about
 parallelism and context isolation, not cost. Apply it when the task splits well, and
-skip it when it doesn't. The sink-to-Sonnet rule still applies either way.
+skip it when it doesn't.
 
 ## Orchestrator rules
 
@@ -75,8 +75,7 @@ skip it when it doesn't. The sink-to-Sonnet rule still applies either way.
   above. Dispatch one worker per coherent unit of the build plan. Independent units can go to
   parallel workers. But **delegation multiplies cost**: each worker re-establishes context,
   and you re-read its report. Use one worker when one suffices. Use parallel workers only for
-  genuinely independent, sizeable tracks. Never delegate work you'd finish yourself in a
-  handful of tool calls.
+  genuinely independent, sizeable tracks.
 - **Send mid-flight course corrections with SendMessage** to the running worker. Don't kill
   and respawn a worker that just needs a directive.
 - **Don't idle while workers run.** Their build time is your cheapest design time. Design the
@@ -157,13 +156,15 @@ A worker starts with zero context, so the worker brief must be self-contained:
    repo's `lint:check`-style commands), never per-file tool invocations. Per-file runs miss
    project-context rules that the pre-commit hook will catch. When the task touches shared
    runtime, include a **baseline**: run the affected suite once before changes, and compare
-   after. The bar is zero *new* failures. Also name the config's **Code tooling**
-   integrations, so workers use them instead of grep-and-memory: the library-docs tool for
-   dependency APIs (by default a context7-style MCP when the session has one, see
-   `implement`), the LSP tool for symbol navigation. The code graph is available when a
-   signals call in this flow returned `structure.source` `graph`. A `code_graph` setting of
-   `off` means it is absent. When it is available, name three graph commands as the
-   worker's first move, before grep:
+   after. The bar is zero *new* failures. A fix that changes shared code names every test
+   module that reads that code, not only the modules the finding names. Grep the symbol and the
+   command that runs it: `callers` can miss a test that runs a script. Also name the config's
+   **Code tooling** integrations, so workers use them instead of grep-and-memory: the
+   library-docs tool for dependency APIs (by default a context7-style MCP when the session has
+   one, see `implement`), the LSP tool for symbol navigation. The code graph is available when
+   a signals call in this flow returned `structure.source` `graph`. A `code_graph` setting of
+   `off` means it is absent. When it is available, name three graph commands as the worker's
+   first move, before grep:
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/signals.py" graph --repo <repo> explore <words>
@@ -225,8 +226,7 @@ A worker starts with zero context, so the worker brief must be self-contained:
   output. A sub-task that needs a call stays with you. Give each mechanic the same brief
   discipline, scaled down: exact files, exact pattern, validation command.
 - Check the mechanic's evidence (its validation-command output) before you fold its work into
-  your report. You own the correctness of everything in your diff, whoever typed it. Require
-  evidence rather than re-deriving the work.
+  your report. You own the correctness of everything in your diff, whoever typed it.
 
 ## Worker lifecycle — warm vs cold
 

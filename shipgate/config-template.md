@@ -125,7 +125,7 @@ README explain each section; a project's config does not repeat them.
      Each step here waits for the user's one answer: a project's steps are arbitrary
      commands, so none runs with no question. -->
 
-- <Label>: <the action, e.g. tag the version-bump commit>
+- <Label>: <the action, e.g. tag the PR's merge commit>
 
 ## Branching
 

@@ -87,6 +87,11 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append \
   --data '{"dispositions":{"src/api.py:42":"fixing"},"round":1,"labels":{"src/api.py:42":"null-guard"}}'
 ```
 
+Each key is a finding location, `<path>:<line|?>`, as above; a human name goes in `labels`.
+`append` refuses a payload over the 1 KB cap of 1024 bytes, counted as JSON with a space after
+each `,` and `:`. It sets no limit on the count of keys, so split a long key set over two or
+more events.
+
 `labels` is optional. It maps a key to a short human name (`{"<key>": "<short name>"}`).
 The name travels beside the key and never takes its place. Keep each name to a word or two,
 because `labels` counts toward the same 1 KB cap. A later event without a label keeps the

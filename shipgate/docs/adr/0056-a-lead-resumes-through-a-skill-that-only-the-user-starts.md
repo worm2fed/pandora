@@ -2,13 +2,13 @@
 type: adr
 title: "0056. A lead resumes through a skill that only the user starts"
 created: 2026-12-09
-updated: 2026-12-13
+updated: 2026-12-15
 tags:
   - adr
   - shipgate
   - skills
   - journal
-status: accepted (amendment A accepted 2026-12-13, #58)
+status: accepted (amendment A accepted 2026-12-13, #58; amendment B accepted 2026-12-15, #37)
 date: 2026-12-09
 issue: "#138 (https://github.com/worm2fed/pandora/issues/138); amended by #58"
 related:
@@ -204,3 +204,29 @@ A4. **No hook changes.** The rule lives in the journal.
 - Known limit, accepted: a lead's `capture-done` on a child (the close-out plan's residual
   capture) still binds the lead to the child until the child finishes. 0 of 37 close-outs in
   this repo's journal did it.
+
+## Amendment B (2026-12-15, #37): a fresh lead session only when it is long
+
+Status: accepted. The user corrected the rule on 2026-12-15 (stream
+`fix/followups-patch-2026-12`, seq 8096).
+
+### Context
+
+Point 1's last rule says that at each idle point the lead suggests a fresh lead session. A lead
+runs several items, so a suggestion after each one is noise: one came at about 161k tokens of
+context, with a `handoff` threshold of 500k.
+
+### Decision
+
+B1. At each idle point the lead records a `next-step`, as before. It suggests a fresh lead
+    session only when the session is long: its context is past the `handoff` threshold (ADR
+    0022), or it was compacted. Point 1 keeps its words as the record of the first rule.
+
+### Consequences
+
+- A lead gets fewer suggestions: none after an item, one when the session is long.
+- No shipgate line tells a lead that its context is past the threshold: the nudge speaks only
+  after a `design-committed` or a `not-ready` verdict (ADR 0022). A nudge for a lead session
+  is a separate change.
+- With `handoff` set to `off`, the threshold is never passed, so only a compaction makes the
+  session long.

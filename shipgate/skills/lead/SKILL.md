@@ -23,8 +23,10 @@ worktree.
 handoff: `journal.py handoff --stream <lead>`, before its own notes. Its own notes hold only
 what the journal cannot hold.
 
-**A fresh lead session at each idle point.** At each idle point the lead records a
-`next-step` and suggests a fresh lead session to the user.
+**A fresh lead session only when it is long.** At each idle point the lead records a
+`next-step`. It suggests a fresh lead session to the user only when the session is long: its
+context is past the `handoff` threshold, or it was compacted. A lead runs several items, so
+a suggestion after each one is noise.
 
 ## Start or resume
 

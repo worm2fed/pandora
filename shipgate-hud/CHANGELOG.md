@@ -2,6 +2,19 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.15.1 — the `NotReady` hold names a built-in verdict for a false positive that the built-in
+run found (G1 of shipgate #58's review).
+
+**The defect (0.15.0).** The `NotReady` question and refusal said that a false positive is
+closed in a new ready verdict. When the built-in `/security-review` found the finding, a ready
+verdict of another kind leaves shipgate's `builtin-finding` hold, so the next try holds as
+`BuiltinFinding` and a round is lost. It never let a command through.
+
+**The fix.** The `NotReady` text now says "a built-in one when the built-in `/security-review`
+found it", and the step it gives the model names the built-in run's
+`"security_review": {"kind": "builtin", "ref": "<sha>", "files": <n>}`. Text only: no decoded
+shape, no hold and no dialog answer changes. The dependency range stays `shipgate >=0.32.0`.
+
 v0.15.0 — the publish gate holds a stream that owes its built-in security review with its own
 kind, and the dialog offers the user's waiver of a skipped built-in run (#58).
 

@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: A lead session in the journal"
 created: 2026-12-09
-updated: 2026-12-11
+updated: 2026-12-15
 tags:
   - prd
   - shipgate
@@ -158,6 +158,9 @@ The measurement on this repo's journal (2026-12-08, read-only; the worklog's
   - the go and the merge: pointers to the plugin text that covers them;
   - keep the record: a `next-step` at each report, and the plan. At each idle point the lead
     suggests a fresh lead session.
+    *Amended 2026-12-15 (the user's correction, tracked in #37):* the lead suggests a fresh
+    lead session only when the session is long: its context is past the `handoff` threshold,
+    or it was compacted (ADR 0056, amendment B).
 
   It names no terminal tool.
 - **FR-020** — In a project with no lead stream, and in a project with no journal, the

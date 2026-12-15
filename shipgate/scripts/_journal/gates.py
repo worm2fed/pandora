@@ -357,14 +357,15 @@ _SECURITY_HOLD_CONDITION: Dict[PublishHoldReason, str] = {
         "records a briefed security pass, and a built-in /security-review run found "
         "something and no ready built-in verdict came after it"),
 }
-_BUILTIN_RECORD = (
-    'record its verdict with "security_review": {"kind": "builtin", "ref": "<sha>", '
-    '"files": <n>}'
-)
+_BUILTIN_REVIEW = '"security_review": {"kind": "builtin", "ref": "<sha>", "files": <n>}'
+_BUILTIN_RECORD = "record its verdict with " + _BUILTIN_REVIEW
+# A ready verdict of another kind leaves a built-in finding open (`builtin-finding`).
 _NOT_READY_STEPS = (
     "No waiver lifts this hold. Fix the finding in a fix round: the fix, its task-done, "
     "the re-review, and the built-in /security-review on the fix commit. If the finding "
-    "is a false positive, record a new ready verdict that closes it as rejected."
+    "is a false positive, record a new ready verdict that closes it as rejected. When the "
+    "built-in /security-review found it, give that verdict the built-in run's "
+    + _BUILTIN_REVIEW + "."
 )
 # Each follows "run" or "Run".
 _FINDING_RUN = (
