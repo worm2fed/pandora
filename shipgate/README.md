@@ -501,14 +501,15 @@ go is in force, the flow asks no new one: it commits the next group until the st
   for the built-in `/security-review` (ADR 0023, amendment C). After the last `task-done`
   the command gate, `mr-opened` and shipgate-hud hold with one of three reasons, in this
   order when two apply: `not-ready` (the newest verdict is `not-ready`: a fix round, or a
-  new ready verdict that closes a false positive), `builtin-finding` (a built-in run found
-  something and no ready built-in run came after it: a ready built-in run on the fix commit)
-  and `security-review` (no ready built-in verdict since the last `task-done`). Only you
-  waive a skipped built-in run, with "Publish without the built-in review" in shipgate-hud's
-  dialog or with your own `!` command, which the hold prints in full. A waiver ends the
-  `security-review` hold until the next `task-done`, and never the other two: a built-in
-  finding voids every waiver until a ready built-in run. The forgery net refuses a model's
-  waiver, as it refuses a model's go. A stream with no briefed pass is never held this way.
+  new ready verdict that closes a false positive, a built-in one when a built-in run found
+  it), `builtin-finding` (a built-in run found something and no ready built-in run came after
+  it: a ready built-in run on the fix commit) and `security-review` (no ready built-in
+  verdict since the last `task-done`). Only you waive a skipped built-in run, with "Publish
+  without the built-in review" in shipgate-hud's dialog or with your own `!` command, which
+  the hold prints in full. A waiver ends the `security-review` hold until the next
+  `task-done`, and never the other two: a built-in finding voids every waiver until a ready
+  built-in run. The forgery net refuses a model's waiver, as it refuses a model's go. A
+  stream with no briefed pass is never held this way.
   `mr-opened` is refused under the hold, with `--force` too.
 - **The forgery net.** The same hook refuses a model's command that appends a go as yours:
   a `gate-decision` with any `source` marker, a commit or publish decision that

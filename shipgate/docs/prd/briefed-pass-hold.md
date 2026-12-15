@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: A briefed security pass holds the publish until the built-in review is on record"
 created: 2026-12-13
-updated: 2026-12-14
+updated: 2026-12-15
 tags:
   - prd
   - shipgate
@@ -152,6 +152,10 @@ of 37 close-out rows, the lead session was bound to its lead stream in 0 cases:
   built-in verdict came after it, so the fix commit needs a new built-in run with a ready
   verdict, and that no waiver applies. Neither text prints a waiver command.
   Both say that the user's own `!` command still runs the command.
+  *Amended 2026-12-15 (G1 of the #58 review, tracked in #37):* when the built-in run found the
+  finding, the false-positive verdict is a built-in one, with that run's `security_review`. A
+  ready verdict of another kind leaves the `builtin-finding` hold, and a round is lost. The
+  `not-ready` texts of shipgate and the HUD (FR-017) say so.
 - **FR-009** — When the stream holds no publish go and has a hold of FR-005, the hold keeps its
   0.60.0 reason (`no-go` or `witness-waits`) and its text, plus one sentence: for a
   skipped-run hold, the push also needs the built-in verdict on the commit or the user's

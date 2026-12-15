@@ -753,7 +753,9 @@ MR_OPENED_NOT_READY = (
     "and its newest review-verdict since its last task-done is not-ready. No waiver lifts "
     "this hold. Fix the finding in a fix round: the fix, its task-done, the re-review, "
     "and the built-in /security-review on the fix commit. If the finding is a false "
-    "positive, record a new ready verdict that closes it as rejected. Never record a go "
+    "positive, record a new ready verdict that closes it as rejected. When the built-in "
+    "/security-review found it, give that verdict the built-in run's \"security_review\": "
+    "{{\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}}. Never record a go "
     "or a waiver on the user's behalf. --force does not waive this."
 )
 MR_OPENED_FINDING = (

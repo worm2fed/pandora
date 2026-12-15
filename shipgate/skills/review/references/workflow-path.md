@@ -112,4 +112,7 @@ not confuse a clean review with a dead run. Treat it as the degradation case bel
 
 **Degradation.** If `Workflow` is unavailable in this harness, or the user refuses the call,
 run the `agents` path of `SKILL.md` Step 1. Record a `deviation` with `kind: workflow-fallback`
-(journaled projects) that notes the fallback. The fan is not optional; the mechanism is.
+(journaled projects) that notes the fallback. The fan is not optional; the mechanism is. A
+session that a lead's brief started cannot get the user's opt-in for the `Workflow` tool
+itself: it runs the `agents` path and records the same `workflow-fallback` deviation, unless
+its brief says the user opted in.

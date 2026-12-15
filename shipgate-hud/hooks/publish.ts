@@ -1472,7 +1472,7 @@ function securityClause(holds: Holds, kind: SecurityKind): readonly string[] {
       return [
         `${subject}, and ${one ? 'its' : 'the'} newest \`review-verdict\` since the last \`task-done\` is not-ready. ` +
           'No waiver applies: publishing there waits for a fix round (the fix, its `task-done`, the re-review and a new built-in `/security-review` run on the fix commit), ' +
-          'or a new ready verdict that closes the finding as a false positive.',
+          'or a new ready verdict that closes the finding as a false positive, a built-in one when the built-in `/security-review` found it.',
       ]
     case 'BuiltinFinding':
       return [
@@ -1508,19 +1508,23 @@ function securityHeldText(verb: 'holds' | 'refused', holds: Holds): string {
   ].join(' ')
 }
 
+/** The `security_review` a built-in run's `review-verdict` carries, as the steps name it. */
+const BUILTIN_REVIEW = '`"security_review": {"kind": "builtin", "ref": "<sha>", "files": <n>}`'
+
 /** What the model may do about a skipped built-in run: run it and record its verdict. */
 const SECURITY_STEP =
   'run the built-in `/security-review` on the commit and record its verdict with `journal.py append --type review-verdict` and ' +
-  '`"security_review": {"kind": "builtin", "ref": "<sha>", "files": <n>}` (a finding is a not-ready verdict and a fix round)'
+  `${BUILTIN_REVIEW} (a finding is a not-ready verdict and a fix round)`
 
-/** What the model may do about a not-ready verdict: the fix round, or a ready verdict that closes a false positive. */
+/** What the model may do about a not-ready verdict: the fix round, or a ready verdict that closes a false positive (a built-in one when the built-in run found it). */
 const NOT_READY_STEP =
   'fix the finding in a fix round: the fix, its `task-done`, the re-review and the built-in `/security-review` on the fix commit; ' +
-  'if the finding is a false positive, record a new ready verdict that closes it as rejected'
+  'if the finding is a false positive, record a new ready verdict that closes it as rejected, ' +
+  `with the built-in run's ${BUILTIN_REVIEW} when the built-in \`/security-review\` found it`
 
 /** What the model may do about an open built-in finding: a ready built-in run on the fix commit. */
 const FINDING_STEP =
-  'run the built-in `/security-review` on the fix commit and record its ready verdict with `"security_review": {"kind": "builtin", "ref": "<sha>", "files": <n>}`; ' +
+  `run the built-in \`/security-review\` on the fix commit and record its ready verdict with ${BUILTIN_REVIEW}; ` +
   'if its finding is a false positive, close it as rejected in that ready verdict'
 
 /** Where the user's waiver of a skipped built-in run is taken: the dialog's waiver answer, or the user's own `!` command; never a record the model writes (FR-016). */

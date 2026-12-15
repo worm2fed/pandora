@@ -39,7 +39,8 @@ on its commit. Only the user waives a skipped built-in run, with a security-revi
 command, which the hold prints. Never record a go or a waiver on the user's behalf. No waiver
 ends a `not-ready` verdict or a built-in finding: a built-in `not-ready` verdict voids every
 waiver until a newer ready built-in verdict is on record. A false positive is closed in a new
-ready verdict that rejects the finding.
+ready verdict that rejects the finding. When the built-in run found it, that verdict is a
+built-in one: it carries the run's `security_review`.
 
 Each verdict names the security review it rests on, in `security_review` (form: the record
 file that `SKILL.md`'s **Standing rules** name).

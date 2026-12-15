@@ -295,6 +295,10 @@ class TestSecurityReviewHold(unittest.TestCase):
          ("BR", "IN", "TD", "W"), "builtin-finding"),
         ("a built-in not-ready, then a briefed ready, no task-done between",
          ("TD", "IN", "BR"), "builtin-finding"),
+        # G1 of #58's review: the not-ready texts' false-positive verdict is a built-in one
+        # when a built-in run found the finding. A ready verdict of another kind leaves this.
+        ("a built-in not-ready, then a plain ready that rejects the finding",
+         ("TD", "BR", "IN", "R"), "builtin-finding"),
         ("a built-in not-ready, then a forced built-in ready", ("TD", "BR", "IN", "IRF"),
          "not-ready"),
         ("a built-in not-ready, a forced built-in ready, then a task-done",
@@ -1977,7 +1981,9 @@ NOT_READY_HOLD = (
     "its newest review-verdict since its last task-done is not-ready. No waiver lifts "
     "this hold. Fix the finding in a fix round: the fix, its task-done, the re-review, "
     "and the built-in /security-review on the fix commit. If the finding is a false "
-    "positive, record a new ready verdict that closes it as rejected. The user can still "
+    "positive, record a new ready verdict that closes it as rejected. When the built-in "
+    "/security-review found it, give that verdict the built-in run's \"security_review\": "
+    "{{\"kind\": \"builtin\", \"ref\": \"<sha>\", \"files\": <n>}}. The user can still "
     "run the command with their own `!` command. Never record a go or a waiver on the "
     "user's behalf."
 )
