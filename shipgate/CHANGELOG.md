@@ -2,6 +2,58 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.63.0 — the journal refuses a commit go request while a commit go is in force, a go ends with
+its work, and `commit_go: build` lets one commit go cover a build (#106; ADR 0023, amendment B).
+
+**Why.** Three production journals from 2026-12-08 to 2026-12-22 hold 29 consecutive pairs of
+commit gos. In 17 of the 29 pairs (59%) no `task-done` came between the two, so the first go was
+still in force and the second question was not needed. The other 12 pairs follow a `task-done`
+that ended the first go. The text rule of 0.54.0 was written for the first case, and the share
+was 57% before it. So the journal now gives the answer. A go could also outlive its work: only a
+`task-done` ended it, so a publish go could stay in force after its PR had merged.
+
+**The default changes: the in-force refusal.** While a commit go is in force, `append --type
+go-requested` at the commit gate writes no row and exits 4, with `--force` too. The text names
+the go, says when it ends, and tells the flow to commit now and to ask nothing. The flow has one
+path: it records the request first, on its own, and reads the answer before it opens a question.
+There is one exception: with `task` or `build`, a commit needs no go request while a publish go
+is in force, because the publish go covers it. A publish go refuses no request, and the publish
+gate has no such refusal. You no longer see each later commit group before it lands.
+
+**A go for each commit: `commit_go: commit`.** With this value the journal takes every request,
+and the flow asks before each commit, also while a publish go is in force. Until you set
+`commit_go: commit`, the in-force refusal wins over an instruction in words that asks for a go
+per commit.
+
+**One go for a build: `commit_go: build` (opt-in).** A commit go that you give in implement
+covers the build's commits. The question at the build's first commit names the plan's commit
+groups, or the task ids of each commit. The go does not end at a `task-done`. It ends when the
+stream leaves implement, so any review verdict ends it, or at a `deviation` of kind `scope` or
+`plan-change`. With `build`, a request in implement still lands when only a task-scope go is in
+force, because the new go covers more. The journal stamps `scope: build` on the go's row and
+drops a caller's `scope`.
+The default is `task`: one go covers every commit until the stream's next `task-done`, as before.
+
+**New holds, for every value of the setting.** Beside the `task-done`, two things now end a go.
+The command gate then holds the next command that needed it.
+- The stream is suspended, finished or started again (`flow-suspended`, `flow-completed`,
+  `flow-abandoned`, a new `flow-started`). A revived stream asks at its first commit and at its
+  first push.
+- You answer a later question with a reply that is no exact go. A reply to a later question at
+  that gate ends the older go when it is not an exact go, also a reply about something else.
+  After a "no" to a commit question, the push asks again too. A "no" to a publish question
+  leaves a commit go in force.
+
+An open MR/PR ends no go, so one go covers every repository of a change. `mr-opened` is refused
+when the only go has ended and no ready verdict stands. A hold names the go that ended and the
+row that ended it, when that row is no `task-done`.
+
+**What stays.** No hook script changes: the rule lives in the journal, and the hooks ask it as
+before. The model still records no go, and the forgery net is the same. No migration runs. The
+status brief's settings line shows `commit_go`. For this setting only, a settings file above 1 MB
+counts as `task`, so that a slow read cannot let a command pass. The status brief and
+`journal.py config` still show the file's own value. shipgate-hud 0.15.2 corrects one text.
+
 v0.62.0 — the experimental `journal.py links uncovered` and `links export` are removed, and
 `design` no longer writes an `Uncovered ids:` line (#113, #133).
 

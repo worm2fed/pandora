@@ -149,7 +149,7 @@ def cmd_config(args, resolution: Optional[Any] = None) -> int:
 
 # The settings that skills read, in the order the settings line prints them.
 STATUS_KEYS = ("autonomy", "orchestration.review", "orchestration.explore",
-               "writing_style", "code_graph")
+               "writing_style", "code_graph", "commit_go")
 # At most this many lines name a bad value; one more line counts the rest. A settings
 # file is untrusted content, and the brief goes into the session prompt.
 MAX_BAD_SETTING_LINES = 10

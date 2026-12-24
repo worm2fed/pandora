@@ -883,6 +883,105 @@ class TestGateMrOpenedUnderTheBriefedPassHold(JournalTestCase):
         self.assertAccepted()
 
 
+class TestGateMrOpenedReadsTheEndsOfAGo(JournalTestCase):
+    """T022 (#106, FR-028; ADR 0023 B12, B14, B15): `mr-opened` reads every row that ends a
+    go. Its refusal names the ended go and the row."""
+
+    STREAM = "feature/x"
+    HEAD = ("mr-opened in stream 'feature/x' needs, recorded after the last task-done, "
+            "either the newest review-verdict")
+    IN_FORCE = "The go must be in force"
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        for row in (("flow-started", {"request": "x"}), ("task-done", {"task_id": "T001"})):
+            self.raw(*row)
+        self.publish_go()
+
+    def raw(self, etype, data=None, actor="orchestrator@A"):
+        return insert_legacy_row(self.db, self.STREAM, etype, data or {}, actor)
+
+    def publish_go(self):
+        return self.raw("gate-decision", {
+            "gate": "publish", "question": "q", "decision": "publish", "mode": "ask",
+            "raised_by": "user", "source": "dialog"}, "user")
+
+    def assertRefused(self):
+        before = len(self.events(self.STREAM))
+        for force in ((), ("--force", "--force-reason", "x")):
+            with self.subTest(force=bool(force)):
+                proc = self.append_event(self.STREAM, "mr-opened",
+                                         {"url": "https://host.invalid/1"}, *force, rc=GATE)
+                self.assertIn(self.HEAD, proc.stderr)
+                self.assertIn("--force does not waive this", proc.stderr)
+                self.assertEqual(len(self.events(self.STREAM)), before)
+        return proc.stderr
+
+    def assertAccepted(self):
+        self.append_event(self.STREAM, "mr-opened", {"url": "https://host.invalid/1"})
+        self.assertEqual(self.events(self.STREAM)[-1]["type"], "mr-opened")
+
+    def ready(self):
+        self.raw("verify-run", {"commands": [{"cmd": "make test", "exit": 0}],
+                                "outcome": "pass"})
+        self.append_event(self.STREAM, "review-verdict", {"verdict": "ready"})
+
+    def test_a_go_that_ended_with_its_stream_is_refused_and_named(self):
+        for end in ("flow-suspended", "flow-completed", "flow-abandoned", "flow-started"):
+            with self.subTest(end=end):
+                go = self.publish_go()
+                seq = self.raw(end)
+                self.raw("phase-entered", {"phase": "implement"})
+                self.assertIn(
+                    f"the user's publish go (seq {go}) ended at seq {seq} ({end}). "
+                    + self.IN_FORCE, self.assertRefused())
+
+    def test_a_go_that_ended_at_a_no_is_refused_and_named(self):
+        for gate in ("commit", "publish"):
+            with self.subTest(gate=gate):
+                go = self.publish_go()
+                request = self.raw("go-requested", {"gate": gate, "question": "q"})
+                seq = self.raw("reply-witnessed", {
+                    "request": request, "gate": gate, "via": "prompt", "session": "A",
+                }, "hook")
+                self.assertIn(
+                    f"the user's publish go (seq {go}) ended at seq {seq} (a reply to the "
+                    f"{gate} question that was no go). " + self.IN_FORCE,
+                    self.assertRefused())
+
+    def test_a_ready_verdict_opens_it_after_the_go_has_ended(self):
+        self.raw("flow-suspended")
+        self.raw("phase-entered", {"phase": "implement"})
+        self.assertRefused()
+        self.ready()
+        self.assertAccepted()
+
+    def test_pin_a_go_that_ended_at_a_task_done_keeps_the_text(self):
+        self.raw("task-done", {"task_id": "T002"})
+        self.assertNotIn(self.IN_FORCE, self.assertRefused())
+        self.raw("flow-suspended")
+        self.assertNotIn(self.IN_FORCE, self.assertRefused())
+
+    def test_pin_a_task_done_after_the_end_keeps_the_text(self):
+        self.raw("flow-suspended")
+        self.raw("task-done", {"task_id": "T002"})
+        refusal = self.assertRefused()
+        self.assertNotIn(self.IN_FORCE, refusal)
+        self.assertNotIn("ended at", refusal)
+
+    def test_pin_an_mr_opened_ends_no_go(self):
+        self.assertAccepted()
+        self.assertAccepted()
+
+    def test_pin_a_commit_go_opens_no_mr(self):
+        self.raw("task-done", {"task_id": "T002"})
+        self.raw("gate-decision", {
+            "gate": "commit", "question": "q", "decision": "commit", "mode": "ask",
+            "raised_by": "user", "source": "dialog", "scope": "build"}, "user")
+        self.assertRefused()
+
+
 class TestGateMisc(JournalTestCase):
     def setUp(self):
         super().setUp()

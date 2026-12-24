@@ -5043,6 +5043,14 @@ class TestCommandGateReadsNoFile(PreToolUseCase):
         self.assertEqual(list(self.cwd.iterdir()), [])
 
 
+# The rows that close a task: `task-done` needs a passing `verify-run` that names it.
+TASK_DONE_ROWS = (
+    ("verify-run", {"commands": [{"cmd": "make test", "exit": 0}], "outcome": "pass",
+                    "task_ids": ["T001"]}),
+    ("task-done", {"task_id": "T001"}),
+)
+
+
 class ReplyHookCase(CommandGateCase):
     """The recorder against a real journal, with synthetic payloads in the probe's shapes."""
 
@@ -5056,6 +5064,12 @@ class ReplyHookCase(CommandGateCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return self.events()[-1]["seq"]
+
+    def task_done(self):
+        for event, data in TASK_DONE_ROWS:
+            result = journal(self.db, "append", "--stream", self.BRANCH, "--type", event,
+                             "--data", json.dumps(data))
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     @property
     def marker(self):
@@ -5153,6 +5167,7 @@ class TestReplyHook(ReplyHookCase):
                 self.assertEqual((go["data"]["source"], go["data"]["gate"]),
                                  ("prompt", gate))
                 self.assertFalse(self.marker.exists())
+            self.task_done()
 
     def assertConfirmingQuestion(self, context, gate="commit"):
         """SC-018: the line asks for a new go request and one confirming question with
@@ -6841,6 +6856,601 @@ class TestBriefedPassNoOpPins(LeadUmbrellaCase):
                                  (0, "", ""))
         self.assertEqual(tree_of(self.root), before)
         self.assertFalse((self.root / ".claude").exists())
+
+
+class CommitGoCase(LeadV2Case):
+    """#106 (ADR 0023 amendment B): the nested layout, journaled, with two nested
+    repositories on one branch below one settings file, and that branch's stream live in
+    implement. Every go comes from the real recorder and every answer from the real
+    command gate."""
+
+    BRANCH = "feat/1-x"
+    # The project's `commit_go`; None leaves the key out of the settings file.
+    COMMIT_GO = None
+    hooks_dir = None
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.configure()
+        self.second = self.root / "second"
+        self.second.mkdir()
+        init_git_checkout(self.second, self.BRANCH)
+        self.on_branch(self.BRANCH)
+        self.start(self.BRANCH)
+
+    def configure(self, **keys) -> None:
+        if self.COMMIT_GO is not None:
+            keys.setdefault("commit_go", self.COMMIT_GO)
+        self.settings(**{"db": ".claude/shipgate.db", **keys})
+
+    def start(self, stream: str) -> None:
+        self.add(stream, "flow-started", {"request": "x"})
+        self.add(stream, "phase-entered", {
+            "phase": "implement",
+            "skipped": ["workspace", "route-and-map", "explore", "clarify", "design"]})
+
+    def session_env(self, session: str) -> dict:
+        return isolated_env({**journal_env(), "CLAUDE_CODE_SESSION_ID": session})
+
+    def append(self, stream: str, etype: str, data: dict, *args: str, session=SESSION):
+        """`append` from a nested repository, in SESSION's own name."""
+        return subprocess.run(
+            [sys.executable, str(JOURNAL), "--db", str(self.db), "append", "--stream",
+             stream, "--type", etype, "--data", json.dumps(data), *args],
+            capture_output=True, text=True, cwd=str(self.repo),
+            env=self.session_env(session), timeout=60,
+        )
+
+    def add(self, stream: str, etype: str, data: dict, *args: str) -> int:
+        result = self.append(stream, etype, data, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return self.rows(etype, stream)[-1]["seq"]
+
+    def rows(self, etype=None, stream=None) -> list:
+        result = journal(self.db, "log", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [row for row in json.loads(result.stdout)["events"]
+                if etype in (None, row["type"]) and stream in (None, row["stream"])]
+
+    def task_done(self, stream=None) -> None:
+        for etype, data in TASK_DONE_ROWS:
+            self.add(stream or self.BRANCH, etype, data)
+
+    def request(self, gate="commit", stream=None, session=SESSION):
+        return self.append(stream or self.BRANCH, "go-requested",
+                           {"gate": gate, "question": "Commit T003-T005?"},
+                           session=session)
+
+    def hook(self, name: str, session: str, repo=None, **fields):
+        repo = repo or self.repo
+        result = run_hook(name, {"session_id": session, "cwd": str(repo), **fields}, repo,
+                          hooks_dir=self.hooks_dir)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return result
+
+    def answer(self, header: str, answer: str):
+        """The user's click or typed answer, through the recorder: its context line."""
+        result = self.hook("reply", SESSION, hook_event_name="PostToolUse",
+                           tool_name="AskUserQuestion", prompt_id="p-1", tool_use_id="t-1",
+                           **question_payload(header, answer))
+        return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def prompt(self, text: str) -> str:
+        return self.hook("reply", SESSION, hook_event_name="UserPromptSubmit",
+                         prompt_id="p-1", prompt=text).stdout
+
+    def recorded_go(self, gate="commit", stream=None) -> dict:
+        """The go row of a request that the user answers with the gate word."""
+        asked = self.request(gate, stream)
+        self.assertEqual(asked.returncode, 0, asked.stderr)
+        self.assertIn(f"go recorded for {gate}",
+                      self.answer(gate.capitalize(), gate.capitalize()))
+        go = self.rows("gate-decision", stream or self.BRANCH)[-1]
+        self.assertEqual((go["data"]["gate"], go["actor"]), (gate, "user"))
+        return go
+
+    def bash(self, command: str, repo=None, session=SESSION):
+        return self.hook("pre_tool_use", session, repo, tool_name="Bash",
+                         tool_input={"command": command})
+
+    def assertPassed(self, command: str, repo=None, session=SESSION) -> None:
+        self.assertEqual(self.bash(command, repo, session).stdout, "",
+                         f"held: {command!r}")
+
+    def held(self, command: str, gate: str, repo=None) -> str:
+        """The reason of the command gate's hold at GATE."""
+        result = self.bash(command, repo)
+        self.assertTrue(result.stdout, f"passed: {command!r}")
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn(f"held this {gate}", output["permissionDecisionReason"])
+        return output["permissionDecisionReason"]
+
+
+class TestABuildScopeGoThroughTheCommandGate(CommitGoCase):
+    """#106 T005 (FR-003, FR-004, FR-014, SC-003): under `commit_go: build` the go that the
+    recorder writes in implement covers the build's commits, on its own stream only."""
+
+    COMMIT_GO = "build"
+
+    def test_it_passes_a_commit_after_a_task_done(self):
+        go = self.recorded_go()
+        self.assertPassed("git commit -m x")
+        self.task_done()
+        self.assertPassed("git commit -m x")
+        self.assertPassed("git commit -m x", self.second)
+        self.assertEqual(go["data"].get("scope"), "build")
+        self.held("git push", "publish")
+        self.held("git commit -m x && git push", "publish")
+
+    def test_a_review_verdict_ends_it_and_the_hold_names_the_end_row(self):
+        for verdict in ("not-ready", "ready"):
+            with self.subTest(verdict=verdict):
+                go = self.recorded_go()
+                for etype, data in (*TASK_DONE_ROWS, TASK_DONE_ROWS[0]):
+                    self.add(self.BRANCH, etype, data)
+                self.assertPassed("git commit -m x")
+                self.add(self.BRANCH, "review-verdict", {"verdict": verdict})
+                end = self.rows("phase-entered", self.BRANCH)[-1]
+                self.assertEqual(end["data"]["phase"], "review")
+                reason = self.held("git commit -m x", "commit")
+                self.assertIn(f"commit go (seq {go['seq']}) ended at seq {end['seq']} "
+                              "(phase-entered review)", reason)
+                self.assertIn("go-requested", reason)
+                # A fix round returns to implement, and the go stays ended.
+                self.task_done()
+                self.held("git commit -m x", "commit")
+
+    def test_it_does_not_pass_another_streams_commit(self):
+        other = "feat/2-y"
+        self.start(other)
+        self.recorded_go(stream=other)
+        self.task_done(other)
+        self.held("git commit -m x", "commit")
+        self.on_branch(other)
+        self.assertPassed("git commit -m x")
+        self.held("git commit -m x", "commit", self.second)
+
+    def test_a_lead_streams_branch_still_holds(self):
+        """ADR 0053, amendment A1: no go opens a command there."""
+        lead = "chore/lead"
+        self.add(lead, "flow-started", {"request": "lead", "kind": "lead"})
+        self.user_go(lead, "commit")
+        self.on_branch(lead)
+        reason = self.held("git commit -m x", "commit")
+        self.assertIn("a lead stream", reason)
+        self.assertNotIn("go-requested", reason)
+        answer = journal(self.db, "authorize", "--gate", "commit", "--branch", lead,
+                         "--json", cwd=self.repo)
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertEqual(json.loads(answer.stdout)["reason"], "lead-stream")
+
+    def test_with_task_the_go_ends_at_the_task_done(self):
+        """Pin: today's rule stays the default."""
+        self.configure(commit_go="task")
+        go = self.recorded_go()
+        self.assertNotIn("scope", go["data"])
+        self.assertPassed("git commit -m x")
+        self.task_done()
+        self.assertIn("since its last task-done", self.held("git commit -m x", "commit"))
+
+
+class TestNoFileReadTurnsAHoldIntoAPass(CommitGoCase):
+    """#106: the hook passes a command when `authorize` fails or takes more than 5 s. So the
+    read of `commit_go` turns no hold into a pass, however broken a settings or config file is.
+    The hook and `find_sidecar` read the project's settings file before that, as in 0.62.0:
+    `test_the_projects_settings_file` names the forms that they cannot read."""
+
+    # More than 5 s in a parse of the config's headings.
+    HEADING = "## a" + " " * 1500 + "x\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        config = tempfile.TemporaryDirectory()
+        self.addCleanup(config.cleanup)
+        self.config = Path(config.name).resolve()
+        self.env = {"CLAUDE_CONFIG_DIR": str(self.config)}
+        self.project = self.root / ".claude" / "shipgate.json"
+        self.settings_text = self.project.read_text(encoding="utf-8")
+
+    def hook(self, name: str, session: str, repo=None, **fields):
+        repo = repo or self.repo
+        result = run_hook(name, {"session_id": session, "cwd": str(repo), **fields}, repo,
+                          env_extra=self.env)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return result
+
+    def forms(self, path: Path, text: str) -> dict:
+        """Each form that a file at PATH can take, as a function that makes it. TEXT is a
+        content that the file's reader takes."""
+        def write(content):
+            path.write_bytes(content if isinstance(content, bytes)
+                             else content.encode("utf-8"))
+
+        def unreadable():
+            write(text)
+            path.chmod(0)
+
+        padded = text + "\n" * ((1 << 20) + 1)
+        return {
+            "a FIFO with no writer": lambda: os.mkfifo(str(path)),
+            "a directory": path.mkdir,
+            "a symlink loop": lambda: path.symlink_to(path),
+            "invalid UTF-8": lambda: write(b"\xff\xfe" + text.encode("utf-8")),
+            "deep nesting": lambda: write("[" * 200_000),
+            "above the bound": lambda: write(padded),
+            "no read permission": unreadable,
+        }
+
+    def remove(self, path: Path) -> None:
+        if path.is_dir() and not path.is_symlink():
+            path.rmdir()
+        elif os.path.lexists(str(path)):
+            path.unlink()
+
+    def assertEachFormHolds(self, path: Path, text: str, heading: str) -> None:
+        forms = {"the heading": lambda: path.write_text(heading, encoding="utf-8"),
+                 **self.forms(path, text)}
+        for form, make in forms.items():
+            with self.subTest(file=path.name, form=form):
+                self.remove(path)
+                make()
+                self.held("git commit -m x", "commit")
+        self.remove(path)
+
+    def test_the_projects_config(self):
+        self.assertEachFormHolds(self.root / ".claude" / "shipgate.md", "# x\n",
+                                 self.HEADING)
+
+    def test_the_users_config(self):
+        self.assertEachFormHolds(self.config / "shipgate.md", "# x\n", self.HEADING)
+
+    def test_the_users_settings_file(self):
+        self.assertEachFormHolds(self.config / "shipgate.settings.json", "{}",
+                                 json.dumps({"note": self.HEADING}))
+        for text in ('{"n": ' + "1" * 1_000_000 + "}", '{"commit_go": "build"}'):
+            with self.subTest(text=text[:20]):
+                (self.config / "shipgate.settings.json").write_text(text)
+                self.held("git commit -m x", "commit")
+
+    def test_the_projects_settings_file(self):
+        """A file that the hook cannot read as an object names no project: every hook then
+        does nothing, as in 0.62.0."""
+        forms = self.forms(self.project, self.settings_text)
+        holds = {
+            "the heading": lambda: self.configure(note=self.HEADING),
+            "many unknown keys": lambda: self.configure(**{f"k{n}": n
+                                                           for n in range(60_000)}),
+            "above the bound": forms.pop("above the bound"),
+        }
+        for form, make in holds.items():
+            with self.subTest(form=form):
+                make()
+                self.held("git commit -m x", "commit")
+        for form, make in forms.items():
+            with self.subTest(form=form):
+                self.remove(self.project)
+                make()
+                self.assertPassed("git commit -m x")
+        self.remove(self.project)
+
+    def test_the_recorder_writes_the_go(self):
+        for path in (self.root / ".claude" / "shipgate.md", self.config / "shipgate.md"):
+            path.write_text(self.HEADING, encoding="utf-8")
+        before = len(self.rows("gate-decision", self.BRANCH))
+        self.assertEqual(self.request().returncode, 0)
+        self.assertIn("go recorded for commit", self.prompt("commit"))
+        self.assertEqual(len(self.rows("gate-decision", self.BRANCH)), before + 1)
+        self.assertPassed("git commit -m x")
+
+    def test_a_warning_in_another_encoding(self):
+        """The hook decodes the journal's stderr: a byte it cannot decode ends the hook."""
+        self.configure(commit_go="\u00e9\U0001f600")
+        for encoding in ("latin-1", "utf-8", "ascii:surrogateescape"):
+            with self.subTest(encoding=encoding):
+                self.env["PYTHONIOENCODING"] = encoding
+                self.held("git commit -m x", "commit")
+
+
+class TestTheCommandGateRunsNoJournalUnderBuild(StubJournalMixin, CommitGoCase):
+    """#106 T005 (FR-015): where the command gate does nothing today, it starts no journal
+    under `commit_go: build` either. A branch with no stream takes the one `authorize`
+    that finds it."""
+
+    COMMIT_GO = "build"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.hooks_dir = self.plugin / "hooks"
+        self.log = self.plugin / "calls.log"
+
+    def test_a_gated_command_with_no_journal_run(self):
+        sidecar = self.root / ".claude" / "shipgate.json"
+        cases = {
+            "command_gate false": lambda: self.configure(enforce={"command_gate": False}),
+            "db null": lambda: self.configure(db=None),
+            "no settings file": sidecar.unlink,
+        }
+        for label, prepare in cases.items():
+            prepare()
+            for command in GATED:
+                with self.subTest(case=label, command=command):
+                    self.assertPassed(command)
+                    self.assertFalse(self.log.exists(), "the hook started journal.py")
+
+    def test_a_branch_with_no_stream_costs_one_authorize(self):
+        self.on_branch("main")
+        self.assertPassed("git commit -m x")
+        self.assertEqual(self.calls(), [
+            ["--db", str(self.db), "authorize", "--gate", "commit", "--branch", "main",
+             "--json"]])
+
+    def test_a_command_that_is_not_gated_runs_no_journal(self):
+        for command in ("ls -la", "git status", "git log --grep commit"):
+            with self.subTest(command=command):
+                self.assertPassed(command)
+                self.assertFalse(self.log.exists(), "the hook started journal.py")
+
+
+class TestAnUngatedCommandReadsNoFileUnderBuild(CommitGoCase):
+    """#106 T005 (FR-015): in a journaled project the hook loads its own modules for the
+    run log. For a command that is not gated it opens no file of the project and no
+    settings file, and starts no process. With no settings file it opens nothing."""
+
+    COMMIT_GO = "build"
+
+    def opened(self, command: str, env: dict) -> list:
+        driver = audit_driver(("open", "os.listdir", "os.scandir", "subprocess.Popen"))
+        payload = {"session_id": SESSION, "cwd": str(self.repo), "tool_name": "Bash",
+                   "tool_input": {"command": command}}
+        result = subprocess.run(
+            [sys.executable, "-c", driver, str(HOOKS / "pre_tool_use.py")],
+            input=json.dumps(payload), capture_output=True, text=True, cwd=str(self.repo),
+            env=env, timeout=60,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        return result.stderr.splitlines()
+
+    def test_no_file_of_the_project_and_no_settings_file(self):
+        names = {"shipgate.json", "shipgate.settings.json", "settings.schema.json",
+                 "journal.py", "git", os.path.basename(os.path.realpath(sys.executable))}
+        for command in ("ls -la", "git status", "git log --grep commit"):
+            for name, env in audit_envs():
+                with self.subTest(command=command, env=name):
+                    self.assertEqual(
+                        [path for path in self.opened(command, env)
+                         if path.startswith(str(self.root) + os.sep)
+                         or os.path.basename(path) in names], [])
+
+    def test_the_audit_sees_a_gated_command(self):
+        """The control: the same audit names the settings file and git."""
+        self.recorded_go("publish")
+        seen = self.opened("git push", hook_env())
+        self.assertIn(str(self.root / ".claude" / "shipgate.json"), seen)
+        self.assertIn("git", {os.path.basename(path) for path in seen})
+
+    def test_nothing_with_no_settings_file(self):
+        (self.root / ".claude" / "shipgate.json").unlink()
+        for command in ("ls -la", "git status", "git log --grep commit"):
+            for name, env in audit_envs():
+                with self.subTest(command=command, env=name):
+                    self.assertEqual(self.opened(command, env), [])
+
+
+class TestTheInForceRefusalEndToEnd(CommitGoCase):
+    """#106 T019 (FR-017, FR-024, SC-008): the recorder, `append`, the command gate and a
+    refused request together. The settings file does not name `commit_go`."""
+
+    def markers(self) -> list:
+        directory = Path(str(self.db) + ".requests")
+        return sorted(p.name for p in directory.iterdir()) if directory.is_dir() else []
+
+    def assertRefused(self, go: dict, session=SESSION) -> None:
+        before = self.rows()
+        refused = self.request(session=session)
+        self.assertEqual(refused.returncode, 4, refused.stdout + refused.stderr)
+        self.assertEqual(refused.stdout, "")
+        for part in ("already holds the user's commit go", f"seq {go['seq']} ",
+                     go["data"]["question"], "Commit now", "--force",
+                     "`commit_go: commit`"):
+            self.assertIn(part, refused.stderr)
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.markers(), [])
+
+    def run_printed_request(self, reason: str) -> None:
+        """The one go request REASON prints lands when it runs as printed."""
+        [command] = re.findall(r"`(python3 [^`]+ append [^`]+)`", reason)
+        self.assertEqual(self.bash(command).stdout, "", "the net refused the request")
+        before = self.rows()
+        landed = subprocess.run(
+            ["/bin/sh", "-c", command], capture_output=True, text=True,
+            cwd=str(self.repo), env=self.session_env(SESSION), timeout=60,
+        )
+        self.assertEqual(landed.returncode, 0, landed.stderr)
+        [row] = self.rows()[len(before):]
+        self.assertEqual((row["stream"], row["type"], row["data"]["gate"]),
+                         (self.BRANCH, "go-requested", "commit"))
+
+    def test_a_second_request_is_refused_and_the_commit_passes(self):
+        go = self.recorded_go()
+        self.assertRefused(go)
+        self.assertPassed("git commit -m x")
+        # The refusal left no open request, so the user's next words answer nothing.
+        before = self.rows()
+        for text in ("yes", "it can go"):
+            with self.subTest(text=text):
+                self.assertEqual(self.prompt(text), "")
+        self.assertEqual(self.rows(), before)
+
+    def test_after_a_task_done_the_printed_request_lands(self):
+        self.assertRefused(self.recorded_go())
+        self.task_done()
+        self.run_printed_request(self.held("git commit -m x", "commit"))
+        self.assertIn("go recorded for commit", self.answer("Commit", "Commit"))
+        self.assertPassed("git commit -m x")
+        self.assertRefused(self.rows("gate-decision", self.BRANCH)[-1])
+
+    def test_another_session_gets_the_same_refusal(self):
+        go = self.recorded_go()
+        self.assertRefused(go, session="lead-session")
+        self.assertPassed("git commit -m x", session="lead-session")
+        self.assertPassed("git commit -m x")
+
+    def test_a_build_scope_go_refuses_until_the_verdict_ends_it(self):
+        """FR-024 under `build`: the refusal, then the hold, whose request lands."""
+        self.configure(commit_go="build")
+        go = self.recorded_go()
+        self.task_done()
+        self.assertRefused(go)
+        self.assertPassed("git commit -m x")
+        self.add(self.BRANCH, "review-verdict", {"verdict": "not-ready"})
+        self.run_printed_request(self.held("git commit -m x", "commit"))
+
+
+class TestTheRefusalStartsNoNewProcess(StubJournalMixin, CommitGoCase):
+    """#106 T019 (FR-029): the hooks start the processes they started before. The journal
+    beside the hooks logs its arguments and becomes the real one."""
+
+    STUB = StubJournalMixin.STUB.partition("if \"status\"")[0] + (
+        f"os.execv(sys.executable, [sys.executable, {str(JOURNAL)!r}, *sys.argv[1:]])\n")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.hooks_dir = self.plugin / "hooks"
+        self.log = self.plugin / "calls.log"
+
+    def runs(self) -> list:
+        """The journal runs since the last call, each without its `--db PATH`."""
+        calls = self.calls() if self.log.exists() else []
+        self.log.unlink(missing_ok=True)
+        self.assertEqual([call[:2] for call in calls], [["--db", str(self.db)]] * len(calls))
+        return [call[2:] for call in calls]
+
+    AUTHORIZE = ["authorize", "--gate", "commit", "--branch", CommitGoCase.BRANCH, "--json"]
+
+    def test_the_runs_of_each_hook_with_a_go_in_force(self):
+        self.recorded_go()
+        self.assertEqual(self.runs(), [
+            ["reply", "--session", SESSION, "--json"],
+            ["append", "--stream", self.BRANCH, "--batch", "--json"]])
+        self.assertPassed("git commit -m x")
+        self.assertEqual(self.runs(), [self.AUTHORIZE])
+        self.task_done()
+        self.held("git commit -m x", "commit")
+        self.assertEqual(self.runs(), [self.AUTHORIZE])
+
+    def test_the_command_gate_starts_git_and_the_journal_only(self):
+        self.recorded_go()
+        result = subprocess.run(
+            [sys.executable, "-c", audit_driver(("subprocess.Popen",)),
+             str(self.hooks_dir / "pre_tool_use.py")],
+            input=json.dumps({"session_id": SESSION, "cwd": str(self.repo),
+                              "tool_name": "Bash",
+                              "tool_input": {"command": "git commit -m x"}}),
+            capture_output=True, text=True, cwd=str(self.repo), env=hook_env(), timeout=60,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        started = [os.path.basename(path) for path in result.stderr.splitlines()]
+        self.assertEqual(len(started), 2, started)
+        self.assertEqual(started[0], "git")
+
+    def test_a_long_prompt_after_a_refused_request_runs_no_journal(self):
+        """SC-008: the refusal leaves no marker, so the recorder has nothing to read."""
+        self.recorded_go()
+        self.request()
+        self.runs()
+        self.assertEqual(self.prompt("start the next batch right after this one"), "")
+        self.assertEqual(self.runs(), [])
+
+
+class TestOneGoForTwoRepositories(CommitGoCase):
+    """#106 T023 (FR-025 to FR-027, FR-029, SC-013): one stream spans two nested
+    repositories on one branch, and the unchanged hook gives both the same answer."""
+
+    # Each line with the gate that the hook asks for it.
+    LINES = (("git commit -m x", "commit"), ("git push", "publish"),
+             ("git commit -m x && git push", "publish"))
+    MERGE = "git merge origin/main && git push"
+
+    def each(self):
+        for repo in (self.repo, self.second):
+            for command, gate in self.LINES:
+                yield repo, command, gate
+
+    def assertAllPass(self) -> None:
+        for repo in (self.repo, self.second):
+            for command in (*(line for line, _ in self.LINES), self.MERGE):
+                with self.subTest(repo=repo.name, command=command):
+                    self.assertPassed(command, repo)
+
+    def test_a_publish_go_covers_both_after_an_mr_opened(self):
+        self.recorded_go("publish")
+        self.add(self.BRANCH, "mr-opened", {"url": "https://example.com/pr/1"})
+        self.assertAllPass()
+
+    def test_a_declined_commit_request_holds_every_line_in_both(self):
+        """After a "no" to a commit question the push asks again too (FR-027)."""
+        for answered in ("a click", "a typed prompt"):
+            go = self.recorded_go("publish")
+            asked = self.request("commit")
+            self.assertEqual(asked.returncode, 0, asked.stderr)
+            if answered == "a click":
+                self.answer("Commit", "Not yet")
+            else:
+                self.prompt("not yet")
+            witness = self.rows("reply-witnessed", self.BRANCH)[-1]
+            self.assertGreater(witness["seq"], go["seq"])
+            for repo, command, gate in self.each():
+                with self.subTest(answered=answered, repo=repo.name, command=command):
+                    reason = self.held(command, gate, repo)
+                    if gate == "commit":
+                        self.assertIn("one confirming question", reason)
+                    else:
+                        self.assertIn(f"publish go (seq {go['seq']}) ended at seq "
+                                      f"{witness['seq']}", reason)
+                        self.assertIn("a reply to the commit question", reason)
+        self.recorded_go("publish")
+        self.assertAllPass()
+
+    def test_a_suspended_stream_holds_every_line_in_both(self):
+        go = self.recorded_go("publish")
+        end = self.add(self.BRANCH, "flow-suspended", {"reason": "parked"})
+        for repo, command, gate in self.each():
+            with self.subTest(repo=repo.name, command=command):
+                self.assertIn(f"publish go (seq {go['seq']}) ended at seq {end} "
+                              "(flow-suspended)", self.held(command, gate, repo))
+
+    def test_the_no_op_path_gives_no_output(self):
+        """Pin: with no go at all, each state passes what a journaled stream holds."""
+        for repo, command, gate in self.each():
+            with self.subTest(control=command, repo=repo.name):
+                self.held(command, gate, repo)
+        for command in ("ls -la", "git status", "git merge origin/main"):
+            with self.subTest(state="no gated word", command=command):
+                self.assertPassed(command)
+                self.assertPassed(command, self.second)
+        rows = self.rows()
+
+        def branches(*args):
+            for repo in (self.repo, self.second):
+                subprocess.run(["git", "-C", str(repo), "checkout", "-q", *args],
+                               check=True, capture_output=True)
+
+        states = {
+            "command_gate false": lambda: self.configure(enforce={"command_gate": False}),
+            "db null": lambda: self.configure(db=None),
+            "no branch": lambda: (self.configure(), branches("--detach")),
+            "no stream": lambda: branches("-B", "chore/none"),
+            "no settings file": lambda: (
+                branches(self.BRANCH), (self.root / ".claude" / "shipgate.json").unlink()),
+        }
+        for state, prepare in states.items():
+            prepare()
+            before = tree_of(self.root)
+            with self.subTest(state=state):
+                self.assertAllPass()
+                self.assertEqual(tree_of(self.root), before)
+        self.assertEqual(self.rows(), rows)
 
 
 if __name__ == "__main__":

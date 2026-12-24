@@ -150,6 +150,16 @@ RaisedBy = Literal["user", "orchestrator"]
 DecisionSource = Literal["dialog", "shell", "question", "prompt"]
 # The gates a go answers (ADR 0023 §1). A publish go also satisfies the commit gate.
 GoGate = Literal["commit", "publish"]
+# The setting `commit_go` (ADR 0023 amendment B): how much one commit go covers.
+CommitGo = Literal["commit", "task", "build"]
+# What a commit go given now covers: up to the next `task-done`, or the build (B2, B3).
+GoScope = Literal["task", "build"]
+# The key the journal sets on a build-scope go (B4), and its one value. At the commit and
+# publish gates a caller's own value never survives.
+GO_SCOPE_KEY = "scope"
+GO_SCOPE_BUILD = "build"
+# The deviation kinds that end a build-scope go (B2).
+SCOPE_CHANGE_KINDS = ("scope", "plan-change")
 # How a reply reached the recorder: a typed prompt, or a question answer.
 ReplyVia = Literal["prompt", "question"]
 VerifyOutcome = Literal["pass", "fail"]
@@ -466,13 +476,17 @@ class GateDecisionPayload(_GateDecisionKeys, total=False):
     writes ``question`` or ``prompt`` with ``request``, the seq of the go request the
     reply answers (ADR 0023). A row of 0.28.0 may still hold ``witness`` and ``words``
     of its retired read go; no reader takes them. ``stream`` is optional: on a lead
-    stream it names the child stream a relay or a ruling governs (ADR 0054).
+    stream it names the child stream a relay or a ruling governs (ADR 0054). ``scope`` at
+    the commit and publish gates is the journal's own key: ``build`` on a build-scope
+    commit go, absent on every other row (ADR 0023 B4). At any other gate it is the
+    caller's, of any type.
     """
 
     rationale: str
     source: DecisionSource
     request: int
     stream: str
+    scope: Any
 
 
 class _ReviewVerdictKeys(TypedDict):

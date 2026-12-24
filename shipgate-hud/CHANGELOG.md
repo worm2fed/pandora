@@ -2,6 +2,21 @@
 
 All notable changes to the **shipgate-hud** plugin, newest first.
 
+v0.15.2 — the publish gate's text says that the user's approval must be in force, and what ends
+it (shipgate #106).
+
+**Why.** From shipgate 0.63.0 a publish go ends with its work, not only at the stream's next
+`task-done` (shipgate ADR 0023, amendment B). The gate's question and refusal said that an
+approval "recorded after the last `task-done`" is enough. That is now false.
+
+**The change.** The text says that the approval must be still in force. It ends at the stream's
+next `task-done`, when the stream is suspended, finished or started again, and when the user
+answers a later go question with anything but an exact go. Two sentences of the README say the
+same, and HUD ADR 0010 has a dated pointer.
+
+Text only: no decoded shape, no hold and no dialog answer changes. The journal computes
+`publish`, and the HUD reads it as before. The dependency range stays `shipgate >=0.32.0`.
+
 v0.15.1 — the `NotReady` hold names a built-in verdict for a false positive that the built-in
 run found (G1 of shipgate #58's review).
 

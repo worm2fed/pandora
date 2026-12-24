@@ -13,9 +13,13 @@ from .plugin import (
     GATE_QUESTION_PLACEHOLDER,
 )
 from .text import _in_backticks
+from .project import commit_go_setting
 from .store import Event, list_streams, read_events
-from .sessions import _actor_role, request_session
-from .approval import closes_request, commit_authorization, security_review_hold, user_go
+from .sessions import request_session
+from .approval import (
+    closes_request, commit_authorization, commit_go_scope, ended_go_clause, has_role, GoKind,
+    newest_ended_go, security_review_hold, STREAM_ENDS, user_go,
+)
 from .fold import branch_match, fold_stream, is_work_stream, session_stream
 from .lead import _by_stream, _lead_children, _open_go_request
 from .gates import _security_hold_message, _security_hold_sentence
@@ -382,18 +386,27 @@ def _reply_failure_lines(
             "status_command": _journal_command(db_path, "status", "--all")}
 
 
-def _waiting_witness(events: Sequence[Event], gate: str) -> Optional[Event]:
+def _waiting_witness(events: Sequence[Event], gate: GoGate) -> Optional[Event]:
     """The newest witness of a reply that was no exact go at ``gate``, or None (A5).
 
-    It is later than the last ``task-done``, written by the hook, at ``gate`` (or at the
-    publish gate, whose go covers a commit). The caller asks only when no go holds.
+    It is written by the hook, at ``gate`` (or at the publish gate, whose go covers a
+    commit). It is later than the last ``task-done`` or ``STREAM_ENDS`` row, and not older
+    than the row that ended the newest go for ``gate`` (B6): it can be that row. An older
+    witness belongs to an earlier life of the stream, or a later go has answered its
+    question, or the go ended at a newer row, which the hold then names. The caller asks
+    only when no go holds, so this changes the text of a hold and never its verdict.
     """
-    last_task_done = max((e.seq for e in events if e.type == "task-done"), default=0)
+    last_end = max(
+        (e.seq for e in events if e.type == "task-done" or e.type in STREAM_ENDS),
+        default=0,
+    )
+    ended = newest_ended_go(events, gate)
+    first = max(last_end + 1, ended.end.seq if ended is not None else 0)
     gates = ("commit", "publish") if gate == "commit" else (gate,)
     waiting = [
         e for e in events
-        if e.type == "reply-witnessed" and e.seq > last_task_done
-        and _actor_role(e) == "hook" and e.data.get("gate") in gates
+        if e.type == "reply-witnessed" and e.seq >= first
+        and has_role(e.actor, "hook") and e.data.get("gate") in gates
     ]
     return waiting[-1] if waiting else None
 
@@ -404,35 +417,65 @@ AUTHORIZE_SUBAGENT = (
 )
 
 
-def _hold_message(
-    db_path: Path, stream: str, gate: str, witness: Optional[Event]
-) -> str:
-    word = gate
+# What the no-go text gains on a commit in implement under `commit_go: build` (B6).
+_BUILD_GO_SENTENCE = (
+    " One commit go covers every commit of the build until the stream leaves implement or its "
+    "scope changes: ask one question that names the plan's commit groups (\"Commit C1 to "
+    "C7 as the plan lists them?\"), or the task ids of each commit when the plan names no "
+    "groups."
+)
+
+
+def _wanted_go(gate: GoGate, phase: Optional[str], project_dir: Path) -> GoKind:
+    """The kind of go that opens ``gate`` when the user gives it now. It reads the setting
+    ``commit_go`` only where the setting can change the answer."""
+    if gate == "publish":
+        return "publish"
+    if phase != "implement":
+        return "commit"
+    scope = commit_go_scope(commit_go_setting(project_dir), phase)
+    return "build-scope commit" if scope == "build" else "commit"
+
+
+def _witness_hold_message(db_path: Path, stream: str, gate: GoGate) -> str:
+    """The text of a hold where the user's reply was no exact go and waits for its
+    confirming question. The reply can itself have ended a go: "no go in force"."""
     # The digest step before the Publish question (#149), at the publish gate only.
     digest = " " + digest_step(db_path, stream) if gate == "publish" else ""
-    if witness is not None:
-        return (
-            f"shipgate held this {gate}: stream {stream!r} holds no go for the {gate} "
-            "gate since its last task-done. The user's reply to the go request was no "
-            "exact go. Unless it refused, "
-            + _confirm_line(db_path, stream, gate)
-            + "." + digest + " If the user refused or did not confirm, wait for the "
-            "user. Never record the go on their behalf."
-        )
+    return (
+        f"shipgate held this {gate}: stream {stream!r} holds no go in force for the {gate} "
+        "gate. The user's reply to the go request was no exact go. Unless it refused, "
+        + _confirm_line(db_path, stream, gate)
+        + "." + digest + " If the user refused or did not confirm, wait for the "
+        "user. Never record the go on their behalf."
+    )
+
+
+def _no_go_hold_message(
+    db_path: Path, stream: str, wanted: GoKind, ended: Optional[str]
+) -> str:
+    """The text of a hold for want of a go of the kind ``wanted``. ``ended`` names the go
+    that ended (``ended_go_clause``)."""
+    gate: GoGate = "publish" if wanted == "publish" else "commit"
     command = _request_command(db_path, stream, gate, GATE_QUESTION_PLACEHOLDER)
     request = (
         f"record a go request with `{command}`" if command else
         f"record a go-requested {{\"gate\": \"{gate}\", \"question\": \"...\"}} on the "
         "stream"
     )
-    then = f".{digest} Then" if digest else ", then"
+    # The digest step before the Publish question (#149), at the publish gate only.
+    then = f". {digest_step(db_path, stream)} Then" if gate == "publish" else ", then"
+    why = (
+        f"on stream {stream!r}, {ended}" if ended else
+        f"stream {stream!r} holds no go for the {gate} gate since its last task-done"
+    )
     return (
-        f"shipgate held this {gate}: stream {stream!r} holds no go for the {gate} gate "
-        f"since its last task-done. A ready verdict is no go. Ways forward: {request}"
-        f"{then} ask with the header `{word.capitalize()}` and `{word.capitalize()}` as "
-        f"the first option; or let the user type `{word}`. The user may also approve in "
-        f"the shipgate-hud publish dialog or with their own `!` command. Never record "
-        f"the go on their behalf."
+        f"shipgate held this {gate}: {why}. A ready verdict is no go. Ways forward: "
+        f"{request}{then} ask with the header `{gate.capitalize()}` and "
+        f"`{gate.capitalize()}` as the first option; or let the user type `{gate}`."
+        f"{_BUILD_GO_SENTENCE if wanted == 'build-scope commit' else ''} The user may also "
+        f"approve in the shipgate-hud publish dialog or with their own `!` command. Never "
+        f"record the go on their behalf."
     )
 
 
@@ -450,8 +493,8 @@ def _lead_hold_message(stream: str, gate: GoGate) -> str:
 
 
 def authorize(
-    conn: sqlite3.Connection, gate: str, branch: str, db_path: Path,
-    subagent: bool = False,
+    conn: sqlite3.Connection, gate: GoGate, branch: str, db_path: Path,
+    project_dir: Path, subagent: bool = False,
 ) -> Dict[str, Any]:
     """The command gate's answer for a branch (ADR 0023 §14-§16).
 
@@ -465,6 +508,11 @@ def authorize(
     At the publish gate, a stream that records a briefed security pass can also hold for
     its built-in review (ADR 0023 C5): with the go, the hold's name is the reason; with
     no go, the no-go text gains one sentence. With no such hold the answer is 0.60.0's.
+
+    The setting ``commit_go`` of ``project_dir`` changes only the text of a commit hold
+    with the reason ``no-go``, and only that hold reads it. The hook passes the command
+    when this raises (§15), so nothing here may raise on what a row or a settings file
+    holds.
     """
     with_events = _fold_work_streams(conn)
     live = [entry["stream"] for entry, _ in with_events if not entry["terminal"]]
@@ -500,21 +548,22 @@ def authorize(
             "message": f"the user's go for {gate} on {stream} is seq {go['seq']}",
         })
         return answer
-    witness = _waiting_witness(events, gate)
-    message = _hold_message(db_path, stream, gate, witness)
+    if _waiting_witness(events, gate) is not None:
+        reason, question = "witness-waits", CONFIRMING_QUESTION_PLACEHOLDER
+        message = _witness_hold_message(db_path, stream, gate)
+    else:
+        reason, question = "no-go", GATE_QUESTION_PLACEHOLDER
+        message = _no_go_hold_message(
+            db_path, stream, _wanted_go(gate, entry["phase"], project_dir),
+            ended_go_clause(events, gate),
+        )
     if hold is not None:
         message += " " + _security_hold_sentence(hold)
     if subagent:
         message += AUTHORIZE_SUBAGENT
     answer.update({
-        "verdict": "hold",
-        "reason": "witness-waits" if witness is not None else "no-go",
-        "message": message,
+        "verdict": "hold", "reason": reason, "message": message,
         # The go request the message prints, or None (#55).
-        "request_command": _request_command(
-            db_path, stream, gate,
-            CONFIRMING_QUESTION_PLACEHOLDER if witness is not None
-            else GATE_QUESTION_PLACEHOLDER,
-        ),
+        "request_command": _request_command(db_path, stream, gate, question),
     })
     return answer

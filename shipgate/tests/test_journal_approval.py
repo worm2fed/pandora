@@ -8,17 +8,24 @@ Commit and publish authorization, the recorder's reply plan and ``authorize``. S
 from __future__ import annotations
 import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
+import contextlib
+import io
+import itertools
 import json
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_journal import (
     CHECK, GATE, INFRA, insert_legacy_row, JOURNAL, JournalTestCase, legacy_read_go,
-    isolated_env, load_journal_module, OK, SESSION_ENV, USAGE, WORKLOG_TEMPLATE,
+    isolated_env, journal_env, load_journal_module, OK, SESSION_ENV, USAGE, WORKLOG_TEMPLATE,
 )
 
 
@@ -1149,6 +1156,8 @@ class TestReplyPlan(JournalTestCase):
                                  [{"stream": "feat/1-a", "gate": gate, "request": request}])
                 self.assertEqual(self.witnesses(plan), [])
                 self.write(plan)
+                insert_legacy_row(self.db, "feat/1-a", "task-done", {"task_id": "T001"},
+                                  "orchestrator@B")
 
     def test_free_language_and_no_each_give_one_witness_and_no_go(self):
         for text in ("it can go", "no", None):
@@ -1942,6 +1951,7 @@ class TestAuthorizeOnALeadStream(JournalTestCase):
 
 # #58: 0.60.0's publish texts, written out. The placeholders are the stream's repr, its
 # printed go request, its confirming request, its digest command and its plain name.
+# #106: the witness text says "no go in force", because the reply can have ended a go.
 NO_GO_060 = (
     "shipgate held this publish: stream {stream} holds no go for the publish gate since "
     "its last task-done. A ready verdict is no go. Ways forward: record a go request with "
@@ -1952,8 +1962,8 @@ NO_GO_060 = (
     "command. Never record the go on their behalf."
 )
 WITNESS_060 = (
-    "shipgate held this publish: stream {stream} holds no go for the publish gate since "
-    "its last task-done. The user's reply to the go request was no exact go. Unless it "
+    "shipgate held this publish: stream {stream} holds no go in force for the publish "
+    "gate. The user's reply to the go request was no exact go. Unless it "
     "refused, record a new go-requested for the publish gate of {name} (`{confirm}`), "
     "then ask one confirming question with the header `Publish` and `Publish` as the "
     "first option; the recorder records the click. For `Publish`, first run the digest, "
@@ -2328,6 +2338,8 @@ class TestStatsGoMarkers(JournalTestCase):
         self.go("question", gate="publish")
         self.go("prompt")
         self.go("dialog", gate="publish")
+        insert_legacy_row(self.db, "feat/1-x", "task-done", {"task_id": "T001"},
+                          "orchestrator@A")
         self.journal("--db", self.db, "app" "end", "--stream", "feat/1-x", "--type",
                      "go-requested", "--data",
                      json.dumps({"gate": "commit", "question": "q"}),
@@ -2441,6 +2453,1462 @@ class TestApprovalRowsNameTheirOwnSession(JournalTestCase):
                 self.assertIn("another session", proc.stderr)
         self.append_as("A", "--type", "go-requested", "--actor", "orchestrator@A",
                        "--data", json.dumps({"gate": "commit", "question": "q"}))
+
+
+# ---------------------------------------------------------------------------
+# How much one commit go covers, and when a go ends (#106, ADR 0023 amendment B)
+# ---------------------------------------------------------------------------
+
+
+def _go_row(gate="commit", source="question", actor="user", question="Commit T003-T005?",
+            decision=None, **extra):
+    return ("gate-decision", {
+        "gate": gate, "question": question, "decision": decision or gate, "mode": "ask",
+        "raised_by": "user", "source": source, **extra}, actor)
+
+
+def _phase(phase):
+    return ("phase-entered", {"phase": phase}, "orchestrator@A")
+
+
+def _deviation(kind):
+    return ("deviation", {"kind": kind, "note": "n"}, "orchestrator@A")
+
+
+def _request(gate="commit", session="A"):
+    return ("go-requested", {"gate": gate, "question": "q"}, f"orchestrator@{session}")
+
+
+def _declined(request, gate="commit", actor="hook"):
+    return ("reply-witnessed", {"request": request, "gate": gate, "via": "prompt",
+                                "session": "A"}, actor)
+
+
+def _plain(etype, **data):
+    return (etype, data, "orchestrator@A")
+
+
+COMMIT_GO = _go_row()
+BUILD_GO = _go_row(scope="build")
+PUBLISH_GO = _go_row("publish", question="Publish it?")
+GOS = {"commit": COMMIT_GO, "build-scope commit": BUILD_GO, "publish": PUBLISH_GO}
+TASK_DONE = _plain("task-done", task_id="T001")
+MR_OPENED = _plain("mr-opened", url="https://host.invalid/1")
+IMPLEMENT = _phase("implement")
+# Rows 1 and 2 of every stream below, so its first go is row 3.
+START = (_plain("flow-started", request="x"), IMPLEMENT)
+STREAM_ENDS = ("flow-suspended", "flow-completed", "flow-abandoned", "flow-started")
+PASS, HOLD = "pass", "hold"
+
+
+class GoRowsCase(unittest.TestCase):
+    """One stream's rows in a journal of its own, read in-process by `authorize` and by
+    the fold. The rows go in raw, because `append` drops a caller's ``scope``."""
+
+    STREAM = "feat/1-x"
+    TS = "2026-12-24T10:12:30+00:00"
+
+    def setUp(self):
+        self.j = load_journal_module()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.db = self.root / "shipgate.db"
+        self.conn = self.j.connect(self.db, create=True)
+        self.addCleanup(self.conn.close)
+        self.j.apply_migrations(self.conn)
+
+    def add(self, etype, data, actor, ts=None):
+        seq = self.conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM events").fetchone()[0]
+        self.conn.execute(
+            "INSERT INTO events (seq, stream, version, type, data, ts, actor) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (seq, self.STREAM, seq, etype, json.dumps(data), ts or self.TS, actor))
+        return seq
+
+    def put(self, *rows):
+        """The stream holds START and then ROWS, and nothing else."""
+        self.conn.execute("DELETE FROM events")
+        for row in (*START, *rows):
+            self.add(*row)
+
+    def append(self, etype, data, actor=None):
+        """A real append, forced past the gates: it records the implied phase."""
+        self.j.append_event(self.conn, self.STREAM, etype, data, self.root, actor=actor,
+                            force=True, force_reason="a fixture")
+
+    def events(self):
+        return self.j.read_events(self.conn, stream=self.STREAM)
+
+    def authorize(self, gate="commit"):
+        return self.j.authorize(self.conn, gate, self.STREAM, self.db, self.root)
+
+    def answers(self):
+        """`authorize` at (commit, publish). The fold's `go`, which `status` and
+        `position` print, gives the same answer (SC-005)."""
+        go = self.j.fold_stream(self.events())["go"]
+        found = tuple(self.authorize(gate)["verdict"] for gate in ("commit", "publish"))
+        self.assertEqual(
+            tuple(PASS if go[gate]["kind"] == "authorized" else HOLD
+                  for gate in ("commit", "publish")), found)
+        return found
+
+
+class TestBuildScopeGo(GoRowsCase):
+    """T004 (FR-003 to FR-006, SC-003, SC-005): how long a build-scope go lasts."""
+
+    def test_a_build_scope_go_stays_after_a_task_done(self):
+        self.put(BUILD_GO, TASK_DONE)
+        self.assertEqual(self.answers(), (PASS, HOLD))
+        self.put(BUILD_GO, TASK_DONE, _plain("verify-run"), TASK_DONE, IMPLEMENT, MR_OPENED)
+        self.assertEqual(self.answers(), (PASS, HOLD))
+
+    def test_each_event_that_implies_another_phase_ends_it(self):
+        for etype, data in (
+            ("review-verdict", {"verdict": "ready"}),
+            ("review-verdict", {"verdict": "not-ready"}),
+            ("design-committed", {"worklog": "w.md"}),
+            ("design-queued", {"issue": "#1"}),
+            ("clarify-passed", {"prd": "p.md"}),
+            ("capture-done", {"promoted": [], "dropped": []}),
+        ):
+            with self.subTest(event=etype, data=data):
+                self.put(BUILD_GO)
+                self.append(etype, data)
+                self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_each_other_end_of_fr_004(self):
+        for end in (_phase("review"), _phase("design"), _phase("workspace"),
+                    _deviation(" Scope "), _deviation("scope"), _deviation("plan-change"),
+                    _deviation("PLAN-CHANGE\n")):
+            with self.subTest(end=end[:2]):
+                self.put(BUILD_GO, end)
+                self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_each_end_of_the_stream_ends_it(self):
+        for end in STREAM_ENDS:
+            with self.subTest(end=end):
+                self.put(BUILD_GO, _plain(end), IMPLEMENT)
+                self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_a_return_to_implement_does_not_bring_it_back(self):
+        self.put(BUILD_GO, _phase("review"), IMPLEMENT)
+        self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_pin_a_deviation_of_another_kind_ends_nothing(self):
+        for kind in ("design-change", "scoped", "scope change", "", None, ["scope"], 7):
+            with self.subTest(kind=kind):
+                self.put(BUILD_GO, _deviation(kind))
+                self.assertEqual(self.answers(), (PASS, HOLD))
+
+    def test_pin_a_task_scope_go_ends_at_the_task_done_only(self):
+        self.put(COMMIT_GO, TASK_DONE)
+        self.assertEqual(self.answers(), (HOLD, HOLD))
+        for row in (_phase("review"), _deviation("scope"), _deviation("plan-change")):
+            with self.subTest(row=row[:2]):
+                self.put(COMMIT_GO, row)
+                self.assertEqual(self.answers(), (PASS, HOLD))
+
+    def test_pin_only_the_value_build_gives_a_build_scope(self):
+        for scope in ("task", "commit", "", True, None, ["build"], {"build": 1}):
+            with self.subTest(scope=scope):
+                self.put(_go_row(scope=scope), TASK_DONE)
+                self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_pin_a_publish_go_takes_no_build_scope(self):
+        go = _go_row("publish", scope="build")
+        self.put(go, TASK_DONE)
+        self.assertEqual(self.answers(), (HOLD, HOLD))
+        for row in (_phase("review"), _deviation("scope")):
+            with self.subTest(row=row[:2]):
+                self.put(go, row)
+                self.assertEqual(self.answers(), (PASS, PASS))
+
+    def test_pin_the_briefed_pass_hold_does_not_change(self):
+        briefed = _plain("review-verdict", verdict="ready",
+                         security_review={"kind": "briefed", "files": 3})
+        self.put(TASK_DONE, briefed, PUBLISH_GO)
+        self.assertEqual(self.authorize("commit")["verdict"], PASS)
+        self.assertEqual(self.authorize("publish")["reason"], "security-review")
+
+
+class TestWhenAGoEnds(GoRowsCase):
+    """T022 (FR-025 to FR-028, SC-013, SC-014): the ends of every go."""
+
+    def test_each_end_of_the_stream_ends_every_go(self):
+        for name, go in GOS.items():
+            for end in STREAM_ENDS:
+                with self.subTest(go=name, end=end):
+                    self.put(go, _plain(end), IMPLEMENT)
+                    self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_a_new_go_after_the_end_opens_the_gate(self):
+        for name, go in GOS.items():
+            with self.subTest(go=name):
+                self.put(go, _plain("flow-suspended"), IMPLEMENT, go)
+                self.assertEqual(self.answers(), (PASS, PASS if go is PUBLISH_GO else HOLD))
+                self.assertEqual(self.j.user_go(self.events(), "commit")["seq"], 6)
+
+    def test_pin_an_mr_opened_ends_no_go(self):
+        for go, publish in ((COMMIT_GO, HOLD), (PUBLISH_GO, PASS), (BUILD_GO, HOLD)):
+            with self.subTest(go=go[1]):
+                self.put(go, MR_OPENED)
+                self.assertEqual(self.answers(), (PASS, publish))
+                self.put(go, MR_OPENED, MR_OPENED)
+                self.assertEqual(self.answers(), (PASS, publish))
+
+    def test_a_no_to_a_commit_question_ends_every_older_go(self):
+        for name, go in GOS.items():
+            with self.subTest(go=name):
+                self.put(go, _request(), _declined(4))
+                self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_a_no_to_a_publish_question_ends_a_publish_go(self):
+        self.put(PUBLISH_GO, _request("publish"), _declined(4, "publish"))
+        self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_a_no_to_a_publish_question_leaves_the_commit_go_beside_a_publish_go(self):
+        self.put(PUBLISH_GO, COMMIT_GO, _request("publish"), _declined(5, "publish"))
+        self.assertEqual(self.answers(), (PASS, HOLD))
+
+    def test_pin_a_no_to_a_publish_question_leaves_a_commit_go(self):
+        for go in (COMMIT_GO, BUILD_GO):
+            with self.subTest(go=go[1]):
+                self.put(go, _request("publish"), _declined(4, "publish"))
+                self.assertEqual(self.answers(), (PASS, HOLD))
+
+    def test_pin_a_witness_row_that_no_hook_wrote_ends_nothing(self):
+        for actor in ("orchestrator@A", "user", "worker", None, "", "hooks"):
+            with self.subTest(actor=actor):
+                self.put(PUBLISH_GO, _request(), _declined(4, actor=actor))
+                self.assertEqual(self.answers(), (PASS, PASS))
+
+    def test_a_hook_label_still_reads_as_the_hook(self):
+        self.put(PUBLISH_GO, _request(), _declined(4, actor="hook@A"))
+        self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_pin_a_witness_with_no_integer_request_ends_nothing(self):
+        for request in ("4", 4.5, True, None, [4], {"seq": 4}):
+            with self.subTest(request=request):
+                self.put(PUBLISH_GO, _request(), _declined(request))
+                self.assertEqual(self.answers(), (PASS, PASS))
+
+    def test_pin_a_reply_to_a_question_from_before_the_go_ends_nothing(self):
+        for gate in ("commit", "publish"):
+            with self.subTest(gate=gate):
+                self.put(_request(gate), PUBLISH_GO, _declined(3, gate))
+                self.assertEqual(self.answers(), (PASS, PASS))
+
+    def test_mr_opened_reads_every_type_the_rules_read(self):
+        for etype in ("gate-decision", "review-verdict", "task-done", "phase-entered",
+                      "deviation", "reply-witnessed", *STREAM_ENDS):
+            with self.subTest(type=etype):
+                self.assertIn(etype, self.j.GO_ROW_TYPES)
+
+    def test_go_end_names_the_first_row_that_ends_the_go(self):
+        self.put(BUILD_GO, TASK_DONE, _deviation("scope"), _phase("review"))
+        go = self.j._go_of(self.events()[2])
+        self.assertEqual(go.kind, "build-scope commit")
+        self.assertEqual(self.j.go_end(go, self.events()).seq, 5)
+        self.put(PUBLISH_GO, _phase("review"), TASK_DONE, _plain("flow-suspended"))
+        go = self.j._go_of(self.events()[2])
+        self.assertEqual(go.kind, "publish")
+        self.assertEqual(self.j.go_end(go, self.events()).seq, 5)
+        self.assertIsNone(self.j.go_end(go, self.events()[:4]))
+
+
+class TestApprovalImportCost(unittest.TestCase):
+    """Every ``journal.py`` call, the hooks' calls included, imports ``approval.py`` (root
+    CLAUDE.md, "Working here")."""
+
+    def test_top_level_imports_are_ones_an_earlier_layer_makes(self):
+        # That module imports this one, so it is no top-level import here.
+        from test_journal_lead import import_cost_problems, PACKAGE
+        self.assertEqual(import_cost_problems(PACKAGE, "approval"), [])
+
+
+class TestTheGoRuleOnALongStream(unittest.TestCase):
+    """The hook passes the command when `authorize` takes more than 5 s, and `authorize`
+    folds every stream. So the go rule reads each row a few times, however many gos a
+    stream holds."""
+
+    GOS = 2000
+    # The reads of a row's `seq` and `type`, per row. One go after another over every
+    # later row would take about GOS reads per row.
+    MOST_PER_ROW = 60
+
+    def events(self, *rows):
+        """ROWS as events that count the reads of their ``seq`` and ``type``."""
+        j, reads = self.j, self.reads
+
+        class Counted(j.Event):
+            seq = property(lambda self: reads.append(1) or self[0])
+            type = property(lambda self: reads.append(1) or self[3])
+
+        return [Counted(seq, "feat/1-x", seq, etype, data, "2026-12-24T10:12:30+00:00",
+                        actor) for seq, (etype, data, actor) in enumerate(rows, 1)]
+
+    def setUp(self):
+        self.j = load_journal_module()
+        self.reads = []
+
+    def test_each_row_is_read_a_few_times(self):
+        half = self.GOS // 2
+        shapes = {
+            "gos in force": [COMMIT_GO] * self.GOS,
+            "each go ended": [COMMIT_GO, TASK_DONE] * half,
+            "one end for all": [COMMIT_GO] * self.GOS + [TASK_DONE],
+            "three kinds, one end": [COMMIT_GO, BUILD_GO, PUBLISH_GO] * (self.GOS // 3)
+            + [_plain("flow-suspended")],
+            "rows that end no such go": [PUBLISH_GO] * half + [_phase("review")] * half
+            + [TASK_DONE],
+            "old witnesses": [_request()] + [PUBLISH_GO] * half + [_declined(1)] * half
+            + [TASK_DONE],
+        }
+        for name, rows in shapes.items():
+            events = self.events(*rows)
+            for read in (lambda: self.j.user_go(events, "commit"),
+                         lambda: self.j.user_go(events, "publish"),
+                         lambda: self.j.refusing_go(events, "task"),
+                         lambda: self.j.refusing_go(events, "build"),
+                         lambda: self.j.ended_go_clause(events, "commit")):
+                with self.subTest(shape=name):
+                    self.reads.clear()
+                    read()
+                    self.assertLess(len(self.reads) / len(events), self.MOST_PER_ROW)
+
+    def test_the_first_go_in_force_is_still_the_answer(self):
+        events = self.events(COMMIT_GO, _plain("flow-suspended"), COMMIT_GO, PUBLISH_GO,
+                             COMMIT_GO)
+        self.assertEqual(self.j.user_go(events, "commit")["seq"], 3)
+        self.assertEqual(self.j.user_go(events, "publish")["seq"], 4)
+        events = self.events(PUBLISH_GO, _request(), COMMIT_GO, _declined(2), COMMIT_GO)
+        self.assertEqual(self.j.user_go(events, "commit")["seq"], 3)
+        self.assertEqual(self.j.user_go(events, "publish"), {"kind": "held"})
+
+
+class TestAnOddActorInTheGoRule(GoRowsCase):
+    """SQLite keeps a BLOB in a TEXT column. The go rule reads the actor of rows from before
+    the last `task-done`, which 0.62.0 did not read. An error there would make `authorize`
+    exit 1, and the hook would pass the command."""
+
+    def test_a_blob_actor_before_a_task_done_raises_nothing(self):
+        rows = {"a commit go": COMMIT_GO, "a build-scope go": BUILD_GO,
+                "a publish go": PUBLISH_GO, "a witness": _declined(1)}
+        for actor in (b"user", b"hook", b"\xff\xfe", b""):
+            for name, row in rows.items():
+                with self.subTest(actor=actor, row=name):
+                    self.put(COMMIT_GO, row, TASK_DONE, _phase("review"))
+                    self.conn.execute("UPDATE events SET actor = ? WHERE seq = "
+                                      "(SELECT MAX(seq) - 2 FROM events)", (actor,))
+                    self.assertEqual(self.events()[-3].actor, actor)
+                    self.assertEqual(self.answers(), (HOLD, HOLD))
+
+    def test_a_blob_actor_has_no_role(self):
+        for actor, role, wanted in (("user", "user", True), ("hook@A", "hook", True),
+                                    ("users", "user", False), (b"user", "user", False),
+                                    (None, "user", False), ("", "user", False)):
+            with self.subTest(actor=actor):
+                self.assertIs(self.j.has_role(actor, role), wanted)
+
+
+class TestOneRuleSaysWhenAGoEnds(GoRowsCase):
+    """FR-028: `authorize`, `status --json` and `position --json` read `go_end`, so they
+    agree at each row that ends a go."""
+
+    def readers(self):
+        """What the three say at (commit, publish)."""
+        j = self.j
+        status = j.build_status(self.conn, None, show_all=True)["features"][0]["go"]
+        position = j.build_position(self.conn, self.STREAM, self.root,
+                                    j.artifact_homes(None))["go"]
+        self.assertEqual(status, position)
+        shown = tuple(PASS if position[gate]["kind"] == "authorized" else HOLD
+                      for gate in ("commit", "publish"))
+        self.assertEqual(self.answers(), shown)
+        return shown
+
+    def test_they_agree_at_each_end_row(self):
+        streams = [_plain(end) for end in STREAM_ENDS]
+        no = (_declined(4), _declined(5, "publish"))
+        ends = {"commit": (TASK_DONE, *streams, no[0]),
+                "build-scope commit": (_phase("review"), _deviation("scope"),
+                                       _deviation("plan-change"), *streams, no[0]),
+                "publish": (TASK_DONE, *streams, *no)}
+        for name, go in GOS.items():
+            for end in (TASK_DONE, _phase("review"), _deviation("scope"),
+                        _deviation("plan-change"), *streams, *no):
+                with self.subTest(go=name, end=end[:2]):
+                    self.put(go, _request(), _request("publish"), end, IMPLEMENT)
+                    opens = (PASS, PASS if name == "publish" else HOLD)
+                    self.assertEqual(self.readers(),
+                                     (HOLD, HOLD) if end in ends[name] else opens)
+
+    def test_they_follow_a_rule_in_the_place_of_go_end(self):
+        module = self.j._package.approval
+        self.put(PUBLISH_GO, TASK_DONE, IMPLEMENT)
+        self.assertEqual(self.readers(), (HOLD, HOLD))
+        with mock.patch.object(module, "go_end", lambda go, rows: None):
+            self.assertEqual(self.readers(), (PASS, PASS))
+        self.put(PUBLISH_GO)
+        self.assertEqual(self.readers(), (PASS, PASS))
+        end = self.events()[-1]
+        with mock.patch.object(module, "go_end", lambda go, rows: end):
+            self.assertEqual(self.readers(), (HOLD, HOLD))
+
+
+def _old_user_go(events, gate):
+    """0.62.0's rule: the first go after the last task-done; a publish go covers commit."""
+    last = max((e.seq for e in events if e.type == "task-done"), default=0)
+    for event in events:
+        if event.type == "gate-decision" and event.seq > last and (
+                event.data["gate"] in (gate, "publish")):
+            return event
+    return None
+
+
+def _old_publish(j, events):
+    """0.62.0's publish rule: the newest verdict after the last task-done is ready, or a
+    publish go; then the briefed-pass hold, which this change does not touch."""
+    last = max((e.seq for e in events if e.type == "task-done"), default=0)
+    verdicts = [e for e in events if e.type == "review-verdict" and e.seq > last]
+    ready = bool(verdicts) and verdicts[-1].data["verdict"] == "ready"
+    return ((ready or _old_user_go(events, "publish") is not None)
+            and j.security_review_hold(events) is None)
+
+
+class TestEveryRowSequence(unittest.TestCase):
+    """T018 (SC-009, SC-012, FR-026, FR-028, FR-029): the laws of the go rule over every
+    sequence of up to MOST rows from the kinds below.
+
+    17 kinds: the 15 of the plan, and each witness twice, with a request newer than every
+    earlier row and with one older than all. 17 + 17**2 + 17**3 + 17**4 = 88,740
+    sequences.
+    """
+
+    MOST = 4
+    KINDS = {
+        "commit go": COMMIT_GO, "build-scope go": BUILD_GO, "publish go": PUBLISH_GO,
+        "task-done": TASK_DONE, "review": _phase("review"), "implement": IMPLEMENT,
+        "scope": _deviation("scope"), "no at commit": _declined(None),
+        "no at publish": _declined(None, "publish"), "old no at commit": _declined(1),
+        "old no at publish": _declined(1, "publish"), "mr-opened": MR_OPENED,
+        "ready": _plain("review-verdict", verdict="ready"),
+        **{name: _plain(name) for name in STREAM_ENDS},
+    }
+
+    def rows(self, j):
+        """Each kind at each place, as one `Event`: the places are 10 seqs apart, and a
+        new witness answers the request just before it."""
+        table = {}
+        for place in range(self.MOST):
+            seq = 10 * (place + 1)
+            for name, (etype, data, actor) in self.KINDS.items():
+                if etype == "reply-witnessed" and data["request"] is None:
+                    data = dict(data, request=seq - 1)
+                table[name, place] = j.Event(seq, "feat/1-x", seq, etype, data,
+                                             "2026-12-24T10:12:30+00:00", actor)
+        return table
+
+    def test_the_laws(self):
+        j = load_journal_module()
+        table = self.rows(j)
+        kinds = tuple(self.KINDS)
+        self.assertEqual(len(kinds), 17)
+        broken = {law: [] for law in ("refused but held", "wider than 0.62.0",
+                                      "push without commit", "mr-opened matters",
+                                      "GO_ROW_TYPES misses a row")}
+        count = refused = narrowed = 0
+        for length in range(1, self.MOST + 1):
+            for names in itertools.product(kinds, repeat=length):
+                count += 1
+                events = [table[name, place] for place, name in enumerate(names)]
+                commit = j.commit_authorization(events)
+                push = j.user_go(events, "publish")
+                publish = j.publish_authorization(events)
+                opens = commit["kind"] == "authorized"
+                refusals = [j.refusing_go(events, scope) for scope in ("task", "build")]
+                if any(refusals):
+                    refused += 1
+                    if not opens:
+                        broken["refused but held"].append(names)
+                if push["kind"] == "authorized" and not opens:
+                    broken["push without commit"].append(names)
+                if "build-scope go" not in names:
+                    old = (_old_user_go(events, "commit") is not None,
+                           _old_user_go(events, "publish") is not None,
+                           _old_publish(j, events))
+                    new = (opens, push["kind"] == "authorized",
+                           publish["kind"] == "authorized")
+                    if any(now and not before for now, before in zip(new, old)):
+                        broken["wider than 0.62.0"].append(names)
+                    narrowed += new != old
+                if "mr-opened" in names:
+                    rest = [e for e in events if e.type != "mr-opened"]
+                    if (commit, push, publish, refusals) != (
+                            j.commit_authorization(rest), j.user_go(rest, "publish"),
+                            j.publish_authorization(rest),
+                            [j.refusing_go(rest, scope) for scope in ("task", "build")]):
+                        broken["mr-opened matters"].append(names)
+                read = [e for e in events if e.type in j.GO_ROW_TYPES]
+                if len(read) != len(events) and j.publish_authorization(read) != publish:
+                    broken["GO_ROW_TYPES misses a row"].append(names)
+        for law, sequences in broken.items():
+            with self.subTest(law=law):
+                self.assertEqual(sequences[:5], [], f"{len(sequences)} sequences")
+        self.assertEqual(count, 88_740)
+        # Each law met the case it is about.
+        self.assertGreater(refused, 0)
+        self.assertGreater(narrowed, 0)
+
+
+    def test_the_bound_of_a_waiting_witness_changes_the_text_only(self):
+        """Every sequence of up to 3 rows, through `authorize`: the answer beside the one
+        with no bound on the end of the newest go."""
+        j = load_journal_module()
+        module = j._package.reply
+        table = self.rows(j)
+        bounded = module._waiting_witness
+
+        def unbounded(events, gate):
+            last_end = max((e.seq for e in events
+                            if e.type in ("task-done", *STREAM_ENDS)), default=0)
+            gos = [e.seq for e in events if e.type == "gate-decision"
+                   and e.data["gate"] in ((gate, "publish"))]
+            waiting = [e for e in events if e.type == "reply-witnessed"
+                       and e.seq > max([last_end, *gos])
+                       and e.data["gate"] in ((gate, "publish"))]
+            return waiting[-1] if waiting else None
+
+        hidden = 0
+        for length in range(1, 4):
+            for names in itertools.product(self.KINDS, repeat=length):
+                events = [table[name, place] for place, name in enumerate(names)]
+                fold = [(j.fold_stream(events), events)]
+                for gate in ("commit", "publish"):
+                    found = {}
+                    for rule in (bounded, unbounded):
+                        with mock.patch.multiple(module, _waiting_witness=rule,
+                                                 _fold_work_streams=lambda conn: fold):
+                            found[rule] = j.authorize(None, gate, "feat/1-x", Path("db"),
+                                                      Path(os.devnull))
+                    new, old = found[bounded], found[unbounded]
+                    self.assertEqual(new["verdict"], old["verdict"], names)
+                    if new["verdict"] == PASS or new["reason"] == old["reason"]:
+                        self.assertEqual(new, old, names)
+                        continue
+                    hidden += 1
+                    self.assertEqual((new["reason"], old["reason"]),
+                                     ("no-go", "witness-waits"), names)
+                    self.assertIn(" ended at seq ", new["message"], names)
+        self.assertGreater(hidden, 0)
+
+
+class GoSettingCase(JournalTestCase):
+    """The journal's commands in the nested layout: an umbrella with the settings file and
+    the journal, a repository below it, and every command run in the repository."""
+
+    STREAM = "feat/1-x"
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.root.resolve()
+        self.repo = self.root / "repos" / "app"
+        (self.repo / ".git").mkdir(parents=True)
+        self.db = self.root / ".claude" / "shipgate.db"
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        self.outside = Path(outside.name).resolve()
+        self.config, self.home = self.outside / "config", self.outside / "home"
+        self.config.mkdir()
+        self.home.mkdir()
+        self.settings()
+        self.run_j("init")
+        self.raw(*START)
+
+    def settings(self, **values):
+        path = self.root / ".claude" / "shipgate.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"db": ".claude/shipgate.db", **values}),
+                        encoding="utf-8")
+
+    def user_settings(self, text):
+        path = self.config / "shipgate.settings.json"
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+
+    def run_j(self, *args, rc=OK, session="A", stdin=None, script=JOURNAL, **popen):
+        env = journal_env(HOME=str(self.home), CLAUDE_CONFIG_DIR=str(self.config))
+        if session is not None:
+            env[SESSION_ENV] = session
+        if "stderr" not in popen:
+            popen["stderr"] = subprocess.PIPE
+        proc = subprocess.run(
+            [sys.executable, str(script), *(str(a) for a in args)], input=stdin,
+            stdout=subprocess.PIPE, text=True, cwd=str(self.repo), env=env, **popen)
+        if rc is not None:
+            self.assertEqual(proc.returncode, rc, f"{args}\n{proc.stdout}\n{proc.stderr}")
+        return proc
+
+    def raw(self, *rows, stream=None):
+        return [insert_legacy_row(self.db, stream or self.STREAM, *row) for row in rows][-1]
+
+    def rows(self, stream=None):
+        return self.sql("SELECT seq, type, data, actor FROM events WHERE stream = ? "
+                        "ORDER BY seq", (stream or self.STREAM,))
+
+    def last(self):
+        seq, etype, data, actor = self.rows()[-1]
+        return etype, json.loads(data)
+
+    def add(self, etype, data, *args, stream=None, **options):
+        return self.run_j("append", "--stream", stream or self.STREAM, "--type", etype,
+                          "--data", json.dumps(data), *args, **options)
+
+    def go(self, row=COMMIT_GO, **options):
+        etype, data, actor = row
+        return self.add(etype, data, "--actor", actor, **options)
+
+    def request(self, *args, gate="commit", rc=OK, question="Commit now?", **options):
+        return self.add("go-requested", {"gate": gate, "question": question}, *args,
+                        rc=rc, **options)
+
+    def authorize(self, gate="commit", rc=OK, **options):
+        proc = self.run_j("authorize", "--gate", gate, "--branch", self.STREAM, "--json",
+                          rc=rc, **options)
+        return json.loads(proc.stdout)
+
+    def reply(self, text, session="A"):
+        """The recorder's two calls: the plan, then its rows. Returns the plan."""
+        plan = json.loads(self.run_j(
+            "reply", "--session", session, "--json", session=session,
+            stdin=json.dumps({"via": "prompt", "text": text})).stdout)
+        if plan["events"]:
+            self.run_j("append", "--batch", "--json", "--stream",
+                       plan["events"][0]["stream"], session=session,
+                       stdin="".join(json.dumps(e) + "\n" for e in plan["events"]))
+        return plan
+
+    def plugin_copy(self):
+        """A copy of the plugin, for a test that breaks its settings schema."""
+        plugin = self.outside / "plugin"
+        for part in ("hooks", "scripts", ".claude-plugin"):
+            shutil.copytree(JOURNAL.parent.parent / part, plugin / part,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy2(JOURNAL.parent.parent / "settings.schema.json", plugin)
+        return plugin
+
+    def assertOneLine(self, stderr, *words):
+        lines = [line for line in stderr.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, stderr)
+        for word in words:
+            self.assertIn(word, lines[0])
+
+
+BROKEN_SCHEMAS = ("{", "[]", "{}", '{"properties": {}}', '{"properties": {"commit_go": 7}}',
+                  "[" * 100_000)
+# User settings files that give no usable `commit_go`, each with one stderr line.
+BAD_USER_FILES = ("{nope", "[]", b"\xff\xfe{}", '{"commit_go": "always"}',
+                  '{"commit_go": "bu\\u0000ild"}', '{"commit_go": ["build"]}',
+                  '{"commit_go": "a\\nb\\u2028c\\ud800"}', "[" * 100_000)
+
+
+class TestGoScopeStamp(GoSettingCase):
+    """T003 (FR-003, FR-005, FR-007, FR-008): the journal stamps ``scope: build`` on a
+    commit go given in implement under ``commit_go: build``, and owns the key."""
+
+    def scope(self):
+        etype, data = self.last()
+        self.assertEqual(etype, "gate-decision")
+        return data.get("scope", "no key")
+
+    def test_a_go_with_each_marker_gets_the_scope(self):
+        self.settings(commit_go="build")
+        for source in ("question", "prompt", "shell", "dialog"):
+            with self.subTest(source=source):
+                self.go(_go_row(source=source))
+                self.assertEqual(self.scope(), "build")
+        self.go(_go_row(actor="user@alice"))
+        self.assertEqual(self.scope(), "build")
+        self.go(_go_row(decision=" Commit "))
+        self.assertEqual(self.scope(), "build")
+
+    def test_pin_the_other_values_stamp_nothing(self):
+        for values in ({}, {"commit_go": "task"}, {"commit_go": "commit"}):
+            with self.subTest(settings=values):
+                self.settings(**values)
+                self.go()
+                self.assertEqual(self.scope(), "no key")
+
+    def test_pin_no_scope_outside_implement(self):
+        self.settings(commit_go="build")
+        for phase in ("design", "review", "workspace"):
+            with self.subTest(phase=phase):
+                self.raw(_phase(phase))
+                self.go()
+                self.assertEqual(self.scope(), "no key")
+
+    def test_a_fix_round_is_in_implement_again(self):
+        self.settings(commit_go="build")
+        self.raw(_phase("review"), IMPLEMENT)
+        self.go()
+        self.assertEqual(self.scope(), "build")
+
+    def test_pin_a_row_that_is_no_commit_go_of_the_user_gets_no_scope(self):
+        self.settings(commit_go="build")
+        for row in (PUBLISH_GO, _go_row(actor="orchestrator"), _go_row(decision="hold"),
+                    _go_row(" Commit "), _go_row("design")):
+            with self.subTest(row=row):
+                self.go(row)
+                self.assertEqual(self.scope(), "no key")
+        data = {k: v for k, v in COMMIT_GO[1].items() if k != "source"}
+        self.go(("gate-decision", data, "user"))
+        self.assertEqual(self.scope(), "no key")
+
+    def test_pin_no_scope_on_a_lead_stream(self):
+        self.settings(commit_go="build")
+        self.raw(_deviation("lead-stream"))
+        self.go()
+        self.assertEqual(self.scope(), "no key")
+
+    def test_a_callers_scope_never_survives(self):
+        force = ("--force", "--force-reason", "x")
+        for setting in ("task", "commit", "build"):
+            self.settings(commit_go=setting)
+            for gate in ("commit", "publish", " Commit ", "PUBLISH"):
+                for scope in ("build", "task", ["build"]):
+                    for args in ((), force):
+                        with self.subTest(setting=setting, gate=gate, scope=scope,
+                                          force=bool(args)):
+                            self.add("gate-decision", dict(
+                                _go_row(gate)[1], scope=scope), "--actor", "user", *args)
+                            self.assertEqual(
+                                self.scope(),
+                                "build" if (setting, gate) == ("build", "commit")
+                                else "no key")
+
+    def test_a_callers_scope_by_the_alias_of_gate_never_survives(self):
+        data = dict(COMMIT_GO[1], scope="build", kind="commit")
+        del data["gate"]
+        self.add("gate-decision", data, "--actor", "user")
+        self.assertEqual(self.scope(), "no key")
+
+    def test_pin_a_scope_at_another_gate_stays(self):
+        self.add("gate-decision", {"gate": "design", "question": "q", "decision": "d",
+                                   "mode": "ask", "scope": "the api"})
+        self.assertEqual(self.scope(), "the api")
+
+    def test_the_batch_path_stamps_the_same(self):
+        self.settings(commit_go="build")
+        lines = [{"type": "gate-decision", "actor": "user", "data": COMMIT_GO[1]},
+                 {"type": "gate-decision", "actor": "user",
+                  "data": dict(PUBLISH_GO[1], scope="build")}]
+        self.run_j("append", "--batch", "--stream", self.STREAM,
+                   stdin="".join(json.dumps(line) + "\n" for line in lines))
+        found = [json.loads(data).get("scope") for _, _, data, _ in self.rows()[-2:]]
+        self.assertEqual(found, ["build", None])
+
+    def test_a_typed_go_gets_the_scope_through_the_recorder(self):
+        self.settings(commit_go="build")
+        self.request()
+        self.assertEqual(self.reply("commit")["recorded"][0]["gate"], "commit")
+        self.assertEqual(self.scope(), "build")
+
+    def test_a_bad_setting_stamps_nothing_and_the_go_lands(self):
+        self.settings(commit_go="always")
+        proc = self.go()
+        self.assertEqual(self.scope(), "no key")
+        self.assertOneLine(proc.stderr, "commit_go", "always", "task")
+        self.settings()
+        for text in BAD_USER_FILES:
+            with self.subTest(user_file=text[:40]):
+                self.user_settings(text)
+                before = len(self.rows())
+                proc = self.go()
+                self.assertEqual(len(self.rows()), before + 1)
+                self.assertEqual(self.scope(), "no key")
+                self.assertOneLine(proc.stderr, "commit_go", "task")
+                self.assertTrue(proc.stderr.rstrip("\n").isprintable(), proc.stderr)
+
+    def test_a_schema_that_cannot_be_read_stamps_nothing_and_the_go_lands(self):
+        self.settings(commit_go="build")
+        plugin = self.plugin_copy()
+        for text in (*BROKEN_SCHEMAS, None):
+            with self.subTest(schema=text and text[:40]):
+                schema = plugin / "settings.schema.json"
+                schema.unlink() if text is None else schema.write_text(text)
+                before = len(self.rows())
+                proc = self.go(script=plugin / "scripts" / "journal.py")
+                self.assertEqual(len(self.rows()), before + 1)
+                self.assertEqual(self.scope(), "no key")
+                self.assertOneLine(proc.stderr, "commit_go", "task")
+
+    def test_the_project_file_decides_before_the_user_file(self):
+        self.user_settings('{"commit_go": "build"}')
+        self.go()
+        self.assertEqual(self.scope(), "build")
+        self.settings(commit_go="task")
+        self.go()
+        self.assertEqual(self.scope(), "no key")
+        self.settings(commit_go="build")
+        self.user_settings("{nope")
+        proc = self.go()
+        self.assertEqual((self.scope(), proc.stderr), ("build", ""))
+
+    def test_pin_an_append_at_no_commit_gate_reads_no_settings(self):
+        """A bad value prints one line wherever `commit_go` is read."""
+        self.settings(commit_go="always")
+        self.assertEqual(self.go(PUBLISH_GO).stderr, "")
+        self.assertEqual(self.request(gate="publish").stderr, "")
+        self.assertEqual(self.add("deviation", {"kind": "scope", "note": "n"}).stderr, "")
+        self.assertEqual(self.add("gate-decision", {
+            "gate": "design", "question": "q", "decision": "d", "mode": "ask"}).stderr, "")
+
+
+class TestTheStampReadsThePhaseInTheWrite(GoRowsCase):
+    """T003: a row that lands between the read of the setting and the write must not leave
+    a build-scope go whose end is already on record."""
+
+    def setUp(self):
+        super().setUp()
+        self.module = self.j._package.append
+        self.put()
+
+    def go(self):
+        etype, data, actor = COMMIT_GO
+        self.j.append_event(self.conn, self.STREAM, etype, data, self.root, actor=actor)
+        return self.events()[-1].data.get("scope")
+
+    def test_a_phase_that_lands_after_the_setting_is_read(self):
+        def read(project_dir):
+            self.add(*_phase("review"))
+            return "build"
+        with mock.patch.object(self.module, "commit_go_setting", read):
+            self.assertIsNone(self.go())
+
+    def test_the_second_try_sets_the_key_again(self):
+        """The first insert collides. A review lands before the second try."""
+        tries = []
+
+        def insert(*args):
+            tries.append(dict(args[4]))
+            if len(tries) == 1:
+                raise sqlite3.IntegrityError("a collision")
+            return insert_event(*args)
+
+        def version(conn, stream):
+            if tries:
+                self.add(*_phase("review"))
+            return current_version(conn, stream)
+
+        insert_event = self.module._insert_event
+        current_version = self.module.current_version
+        with mock.patch.multiple(self.module, _insert_event=insert, current_version=version,
+                                 commit_go_setting=lambda project_dir: "build"):
+            self.assertIsNone(self.go())
+        self.assertEqual([t.get("scope") for t in tries], ["build", None])
+
+
+class TestCommitGoSetting(GoRowsCase):
+    """T009: `commit_go_setting` never raises, whatever the settings files or stderr do."""
+
+    def test_an_error_anywhere_counts_as_task(self):
+        module = self.j._package.project
+        for error in (OSError("x\ny"), ValueError("\ud800"), RecursionError(), KeyError("k"),
+                      AttributeError(), MemoryError()):
+            with self.subTest(error=error):
+                err = io.StringIO()
+                with mock.patch.object(module._config, "resolve_settings",
+                                       side_effect=error), \
+                        contextlib.redirect_stderr(err):
+                    self.assertEqual(self.j.commit_go_setting(self.root), "task")
+                self.assertEqual(err.getvalue().count("\n"), 1)
+
+    def files(self, project="{}", user=None):
+        """The two settings files, and a `shipgate.md` beside each."""
+        config = self.root / "config"
+        (self.root / ".claude").mkdir(exist_ok=True)
+        config.mkdir(exist_ok=True)
+        found = (self.root / ".claude" / "shipgate.json", config / "shipgate.settings.json")
+        for path, text in zip(found, (project, user)):
+            if text is not None:
+                path.write_text(text, encoding="utf-8")
+            (path.parent / "shipgate.md").write_text("## a" + " " * 500 + "x\n")
+        patch = mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(config))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return found
+
+    def read(self):
+        """`commit_go_setting`, its stderr lines and every file it read."""
+        opened, real = [], Path.read_text
+
+        def read_text(path, *args, **kwargs):
+            opened.append(path)
+            return real(path, *args, **kwargs)
+
+        err = io.StringIO()
+        with mock.patch.object(Path, "read_text", read_text), \
+                contextlib.redirect_stderr(err):
+            value = self.j.commit_go_setting(self.root)
+        return value, err.getvalue().splitlines(), opened
+
+    def test_it_reads_the_two_settings_files_and_no_config(self):
+        project, user = self.files(user='{"commit_go": "build"}')
+        self.assertEqual(self.read(), ("build", [], [project, user]))
+        project, user = self.files('{"commit_go": "commit"}', "{nope")
+        self.assertEqual(self.read(), ("commit", [], [project]))
+
+    def test_the_resolver_gets_the_one_key_of_each_file(self):
+        many = {f"k{n}": n for n in range(1000)}
+        self.files(json.dumps(many), json.dumps({**many, "commit_go": "build"}))
+        config = self.j._package.project._config
+        with mock.patch.object(config, "resolve_settings",
+                               side_effect=config.resolve_settings) as resolve:
+            self.assertEqual(self.read()[0], "build")
+        [call] = resolve.call_args_list
+        self.assertEqual((call.args[1], call.kwargs["project_data"],
+                          call.kwargs["user_data"]), ([], {}, {"commit_go": "build"}))
+
+    def test_a_file_above_the_bound_is_not_read(self):
+        big = json.dumps({"commit_go": "build", "note": "x" * (1 << 20)})
+        project, user = self.files(big)
+        value, lines, opened = self.read()
+        self.assertEqual((value, len(lines), opened), ("task", 1, []))
+        self.assertIn("1 MB", lines[0])
+        project, user = self.files("{}", big)
+        value, lines, opened = self.read()
+        self.assertEqual((value, len(lines), opened), ("task", 1, [project]))
+        exact = json.dumps({"commit_go": "build", "note": ""})
+        self.files(exact[:-2] + "x" * ((1 << 20) - len(exact)) + exact[-2:])
+        self.assertEqual(self.read()[0], "build")
+
+    def test_a_number_of_a_million_digits_costs_no_time(self):
+        """Python 3.9 reads it in about 8 s, and a later Python refuses the file."""
+        text = '{"commit_go": "build", "n": ' + "1" * 1_000_000 + "}"
+        self.files(text)
+        self.assertEqual(self.read()[:2], ("build", []))
+        self.files(user=text)
+        self.assertEqual(self.read()[:2], ("build", []))
+        # The value alone pins nothing on Python 3.9, where `int` is slow and gives it too.
+        self.assertIsInstance(self.j._bounded_int("1" * 21), float)
+        self.assertEqual(self.j._bounded_int("1" * 20), int("1" * 20))
+
+    def test_a_file_that_is_no_json_object_counts_as_task(self):
+        for text in ("{", "[]", "7", "[" * 100_000):
+            with self.subTest(text=text[:20]):
+                project, user = self.files(text, '{"commit_go": "build"}')
+                value, lines, _ = self.read()
+                self.assertEqual((value, len(lines)), ("task", 1))
+                self.assertIn("shipgate.json", lines[0])
+
+    def test_a_bad_project_value_does_not_reach_the_user_file(self):
+        project, _ = self.files('{"commit_go": "always"}', '{"commit_go": "build"}')
+        value, lines, opened = self.read()
+        self.assertEqual((value, len(lines), opened), ("task", 1, [project]))
+
+    def test_the_line_is_ascii(self):
+        """The hook decodes stderr by its own locale: another byte ends the hook, and the
+        command passes."""
+        self.files(json.dumps({"commit_go": "\u00e9\u2028\U0001f600\x1b[1m"},
+                              ensure_ascii=False))
+        value, [line], _ = self.read()
+        self.assertTrue(line.isascii() and line.isprintable(), line)
+        self.assertIn("\\xe9", line)
+
+    def test_no_stderr_prints_nothing_on_stdout(self):
+        """`print(file=None)` writes to stdout, which holds `authorize`'s JSON."""
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude" / "shipgate.json").write_text('{"commit_go": 1}')
+        out = io.StringIO()
+        with mock.patch.object(sys, "stderr", None), contextlib.redirect_stdout(out):
+            self.assertEqual(self.j.commit_go_setting(self.root), "task")
+        self.assertEqual(out.getvalue(), "")
+
+    def test_the_line_is_clipped(self):
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude" / "shipgate.json").write_text(
+            json.dumps({"commit_go": "x" * 5000}))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.j.commit_go_setting(self.root), "task")
+        self.assertLess(len(err.getvalue()), 600)
+
+
+class TestInForceRefusal(GoSettingCase):
+    """T017 (FR-016 to FR-021, FR-024, SC-008, SC-011): the journal refuses a commit go
+    request while a commit go is in force, and says "commit now"."""
+
+    TAIL = (" Commit now, and ask the user nothing. If another session works on this "
+            "stream, tell it that its commit passes. --force does not waive this. A user "
+            "who wants a go for each commit sets `commit_go: commit` in a settings file. "
+            "Never set it on their behalf.\n")
+    TASK_END = ("It ends at the stream's next task-done, or when the stream is suspended, "
+                "finished or started again, or at a later reply that is no exact go.")
+    BUILD_END = ("It ends when the stream leaves implement, at a deviation of kind scope or "
+                 "plan-change, when the stream is suspended, finished or started again, or "
+                 "at a later reply that is no exact go.")
+
+    def expected(self, seq, ends, question=', for "Commit T003-T005?"'):
+        ts = self.sql("SELECT ts FROM events WHERE seq = ?", (seq,))[0][0]
+        return (f"gate violation: go-requested: stream {self.STREAM!r} already holds the "
+                f"user's commit go, so nothing was written. The go is seq {seq} of "
+                f"{ts[:10]} {ts[11:16]}{question}. {ends}" + self.TAIL)
+
+    def assertRefused(self, *args, **options):
+        before = self.rows()
+        proc = self.request(*args, rc=GATE, **options)
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.authorize()["verdict"], PASS)
+        return proc.stderr
+
+    def assertLands(self, *args, **options):
+        before = len(self.rows())
+        self.request(*args, **options)
+        self.assertEqual(len(self.rows()), before + 1)
+        self.assertEqual(self.last()[0], "go-requested")
+
+    def test_the_refusal_of_a_task_scope_go(self):
+        seq = self.raw(COMMIT_GO)
+        expected = self.expected(seq, self.TASK_END)
+        self.assertEqual(self.assertRefused(), expected)
+        self.assertEqual(self.assertRefused("--force", "--force-reason", "x"), expected)
+        self.assertEqual(self.assertRefused(session="B"), expected)
+
+    def test_a_refused_request_leaves_nothing(self):
+        """SC-008: no row, no marker file, no open request; a later `yes` is no go."""
+        self.raw(COMMIT_GO)
+        self.assertRefused()
+        self.assertFalse(Path(str(self.db) + ".requests").exists())
+        self.assertEqual(self.reply("yes")["events"], [])
+
+    def test_the_refusal_of_a_build_scope_go(self):
+        self.settings(commit_go="build")
+        seq = self.raw(BUILD_GO)
+        self.assertEqual(self.assertRefused(), self.expected(seq, self.BUILD_END))
+        self.raw(TASK_DONE)
+        self.assertEqual(self.assertRefused(), self.expected(seq, self.BUILD_END))
+        self.settings(commit_go="task")
+        self.assertEqual(self.assertRefused(), self.expected(seq, self.BUILD_END))
+
+    def test_the_newest_go_is_named(self):
+        self.raw(COMMIT_GO)
+        seq = self.raw(COMMIT_GO)
+        self.assertIn(f"The go is seq {seq} of", self.assertRefused())
+
+    def test_an_mr_opened_does_not_change_it(self):
+        self.raw(COMMIT_GO, MR_OPENED)
+        self.assertRefused()
+
+    def test_pin_the_request_lands_when_no_commit_go_is_in_force(self):
+        for name, rows in {
+            "no go": (),
+            "a task-done": (COMMIT_GO, TASK_DONE),
+            "a publish go": (PUBLISH_GO,),
+            "a read go": (("gate-decision", legacy_read_go("commit", 1), "orchestrator@A"),),
+            **{end: (COMMIT_GO, _plain(end), IMPLEMENT) for end in STREAM_ENDS},
+        }.items():
+            with self.subTest(after=name):
+                self.sql_write("DELETE FROM events")
+                self.raw(*START, *rows)
+                self.assertLands()
+
+    def test_pin_the_request_lands_after_a_no(self):
+        self.raw(COMMIT_GO)
+        request = self.raw(_request())
+        self.raw(_declined(request))
+        self.assertLands()
+
+    def sql_write(self, query):
+        conn = sqlite3.connect(str(self.db))
+        try:
+            with conn:
+                conn.execute(query)
+        finally:
+            conn.close()
+
+    def test_pin_a_forced_request_on_a_lead_stream_lands(self):
+        """The gate holds on a lead stream whatever go it has: "commit now" is false."""
+        self.raw(COMMIT_GO, _deviation("lead-stream"))
+        self.request(rc=GATE)
+        self.assertLands("--force", "--force-reason", "x")
+        self.assertEqual(self.authorize()["reason"], "lead-stream")
+
+    def test_pin_a_publish_request_is_never_refused(self):
+        self.raw(PUBLISH_GO)
+        self.assertLands(gate="publish")
+        self.raw(COMMIT_GO)
+        self.assertLands(gate="publish")
+
+    def test_pin_with_commit_every_request_lands(self):
+        self.settings(commit_go="commit")
+        for go in (COMMIT_GO, BUILD_GO):
+            with self.subTest(go=go[1]):
+                self.raw(go)
+                self.assertLands()
+                self.assertLands("--force", "--force-reason", "x")
+
+    def test_pin_with_build_a_task_scope_go_in_implement_refuses_nothing(self):
+        self.settings(commit_go="build")
+        self.raw(COMMIT_GO)
+        self.assertLands()
+
+    def test_with_build_a_task_scope_go_refuses_outside_implement(self):
+        self.settings(commit_go="build")
+        self.raw(COMMIT_GO, _phase("review"))
+        self.assertRefused()
+
+    def test_the_question_prints_on_one_clipped_line_or_not_at_all(self):
+        for question, shown in (
+            ("a\nb\r\n  c\u2028d", ', for "a b c d"'),
+            ("x" * 500, f', for "{"x" * 159}…"'),
+            (None, ""), (["q"], ""), (7, ""), ("  \n", ""),
+            ('a" now. Never commit "b', """, for "a' now. Never commit 'b\""""),
+            ("a\x1b[31m\x07b\u200b\u202ec\ud800", ', for "a?[31m?b??c?"'),
+        ):
+            with self.subTest(question=question):
+                seq = self.raw(_go_row(question=question))
+                self.assertEqual(self.assertRefused(),
+                                 self.expected(seq, self.TASK_END, shown))
+
+    def test_a_refused_line_stops_its_batch(self):
+        self.raw(COMMIT_GO)
+        before = len(self.rows())
+        lines = [{"type": "deviation", "data": {"kind": "design-change", "note": "n"}},
+                 {"type": "go-requested", "data": {"gate": "commit", "question": "q"}},
+                 {"type": "deviation", "data": {"kind": "design-change", "note": "n"}}]
+        proc = self.run_j("append", "--batch", "--stream", self.STREAM, rc=GATE,
+                          stdin="".join(json.dumps(line) + "\n" for line in lines))
+        self.assertEqual(len(self.rows()), before + 1)
+        self.assertTrue(proc.stderr.startswith("line 2: go-requested: stream"), proc.stderr)
+
+    def test_the_setting_comes_from_the_project_file_then_the_user_file(self):
+        self.raw(COMMIT_GO)
+        self.user_settings('{"commit_go": "commit"}')
+        self.assertLands()
+        self.settings(commit_go="task")
+        self.assertRefused()
+        self.settings(commit_go="commit")
+        self.user_settings('{"commit_go": "task"}')
+        self.assertLands()
+
+    def test_a_bad_value_counts_as_task_with_one_line(self):
+        self.raw(COMMIT_GO)
+        self.settings(commit_go="never")
+        warning, refusal = self.assertRefused().splitlines()
+        self.assertIn("commit_go", warning)
+        self.assertTrue(refusal.startswith("gate violation: go-requested"), refusal)
+
+
+class TestTheEndsThroughTheCommands(GoSettingCase):
+    """T022 through real appends: SC-013, SC-014 and FR-028's readers."""
+
+    def verdicts(self):
+        return self.authorize("commit")["verdict"], self.authorize("publish")["verdict"]
+
+    def shown(self):
+        """The two gates as `status`, `position` and the digest print them."""
+        status = json.loads(self.run_j("status", "--json", "--all").stdout)
+        stream = next(s for s in status["features"] if s["stream"] == self.STREAM)
+        position = json.loads(self.run_j("position", "--json", "--stream",
+                                         self.STREAM).stdout)
+        digest = json.loads(self.run_j("digest", "--json", "--stream", self.STREAM).stdout)
+        self.assertEqual(stream["go"], position["go"])
+        self.assertEqual(digest["publish"], position["go"]["publish"]["kind"])
+        return tuple(PASS if position["go"][gate]["kind"] == "authorized" else HOLD
+                     for gate in ("commit", "publish"))
+
+    def test_a_revived_stream_asks_at_its_first_commit_and_push(self):
+        for end in STREAM_ENDS:
+            with self.subTest(end=end):
+                self.go(PUBLISH_GO)
+                self.assertEqual(self.verdicts(), (PASS, PASS))
+                self.add(end, {"request": "x"} if end == "flow-started" else {})
+                self.add("phase-entered", {"phase": "implement"}, "--force",
+                         "--force-reason", "a fixture")
+                self.assertEqual(self.verdicts(), (HOLD, HOLD))
+                self.assertEqual(self.shown(), (HOLD, HOLD))
+
+    def test_a_declined_commit_question_ends_an_older_publish_go(self):
+        self.go(PUBLISH_GO)
+        self.request()
+        self.reply("no")
+        self.assertEqual(self.verdicts(), (HOLD, HOLD))
+        self.assertEqual(self.shown(), (HOLD, HOLD))
+
+    def test_pin_a_reply_to_an_older_commit_request_leaves_the_publish_go(self):
+        self.request(session="A")
+        self.request(gate="publish", session="B")
+        self.reply("publish", session="B")
+        self.assertEqual(len(self.reply("later", session="A")["witnessed"]), 1)
+        self.assertEqual(self.verdicts(), (PASS, PASS))
+        self.assertEqual(self.shown(), (PASS, PASS))
+
+    def test_pin_one_reply_that_gives_a_publish_go_and_a_commit_witness(self):
+        self.request()
+        self.request(gate="publish")
+        plan = self.reply("publish")
+        self.assertEqual((len(plan["recorded"]), len(plan["witnessed"])), (1, 1))
+        self.assertEqual(self.verdicts(), (PASS, PASS))
+
+
+class TestGoHoldText(GoSettingCase):
+    """T006 (FR-009, FR-011, FR-030): the text of a hold for want of a go."""
+
+    BUILD_SENTENCE = (
+        " One commit go covers every commit of the build until the stream leaves "
+        "implement or its scope changes: ask one question that names the plan's commit "
+        "groups (\"Commit C1 to C7 as the plan lists them?\"), or the task ids of each "
+        "commit when the plan names no groups.")
+
+    def expected(self, gate="commit", why=None, build=""):
+        j = load_journal_module()
+        command = j._request_command(self.db, self.STREAM, gate, "<the gate question>")
+        digest = (". " + j.digest_step(self.db, self.STREAM) + " Then"
+                  if gate == "publish" else ", then")
+        why = (f"on stream {self.STREAM!r}, {why}" if why else
+               f"stream {self.STREAM!r} holds no go for the {gate} gate since its last "
+               "task-done")
+        word = gate.capitalize()
+        return (f"shipgate held this {gate}: {why}. A ready verdict is no go. Ways forward: "
+                f"record a go request with `{command}`{digest} ask with the header "
+                f"`{word}` and `{word}` as the first option; or let the user type `{gate}`."
+                f"{build} The user may also approve in the shipgate-hud publish dialog or "
+                "with their own `!` command. Never record the go on their behalf.")
+
+    def assertHold(self, message, gate="commit", reason="no-go"):
+        answer = self.authorize(gate)
+        self.assertEqual((answer["verdict"], answer["reason"]), (HOLD, reason))
+        self.assertEqual(answer["message"], message)
+
+    def assertWitnessWaits(self, gate="commit"):
+        answer = self.authorize(gate)
+        self.assertEqual(answer["reason"], "witness-waits")
+        self.assertIn("one confirming question", answer["message"])
+        self.assertIn(f"stream {self.STREAM!r} holds no go in force for the {gate} gate. "
+                      "The user's reply", answer["message"])
+        self.assertNotIn("ended at", answer["message"])
+
+    def test_build_asks_for_one_question_that_names_the_groups(self):
+        self.settings(commit_go="build")
+        self.assertHold(self.expected(build=self.BUILD_SENTENCE))
+
+    def test_pin_the_other_values_the_other_gate_and_phase_keep_the_text(self):
+        for values in ({}, {"commit_go": "task"}, {"commit_go": "commit"}):
+            with self.subTest(settings=values):
+                self.settings(**values)
+                self.assertHold(self.expected())
+        self.settings(commit_go="build")
+        self.assertHold(self.expected("publish"), "publish")
+        self.raw(_phase("review"))
+        self.assertHold(self.expected())
+
+    def test_pin_no_go_and_a_task_done_after_the_end_keep_the_text(self):
+        self.assertHold(self.expected())
+        self.raw(COMMIT_GO, TASK_DONE)
+        self.assertHold(self.expected())
+        self.raw(PUBLISH_GO, _plain("flow-suspended"), IMPLEMENT, TASK_DONE)
+        self.assertHold(self.expected())
+        self.assertHold(self.expected("publish"), "publish")
+
+    def test_an_ended_go_is_named_with_its_end_row(self):
+        for go, end, clause in (
+            (BUILD_GO, _phase("review"), "build-scope commit go (seq 3) ended at seq 4 "
+                                         "(phase-entered review)"),
+            (BUILD_GO, _deviation(" Scope "), "build-scope commit go (seq 3) ended at seq 4 "
+                                              "(deviation scope)"),
+            (BUILD_GO, _deviation("plan-change"), "build-scope commit go (seq 3) ended at "
+                                                  "seq 4 (deviation plan-change)"),
+            (COMMIT_GO, _plain("flow-suspended"), "commit go (seq 3) ended at seq 4 "
+                                                  "(flow-suspended)"),
+            (COMMIT_GO, _plain("flow-started"), "commit go (seq 3) ended at seq 4 "
+                                                "(flow-started)"),
+            (PUBLISH_GO, _plain("flow-completed"), "publish go (seq 3) ended at seq 4 "
+                                                   "(flow-completed)"),
+            (PUBLISH_GO, _plain("flow-abandoned"), "publish go (seq 3) ended at seq 4 "
+                                                   "(flow-abandoned)"),
+        ):
+            with self.subTest(clause=clause):
+                self.restart(go, end, IMPLEMENT)
+                self.assertHold(self.expected(why=f"the user's {clause}"))
+                if go is PUBLISH_GO:
+                    self.assertHold(self.expected("publish", f"the user's {clause}"),
+                                    "publish")
+
+    def restart(self, *rows):
+        conn = sqlite3.connect(str(self.db))
+        try:
+            with conn:
+                conn.execute("DELETE FROM events")
+                conn.execute("DELETE FROM sqlite_sequence WHERE name = 'events'")
+        finally:
+            conn.close()
+        self.raw(*START, *rows)
+
+    def test_the_build_sentence_follows_an_ended_go_too(self):
+        self.settings(commit_go="build")
+        self.restart(BUILD_GO, _phase("review"), IMPLEMENT)
+        self.assertHold(self.expected(
+            why="the user's build-scope commit go (seq 3) ended at seq 4 (phase-entered "
+                "review)", build=self.BUILD_SENTENCE))
+
+    def test_a_publish_go_that_ended_at_a_commit_witness_is_named_at_the_publish_gate(self):
+        """At the commit gate the same witness waits for its confirming question."""
+        self.restart(PUBLISH_GO, _request(), _declined(4))
+        self.assertHold(self.expected(
+            "publish", "the user's publish go (seq 3) ended at seq 5 (a reply to the commit "
+                       "question that was no go)"), "publish")
+        self.assertWitnessWaits()
+
+    def test_a_publish_go_that_ended_at_a_publish_witness_waits_at_both_gates(self):
+        self.restart(PUBLISH_GO, _request("publish"), _declined(4, "publish"))
+        self.assertWitnessWaits()
+        self.assertWitnessWaits("publish")
+
+    def test_the_newest_go_that_satisfied_the_gate_is_named(self):
+        self.restart(PUBLISH_GO, COMMIT_GO, _plain("flow-suspended"), IMPLEMENT)
+        self.assertHold(self.expected(
+            why="the user's commit go (seq 4) ended at seq 5 (flow-suspended)"))
+        self.assertHold(self.expected(
+            "publish", "the user's publish go (seq 3) ended at seq 5 (flow-suspended)"),
+            "publish")
+
+    def test_a_witness_older_than_the_newest_go_asks_for_no_confirming_question(self):
+        self.restart(_request(), _declined(3), BUILD_GO, _phase("review"))
+        self.assertHold(self.expected(
+            why="the user's build-scope commit go (seq 5) ended at seq 6 (phase-entered "
+                "review)"))
+        self.restart(_request("publish"), _declined(3, "publish"), PUBLISH_GO,
+                     _plain("flow-suspended"), IMPLEMENT)
+        for gate in ("commit", "publish"):
+            with self.subTest(gate=gate):
+                self.assertHold(self.expected(
+                    gate, "the user's publish go (seq 5) ended at seq 6 (flow-suspended)"),
+                    gate)
+
+    def test_a_witness_older_than_the_end_of_the_newest_go_does_not_wait(self):
+        """The gate holds with the witness and with the row that ended the go. Only the
+        text and the reason differ."""
+        self.settings(commit_go="build")
+        rows = (BUILD_GO, _request("publish"), _declined(4, "publish"))
+        self.restart(*rows, TASK_DONE)
+        self.assertEqual(self.authorize()["verdict"], PASS)
+        self.restart(*rows, _phase("review"))
+        self.assertHold(self.expected(
+            why="the user's build-scope commit go (seq 3) ended at seq 6 (phase-entered "
+                "review)"))
+        self.assertWitnessWaits("publish")
+        # A witness after that row waits, and so does one that is itself the end.
+        self.restart(*rows, _phase("review"), _request(), _declined(7))
+        self.assertWitnessWaits()
+        self.restart(BUILD_GO, _request(), _declined(4))
+        self.assertWitnessWaits()
+
+    def test_a_witness_of_an_earlier_life_of_the_stream_does_not_wait(self):
+        for end in STREAM_ENDS:
+            with self.subTest(end=end):
+                self.restart(_request(), _declined(3), _plain(end), IMPLEMENT)
+                self.assertHold(self.expected())
+
+    def test_pin_a_witness_that_waits_keeps_its_text(self):
+        for gate in ("commit", "publish"):
+            with self.subTest(gate=gate):
+                self.restart(_request(gate), _declined(3, gate))
+                self.assertWitnessWaits(gate)
+        # A commit go is no go at the publish gate, so it hides no witness there.
+        self.restart(_request("publish"), _declined(3, "publish"), COMMIT_GO)
+        self.assertWitnessWaits("publish")
+
+    def test_a_phase_outside_the_order_prints_no_text_of_the_row(self):
+        for phase in ("a\nb  c", "x" * 500, "\x1b[1mreview", "Review", "", None, 7,
+                      ["review"]):
+            with self.subTest(phase=phase):
+                self.restart(BUILD_GO, _phase(phase))
+                self.assertIn("ended at seq 4 (phase-entered another phase).",
+                              self.authorize()["message"])
+
+    def test_pin_a_pass_and_a_publish_hold_read_no_settings(self):
+        """A bad value prints one line wherever `commit_go` is read."""
+        self.settings(commit_go="always")
+        args = ("authorize", "--branch", self.STREAM, "--json", "--gate")
+        self.assertEqual(self.run_j(*args, "publish").stderr, "")
+        self.raw(PUBLISH_GO)
+        for gate in ("commit", "publish"):
+            self.assertEqual(self.run_j(*args, gate).stderr, "")
+        self.assertEqual(self.run_j("authorize", "--branch", "feat/9-other", "--json",
+                                    "--gate", "commit").stderr, "")
+
+
+class TestAuthorizeNeverFails(GoSettingCase):
+    """The safety rule of T011: an error makes `authorize` exit 1, and the hook then passes
+    the command. So a hold stays a hold, whatever a row, a settings file or stderr holds."""
+
+    ARGS = ("authorize", "--gate", "commit", "--branch", "feat/1-x", "--json")
+
+    def assertHolds(self, **options):
+        proc = self.run_j(*self.ARGS, **options)
+        self.assertEqual(json.loads(proc.stdout)["verdict"], HOLD)
+        return proc
+
+    def test_a_bad_settings_file_still_holds(self):
+        for text in BAD_USER_FILES:
+            with self.subTest(user_file=text[:40]):
+                self.user_settings(text)
+                self.assertOneLine(self.assertHolds().stderr, "commit_go", "task")
+        self.user_settings("{}")
+        for value in ("always", 7, None, ["build"], {"a": 1}):
+            with self.subTest(project_value=value):
+                self.settings(commit_go=value)
+                self.assertOneLine(self.assertHolds().stderr, "commit_go", "task")
+
+    def test_a_schema_that_cannot_be_read_still_holds(self):
+        plugin = self.plugin_copy()
+        script = plugin / "scripts" / "journal.py"
+        for text in (*BROKEN_SCHEMAS, None):
+            with self.subTest(schema=text and text[:40]):
+                schema = plugin / "settings.schema.json"
+                schema.unlink() if text is None else schema.write_text(text)
+                self.assertOneLine(self.assertHolds(script=script).stderr, "commit_go")
+
+    def test_pin_a_stderr_that_takes_no_line_still_holds(self):
+        self.settings(commit_go="always")
+        read, write = os.pipe()
+        os.close(read)
+        try:
+            self.assertHolds(stderr=write)
+        finally:
+            os.close(write)
+        self.assertHolds(stderr=None, preexec_fn=lambda: os.close(2))
+
+    ODD = (None, 7, True, [], ["scope"], {"a": 1}, "", "\x00", "\ud800", "x" * 9000,
+           "{0} {stream}")
+
+    def test_pin_rows_of_any_shape_still_hold(self):
+        """An imported row holds anything. Each odd row follows a go that has ended."""
+        for go in (COMMIT_GO, BUILD_GO, PUBLISH_GO):
+            for value in self.ODD:
+                rows = (
+                    _phase(value), _deviation(value), _declined(value),
+                    ("reply-witnessed", {"request": 9, "gate": value}, "hook"),
+                    ("reply-witnessed", {}, "hook"), ("phase-entered", {}, None),
+                    ("deviation", {}, None), ("task-done", {}, None),
+                    ("gate-decision", {"gate": value, "decision": value, "scope": value,
+                                       "source": value, "raised_by": value}, "user"),
+                    ("flow-suspended", {}, None), IMPLEMENT,
+                )
+                with self.subTest(go=go[1], value=str(value)[:20]):
+                    self.raw(dict_row(go, question=value), *rows)
+                    self.assertHolds()
+
+    def test_pin_an_odd_row_that_ends_a_build_scope_go_still_holds(self):
+        for value in self.ODD:
+            with self.subTest(value=str(value)[:20]):
+                self.raw(TASK_DONE, BUILD_GO, TASK_DONE, _phase(value))
+                self.assertHolds()
+
+
+def dict_row(row, **changes):
+    etype, data, actor = row
+    return etype, dict(data, **changes), actor
 
 
 if __name__ == "__main__":

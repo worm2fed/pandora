@@ -2060,8 +2060,10 @@ class TestDeviationKindText(unittest.TestCase):
         self.assertIn("Any other short slug is accepted.", adr)
 
 
-# #106, the text rule: while a commit go is in force, the flow asks no new one.
-COMMIT_GO_RULE = "**While a commit go is in force, ask no new one.**"
+# #106: the one path to a commit go. The journal answers the request, so no text checks for a
+# commit go first.
+COMMIT_GO_RULE = ("**Record the go request first, and read the answer before you open a "
+                  "question.**")
 
 
 class TestCommitGoInForceText(unittest.TestCase):
@@ -2073,15 +2075,14 @@ class TestCommitGoInForceText(unittest.TestCase):
         for home, text in homes.items():
             with self.subTest(home=home):
                 self.assertIn(COMMIT_GO_RULE, text)
-                self.assertIn("the next group with no new go request and no question",
+                self.assertIn("Send the request on its own: one call, in no message with the "
+                              "question.", text)
+                self.assertIn("When the request lands, ask", text)
+                self.assertIn("When the journal refuses it because a commit go is in force "
+                              "(exit 4, the in-force refusal), commit now and ask nothing.",
                               text)
-                self.assertIn("`journal.py position --json` shows `go.commit.kind` as "
-                              "`authorized` on this stream", text)
-                self.assertIn("A pass of the command gate alone is no go", text)
-                self.assertNotIn("or when the command gate passes the commit", text)
-                self.assertIn("The next `task-done` ends it, so the first commit after it "
-                              "asks again.", text)
-                self.assertIn("The publish go does not change.", text)
+                self.assertNotIn("go.commit", text)
+                self.assertNotIn("ask no new one", text)
 
     def test_every_new_question_still_needs_a_request(self):
         self.assertIn("Every new question needs a new go request.", review_go())
@@ -2089,16 +2090,24 @@ class TestCommitGoInForceText(unittest.TestCase):
     def test_the_other_texts_agree(self):
         texts = {
             "skills/flow/references/epic-mode.md":
-                "**The user's go**). While a commit go is in force, ask no new one. After a reply",
+                "Record the go request first, on its own: when it lands, ask, and when the "
+                "journal refuses it because a commit go is in force, commit now and ask "
+                "nothing.",
             "README.md":
-                "While a commit go is in force, the flow asks no new one: it commits the next "
-                "group until the stream's next `task-done`.",
+                "The flow records a `go-requested` event first, on its own, and reads the answer "
+                "before it opens a question. When the request lands, it asks with "
+                "`AskUserQuestion` under the header `Commit` or `Publish`, the gate word as the "
+                "first option. When the journal refuses the request because a commit go is in "
+                "force, the flow commits and asks nothing.",
             "docs/glossary.md":
-                "While it is in force, the flow asks no new commit go.",
+                "The flow records the *go request* first, on its own. When the request lands, the "
+                "flow asks. When this refusal answers, the flow commits and asks nothing.",
         }
         for rel, sentence in texts.items():
             with self.subTest(file=rel):
-                self.assertIn(sentence, flat((SHIPGATE / rel).read_text()))
+                text = flat((SHIPGATE / rel).read_text())
+                self.assertIn(sentence, text)
+                self.assertNotRegex(text, r"asks? no new (one|commit go)")
 
     def test_the_prd_carries_the_text_rule(self):
         prd = flat((SHIPGATE / "docs/prd/commit-go-scope.md").read_text())
@@ -2110,6 +2119,207 @@ class TestCommitGoInForceText(unittest.TestCase):
                       prd)
         self.assertIn("2026-12-07 — The text rule of FR-002 shipped in 0.54.0, ahead of the "
                       "build.", prd)
+
+
+class TestWhenAGoEndsText(unittest.TestCase):
+    """#106, ADR 0023 amendment B: each text that teaches the go says when it ends, what one
+    commit go covers, and what a scope change does."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.implement = flat(section(skill_text("implement"), "## Committing"))
+        cls.record = review_go()
+        cls.epic = flat((SHIPGATE / "skills/flow/references/epic-mode.md").read_text())
+        cls.readme = flat((SHIPGATE / "README.md").read_text())
+        cls.glossary = flat((SHIPGATE / "docs/glossary.md").read_text())
+        entries = re.split(r"^(?=v\d+\.\d+\.\d+ )", (SHIPGATE / "CHANGELOG.md").read_text(),
+                           flags=re.M)
+        cls.changelog = flat(next((e for e in entries if e.startswith("v0.63.0 ")), ""))
+
+    def flow_texts(self):
+        return {"implement": self.implement, "record": self.record, "epic-mode": self.epic}
+
+    def each(self, texts, *phrases):
+        for home, text in texts.items():
+            for phrase in phrases:
+                with self.subTest(home=home, phrase=phrase[:60]):
+                    self.assertIn(phrase, text)
+
+    def test_a_publish_go_in_force_needs_no_commit_request(self):
+        """The one exception of the path (ADR 0023 §1): it holds with `task` and `build` only
+        (FR-016, FR-022), so no text states it without the two values."""
+        self.each(
+            {"implement": self.implement, "record": self.record},
+            "With `commit_go: task` or `build`, a commit needs no go request while the user's "
+            "publish go is in force: the publish go covers it. The publish go is in force when "
+            "`go.publish.kind` is `authorized` in `journal.py position --stream <branch> "
+            "--json`.")
+        self.assertIn("so no check for a commit go comes before it.", self.record)
+        self.each(
+            {"epic-mode": self.epic},
+            "With `commit_go: task` or `build`, a commit needs no go request while the publish "
+            "go is in force.")
+        self.each(
+            {"README": self.readme},
+            "With `commit_go: task` or `build`, a commit needs no go request while your publish "
+            "go is in force: the publish go covers it.")
+        self.each(
+            {"changelog": self.changelog},
+            "with `task` or `build`, a commit needs no go request while a publish go is in "
+            "force, because the publish go covers it.")
+        for home, text in {**self.flow_texts(), "README": self.readme,
+                           "changelog": self.changelog}.items():
+            with self.subTest(home=home, claim="stated once"):
+                self.assertEqual(text.count("needs no go request"), 1)
+        self.assertIn("append a `go-requested` for the commit gate before each commit, with one "
+                      "exception (form: `review`, **The user's go**).", self.implement)
+
+    def test_commit_asks_also_under_a_publish_go(self):
+        """FR-016: with `commit`, the flow asks before each commit."""
+        self.each(
+            {"implement": self.implement, "record": self.record},
+            "With `commit`, ask before each commit, also while a publish go is in force: the "
+            "journal takes every request.")
+        self.each(
+            {"README": self.readme},
+            "With `commit`, the flow asks before each commit, also while a publish go is in "
+            "force, and the journal takes every request.")
+        self.each(
+            {"changelog": self.changelog},
+            "the flow asks before each commit, also while a publish go is in force.")
+
+    def test_the_flow_texts_say_when_a_go_ends(self):
+        self.each(
+            self.flow_texts(),
+            "A go ends at the stream's next `task-done`. It also ends when the stream is "
+            "suspended, finished or started again, and when the user answers a later question "
+            "at that gate with anything but an exact go.",
+            "Such a reply to a commit question ends an older publish go too.")
+
+    def test_the_readme_and_the_glossary_say_when_a_go_ends(self):
+        self.each(
+            {"README": self.readme},
+            "A go ends at the stream's next `task-done`.",
+            "when the stream is suspended, finished or started again (`flow-suspended`, "
+            "`flow-completed`, `flow-abandoned`, a new `flow-started`)",
+            "when you answer a later question at that gate with anything but an exact go",
+            "Such a reply to a commit question ends an older publish go too.")
+        self.each(
+            {"glossary": self.glossary},
+            "It ends at the stream's next `task-done`, when the stream is suspended, finished or "
+            "started again, and when the user answers a later question at that gate with "
+            "anything but an *exact go*; such a reply to a commit question ends an older publish "
+            "go too.",
+            "It authorizes nothing, and it can end an older *go*.",
+            "| **in-force refusal** |")
+
+    def test_the_texts_say_when_a_build_scope_go_ends(self):
+        self.each(
+            {**self.flow_texts(), "README": self.readme, "glossary": self.glossary},
+            "With `commit_go: build`, a commit go given in implement does not end at a "
+            "`task-done`: it ends when the stream leaves implement, or at a `deviation` of kind "
+            "`scope` or `plan-change`.")
+
+    def test_an_open_mr_ends_no_go(self):
+        self.each(
+            {**self.flow_texts(), "README": self.readme, "glossary": self.glossary},
+            "An open MR/PR ends no go, so one go covers every repository of a change.")
+
+    def test_the_texts_name_the_three_values(self):
+        self.each(
+            {"implement": self.implement, "record": self.record},
+            "With `task`, the default, it covers every commit until the stream's next "
+            "`task-done`.",
+            "With `build`, a go given in implement covers the build's commits.",
+            "The question at the build's first commit names the plan's commit groups (\"Commit "
+            "C1 to C7 as the plan lists them?\"), or the task ids of each commit when the plan "
+            "names no groups.")
+        self.each(
+            {"README": self.readme},
+            "With `task`, the default, it covers every commit until the stream's next "
+            "`task-done`.",
+            "With `build`, a go you give in implement covers the build's commits.",
+            "(\"Commit C1 to C7 as the plan lists them?\"), or the task ids of each commit when "
+            "the plan names no groups.")
+
+    def test_the_readme_settings_row_matches_the_schema(self):
+        prop = json.loads((SHIPGATE / "settings.schema.json").read_text())["properties"].get(
+            "commit_go", {})
+        row = next((line for line in (SHIPGATE / "README.md").read_text().splitlines()
+                    if line.startswith("| `commit_go` |")), "")
+        cells = [cell.strip() for cell in row.strip("|").split(" | ")]
+        self.assertEqual(len(cells), 5, row)
+        self.assertEqual(re.findall(r"`(\w+)`", cells[1]), prop["enum"])
+        self.assertEqual(cells[2], f"`{prop['default']}`")
+        self.assertEqual(cells[4], prop["x-scope"])
+        for home, text in {"README": cells[3], "schema": prop["description"]}.items():
+            with self.subTest(home=home):
+                self.assertIn("every commit until the stream leaves implement or its scope "
+                              "changes", text)
+
+    def test_the_readme_says_the_project_file_wins(self):
+        self.each(
+            {"README": self.readme},
+            "As for every setting, the project's settings file wins over your own file: a "
+            "project that sets `build` overrides a `commit` in your user file.")
+
+    def test_a_wider_request_lands_under_build(self):
+        """FR-019."""
+        self.each(
+            {"README": self.readme, "glossary": self.glossary, "changelog": self.changelog},
+            "With `build`, a request in implement still lands when only a task-scope go is in "
+            "force, because the new go covers more.")
+
+    def test_several_streams_append_one_by_one(self):
+        self.assertIn("For several streams, append the requests one by one, not in one "
+                      "`--batch`. Leave a refused stream out of the question's options: its "
+                      "commit passes already.", self.record)
+
+    def test_implement_records_a_scope_change(self):
+        text = (SHIPGATE / "skills/implement/SKILL.md").read_text()
+        self.assertIn("If the plan's tasks or files change after a go that covers the build, "
+                      "record a scope change: a `deviation` of kind `scope` or `plan-change`. It "
+                      "ends the go, and the next commit asks again.",
+                      flat(section(text, "## When to stop and reconsider")))
+        self.assertIn("With `commit_go: build`, a row of kind `scope` or `plan-change` ends the "
+                      "commit go", flat(section(text, "## Record each task (journaled projects)")))
+
+    def test_the_readme_and_the_changelog_carry_the_plain_sentences(self):
+        """FR-023 and FR-031."""
+        self.each(
+            {"README": self.readme, "changelog": self.changelog},
+            "Until you set `commit_go: commit`, the in-force refusal wins over an instruction in "
+            "words that asks for a go per commit.",
+            "A reply to a later question at that gate ends the older go when it is not an exact "
+            "go, also a reply about something else.",
+            "After a \"no\" to a commit question, the push asks again too.")
+
+    def test_the_publish_texts_say_in_force(self):
+        self.each(
+            {"security-review": flat((SHIPGATE / "skills/review/references/security-review.md")
+                                     .read_text())},
+            "A publish go covers the push while it is in force")
+        self.each({"epic-mode": self.epic}, "or the publish go is in force.")
+        self.each({"README": self.readme}, "or the user's publish go, still in force")
+        self.each({"publish": flat((SHIPGATE / REVIEW_PUBLISH).read_text())},
+                  "the user's publish go is in force, *before* the push and the MR/PR.")
+        self.each({"setup": flat((SHIPGATE / "skills/setup/SKILL.md").read_text())},
+                  "until the user's go is in force (ADR 0023).")
+        self.each({"glossary": self.glossary}, "until a go for it is in force on the stream.")
+
+    def test_review_says_the_publish_go_is_in_force(self):
+        self.each(
+            {"review": flat(section((SHIPGATE / "skills/review/SKILL.md").read_text(),
+                                    "## Standing rules"))},
+            "the stream holds one of two events: a `review-verdict` with `verdict: ready` after "
+            "its last `task-done` that was not forced, or the user's publish go, still in force.",
+            "unless the user's publish go is in force.")
+
+    def test_retro_names_the_setting(self):
+        row = next(line for line in (SHIPGATE / "skills/retro/SKILL.md").read_text().splitlines()
+                   if "`go.streams_by_commit_gos`" in line)
+        self.assertIn("`commit_go: build`", row)
+        self.assertIn("Leave out a journal that sets `commit_go: commit`.", row)
 
 
 class TestAsksNameTheTool(unittest.TestCase):

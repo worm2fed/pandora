@@ -131,20 +131,34 @@ It holds counts and references only; the finding text and thread bodies stay in 
 ### The user's go (commit and publish)
 
 A go is the user's approval of one gate on one stream: `commit`, or `publish` (a push and the
-MR/PR creation). A publish go also covers the commit. A go lasts until the stream's next
-`task-done`. On a journaled project the command gate holds a model's `git commit` until the
-stream holds a commit go, and a `git push`, `gh pr create` or `glab mr create` until it holds
-a publish go. A ready verdict is no go.
+MR/PR creation). A publish go also covers the commit. On a journaled project the command gate
+holds a model's `git commit` until one of the two is in force, and a `git push`,
+`gh pr create` or `glab mr create` until a publish go is. A ready verdict is no go.
 On a stream that records a briefed security pass, the publish go is not enough: the
 briefed-pass hold holds the push until a ready built-in `/security-review` verdict is newer
 than the last `task-done`, or the user waives a skipped run (`security-review.md`).
 
-**While a commit go is in force, ask no new one.** This is the exception to the steps
-below. Commit the next group with no new go request and no question. The go is in force
-when `journal.py position --json` shows `go.commit.kind` as `authorized` on this stream. A
-pass of the command gate alone is no go: the gate also passes where it does not run. The
-next `task-done` ends it, so the first commit after it asks again. The publish go does not
-change. Every other time the flow needs a go, it gets it in one form:
+**When a go ends.** A go ends at the stream's next `task-done`. It also ends when the stream is
+suspended, finished or started again, and when the user answers a later question at that
+gate with anything but an exact go. Such a reply to a commit question ends an older publish
+go too.
+With `commit_go: build`, a commit go given in implement does not end at a `task-done`: it
+ends when the stream leaves implement, or at a `deviation` of kind `scope` or
+`plan-change`. An open MR/PR ends no go, so one go covers every repository of a change.
+
+**How much one commit go covers.** The `commit_go` setting says it. With `task`, the default,
+it covers every commit until the stream's next `task-done`. With `build`, a go given in
+implement covers the build's commits. The question at the build's first commit names the
+plan's commit groups ("Commit C1 to C7 as the plan lists them?"), or the task ids of each
+commit when the plan names no groups. With `commit`, ask before each commit, also while
+a publish go is in force: the journal takes every request.
+
+**Record the go request first, and read the answer before you open a question.** The journal
+answers the request, so no check for a commit go comes before it. With `commit_go: task` or
+`build`, a commit needs no go request while the user's publish go is in force: the publish go
+covers it. The publish go is in force when `go.publish.kind` is `authorized` in
+`journal.py position --stream <branch> --json`. Each time the flow needs a go, it gets it in
+one form:
 
 1. **Record the go request** on the stream whose work the user approves, then ask:
 
@@ -152,6 +166,14 @@ change. Every other time the flow needs a go, it gets it in one form:
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/journal.py" append --stream <branch> \
      --type go-requested --data '{"gate":"commit","question":"Commit T003-T005?"}'
    ```
+
+   Send the request on its own: one call, in no message with the question. When the request
+   lands, ask (step 2). When the journal refuses it because a commit go is in force (exit 4,
+   the in-force refusal), commit now and ask nothing. The text names the go and says when it
+   ends, and `--force` does not waive it. When another session works on that stream, tell it
+   that its commit passes. The publish gate has no in-force refusal. For several streams,
+   append the requests one by one, not in one `--batch`. Leave a refused stream out of the
+   question's options: its commit passes already.
 
 2. **Ask with `AskUserQuestion`.** The header is the gate: `Commit` or `Publish`. The first
    option is the gate word: `Commit` or `Publish`. For several streams, ask one multi-select

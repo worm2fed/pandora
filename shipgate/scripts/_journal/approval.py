@@ -3,18 +3,55 @@
 from __future__ import annotations
 
 from typing import (
-    Any, cast, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict, Union, get_args,
+    Any, cast, Dict, List, Literal, NamedTuple, Optional, Sequence, Tuple, TypedDict,
+    Union, get_args,
 )
 
 from .vocab import (
-    DecisionSource, GoGate, PublishHoldReason, ReviewVerdict, SECURITY_REVIEW_GATE,
-    SecurityReviewKind, WAIVED_DECISION,
+    CommitGo, DecisionSource, GO_SCOPE_BUILD, GO_SCOPE_KEY, GoGate, GoScope, PHASE_ORDER,
+    PublishHoldReason, ReviewVerdict, SCOPE_CHANGE_KINDS, SECURITY_REVIEW_GATE,
+    SecurityReviewKind, TERMINAL_TYPES, WAIVED_DECISION,
 )
 from .store import Event
-from .sessions import _actor_role, USER_MARKERS
+from .sessions import _is_seq, USER_MARKERS
 
 
-def _go_gate(data: Dict[str, Any]) -> Optional[str]:
+# The rows that end every go of a stream (ADR 0023 B12): it is parked, finished or
+# started again. An `mr-opened` is none (B13).
+STREAM_ENDS = ("flow-suspended", "flow-started", *TERMINAL_TYPES)
+# Every type that can end a go (`go_end`).
+_GO_END_TYPES = (
+    "task-done", "phase-entered", "deviation", "reply-witnessed", *STREAM_ENDS,
+)
+# Every type that `publish_authorization` reads, `go_end` and `security_review_hold`
+# included. `mr-opened` reads these rows only, so a type left out here opens it.
+GO_ROW_TYPES = ("gate-decision", "review-verdict", *_GO_END_TYPES)
+
+# A commit go covers the work up to the next `task-done`, or the build (ADR 0023 B2, B3).
+# A publish go has no build scope, whatever its row says.
+GoKind = Literal["commit", "build-scope commit", "publish"]
+# The gates that a go of each kind opens.
+_OPENS: Dict[GoKind, Tuple[GoGate, ...]] = {
+    "commit": ("commit",), "build-scope commit": ("commit",),
+    "publish": ("commit", "publish"),
+}
+
+
+class Go(NamedTuple):
+    """A go of the user's (``_go_of``), ended or not."""
+
+    event: Event
+    kind: GoKind
+
+
+class EndedGo(NamedTuple):
+    """A go and the first row that ended it."""
+
+    go: Go
+    end: Event
+
+
+def _go_gate(data: Dict[str, Any]) -> Optional[GoGate]:
     """The gate a ``gate-decision`` payload is a go for, or None (ADR 0023 §1).
 
     The gate is ``commit`` or ``publish``, the user raised it, the ``decision`` names
@@ -24,7 +61,7 @@ def _go_gate(data: Dict[str, Any]) -> Optional[str]:
     authorize itself. A ``decision`` that is not a string (a row from before the
     ``strings`` rule) is no go (audit D6); an unmarked row, older rows included, is none
     either (ADR 0015), and neither is a read go of 0.28.0 (#52). The actor is
-    ``_user_go_events``'s to check.
+    ``_go_of``'s to check.
     """
     gate = data.get("gate")
     decision = data.get("decision")
@@ -34,37 +71,180 @@ def _go_gate(data: Dict[str, Any]) -> Optional[str]:
         return None
     if data.get("source") not in get_args(DecisionSource):
         return None
-    return gate
+    return cast(GoGate, gate)
 
 
-def _user_go_events(events: Sequence[Event]) -> List[Tuple[Event, str]]:
-    """Each go after the stream's last ``task-done``, with its gate, in seq order.
+def _go_of(event: Event) -> Optional[Go]:
+    """The user's go that a row is, or None. A go is a row with a user marker and the
+    actor role ``user``. A read go of 0.28.0 is none, whatever its witness (#52, ADR 0023
+    amendment A4)."""
+    if event.type != "gate-decision":
+        return None
+    gate = _go_gate(event.data)
+    if gate is None or not _is_user_row(event):
+        return None
+    if gate == "publish":
+        return Go(event, "publish")
+    build = event.data.get(GO_SCOPE_KEY) == GO_SCOPE_BUILD
+    return Go(event, "build-scope commit" if build else "commit")
 
-    A go is a row with a user marker and the actor role ``user``. A read go of 0.28.0
-    is none, whatever its witness (#52, ADR 0023 amendment A4).
+
+def _gos(ordered: Sequence[Event], gate: GoGate) -> List[Go]:
+    """Each go that satisfies ``gate``, ended or not, in the order of ``ordered``."""
+    return [go for go in map(_go_of, ordered) if go is not None and gate in _OPENS[go.kind]]
+
+
+def _end_rows(ordered: Sequence[Event]) -> List[Event]:
+    """The rows that can end a go: a reader of many gos passes them to ``go_end``."""
+    return [event for event in ordered if event.type in _GO_END_TYPES]
+
+
+def go_end(go: Go, ordered: Sequence[Event]) -> Optional[Event]:
+    """The first later row that ends ``go``, or None while it is in force: the one rule of
+    ADR 0023 B15. ``ordered`` are the rows of the go's stream, or its ``_end_rows``, in
+    seq order.
+
+    A ``STREAM_ENDS`` row ends every go. So does a reply that is no go, when its question
+    came after ``go`` (B14): at the commit gate it ends every go, at the publish gate a
+    publish go. A build-scope go also ends where the stream leaves implement or its scope
+    changes, and a ``task-done`` does not end it (B2). Any other go ends at a
+    ``task-done``.
+
+    So a row that ends a go ends every older go of its kind too: ``_first_in_force``
+    relies on it.
     """
-    ordered = sorted(events, key=lambda event: event.seq)
-    last_task_done_seq = _last_task_done_seq(ordered)
-    found: List[Tuple[Event, str]] = []
+    build = go.kind == "build-scope commit"
+    publish = go.kind == "publish"
     for event in ordered:
-        if event.type != "gate-decision" or event.seq <= last_task_done_seq:
+        if event.seq <= go.event.seq:
             continue
-        gate = _go_gate(event.data)
-        if gate is None:
-            continue
-        if _is_user_row(event):
-            found.append((event, gate))
-    return found
+        if event.type in STREAM_ENDS:
+            return event
+        if event.type == "reply-witnessed":
+            if _declined_after(event, go) and (
+                    event.data.get("gate") == "commit"
+                    or (publish and event.data.get("gate") == "publish")):
+                return event
+        elif not build:
+            if event.type == "task-done":
+                return event
+        elif event.type == "phase-entered":
+            if event.data.get("phase") != "implement":
+                return event
+        elif event.type == "deviation" and _scope_change(event) is not None:
+            return event
+    return None
 
 
-def _is_user_row(event: Event) -> bool:
+def _declined_after(witness: Event, go: Go) -> bool:
+    """The hook's witness of a reply to a go request that is newer than ``go``. A reply to
+    an older question ends nothing: the approval is then the user's newer word."""
+    request = witness.data.get("request")
+    return (has_role(witness.actor, "hook") and _is_seq(request)
+            and request > go.event.seq)
+
+
+def _scope_change(event: Event) -> Optional[str]:
+    """The kind of a ``deviation`` that changes the build's scope, or None (B2)."""
+    kind = event.data.get("kind")
+    folded = kind.strip().casefold() if isinstance(kind, str) else None
+    return folded if folded in SCOPE_CHANGE_KINDS else None
+
+
+def _first_in_force(gos: Sequence[Go], ends: Sequence[Event]) -> Optional[Go]:
+    """The oldest go in force among ``gos``, which are of one kind and in seq order, or
+    None. A row that ends one ends every older one, so the ones in force are the newest,
+    and a binary search finds the first. A walk over each go would take ``authorize``
+    past the hook's 5 s on a stream with thousands of gos."""
+    low, high = 0, len(gos)
+    while low < high:
+        middle = (low + high) // 2
+        if go_end(gos[middle], ends) is None:
+            high = middle
+        else:
+            low = middle + 1
+    return gos[low] if low < len(gos) else None
+
+
+def commit_go_scope(setting: CommitGo, phase: Optional[str]) -> GoScope:
+    """What a commit go covers when the user gives it now (ADR 0023 B2, B3). ``phase`` is
+    ``fold_stream``'s, which is None on a lead stream."""
+    return "build" if setting == "build" and phase == "implement" else "task"
+
+
+def refusing_go(events: Sequence[Event], scope: GoScope) -> Optional[Go]:
+    """The go that makes a new commit go request needless, or None (ADR 0023 B7, B8).
+
+    It is the newest commit go in force that covers as much as a new one would: ``scope``
+    is what the new go would get (``commit_go_scope``). A publish go never counts: the
+    user answered another question. Such a go opens the commit gate by the same rule, so
+    the refusal is never wider than the gate (B9).
+    """
+    kinds: Tuple[GoKind, ...] = (
+        ("build-scope commit",) if scope == "build" else ("commit", "build-scope commit"))
+    ordered = sorted(events, key=lambda event: event.seq)
+    ends = _end_rows(ordered)
+    # When the newest go of a kind has ended, so has every older one.
+    newest = {go.kind: go for go in _gos(ordered, "commit") if go.kind in kinds}
+    held = [go for go in newest.values() if go_end(go, ends) is None]
+    return max(held, key=lambda go: go.event.seq, default=None)
+
+
+def newest_ended_go(events: Sequence[Event], gate: GoGate) -> Optional[EndedGo]:
+    """The newest go that satisfied ``gate`` and the row that ended it. None when there is
+    no such go, and when that go is in force."""
+    ordered = sorted(events, key=lambda event: event.seq)
+    gos = _gos(ordered, gate)
+    end = go_end(gos[-1], ordered) if gos else None
+    return EndedGo(gos[-1], end) if end is not None else None
+
+
+def ended_go_clause(events: Sequence[Event], gate: GoGate) -> Optional[str]:
+    """``the user's publish go (seq 5) ended at seq 9 (flow-suspended)``: the
+    ``newest_ended_go`` of ``gate`` (ADR 0023 B6). None with no such go, when a
+    ``task-done`` ended it, and when one came after its end: the texts then say what they
+    said before."""
+    ended = newest_ended_go(events, gate)
+    if ended is None or _last_task_done_seq(events) >= ended.end.seq:
+        return None
+    go, end = ended
+    return (f"the user's {go.kind} go (seq {go.event.seq}) ended at seq {end.seq} "
+            f"({_end_words(end)})")
+
+
+def _end_words(end: Event) -> str:
+    """The row that ended a go, as a text names it. It prints no text of the row: a phase
+    outside the declared order is "another phase"."""
+    if end.type == "phase-entered":
+        phase = end.data.get("phase")
+        return f"{end.type} {phase if phase in PHASE_ORDER else 'another phase'}"
+    if end.type == "deviation":
+        return f"deviation {_scope_change(end)}"
+    if end.type == "reply-witnessed":
+        return f"a reply to the {end.data.get('gate')} question that was no go"
+    return end.type
+
+
+def has_role(actor: Any, role: str) -> bool:
+    """Whether ``actor`` (``role[@label]``) has ``role``. SQLite can keep a BLOB in the
+    column: it has no role, and raises nothing. The go rule reads the actor of older rows
+    than 0.62.0's did, and the command gate passes a command when ``authorize`` fails
+    (ADR 0023 §15)."""
+    return isinstance(actor, str) and actor.split("@", 1)[0] == role
+
+
+def _is_user_payload(data: Dict[str, Any], actor: Optional[str]) -> bool:
     """A row of the user's (ADR 0023 §2): raised by the user, with a user marker and the
     actor role ``user``. A go and a waiver are each such a row."""
     return (
-        event.data.get("raised_by") == "user"
-        and event.data.get("source") in USER_MARKERS
-        and _actor_role(event) == "user"
+        data.get("raised_by") == "user"
+        and data.get("source") in USER_MARKERS
+        and has_role(actor, "user")
     )
+
+
+def _is_user_row(event: Event) -> bool:
+    return _is_user_payload(event.data, event.actor)
 
 
 def _last_task_done_seq(ordered: Sequence[Event]) -> int:
@@ -90,13 +270,13 @@ PublishBy = Literal["review-verdict", "gate-decision"]
 
 
 class GoHeld(TypedDict):
-    """No go: nothing after the stream's last ``task-done`` gives one."""
+    """No go in force on the stream."""
 
     kind: Literal["held"]
 
 
 class PublishHeld(GoHeld, total=False):
-    """Nothing after the stream's last ``task-done`` authorizes publishing, or the
+    """No ready verdict since the last ``task-done`` and no publish go in force, or the
     stream holds for its built-in security review (``reason``, ADR 0023 amendment C8).
     ``reason`` is set only by ``publish_authorization``, never on a go."""
 
@@ -127,22 +307,25 @@ class GoAnswer(TypedDict):
     publish: GoAuthorization
 
 
-def user_go(events: Sequence[Event], gate: str) -> GoAuthorization:
+def user_go(events: Sequence[Event], gate: GoGate) -> GoAuthorization:
     """The user's go for ``gate`` on one stream, and the row that gives it (ADR 0023).
 
-    ``events`` are one stream's, in any order. The first go after the last
-    ``task-done`` at ``gate`` gives ``{kind: authorized, by: gate-decision, seq, at}``;
-    a publish go also satisfies the commit gate. A ready verdict is no go. None gives
+    ``events`` are one stream's, in any order. The first go at ``gate`` that is in force
+    (``go_end``) gives ``{kind: authorized, by: gate-decision, seq, at}``; a publish go
+    also satisfies the commit gate. A ready verdict is no go. None gives
     ``{kind: held}``. The command gate (``authorize``), ``status`` and ``position`` read
     this one helper, and ``publish_authorization`` reads it for its go branch.
     """
-    for event, go_gate in _user_go_events(events):
-        if go_gate == gate or (gate == "commit" and go_gate == "publish"):
-            return {
-                "kind": "authorized", "by": "gate-decision",
-                "seq": event.seq, "at": event.ts,
-            }
-    return {"kind": "held"}
+    ordered = sorted(events, key=lambda event: event.seq)
+    gos = _gos(ordered, gate)
+    ends = _end_rows(ordered)
+    firsts = [_first_in_force([go for go in gos if go.kind == kind], ends)
+              for kind in get_args(GoKind)]
+    first = min((go.event for go in firsts if go is not None),
+                key=lambda event: event.seq, default=None)
+    if first is None:
+        return {"kind": "held"}
+    return {"kind": "authorized", "by": "gate-decision", "seq": first.seq, "at": first.ts}
 
 
 def commit_authorization(events: Sequence[Event]) -> GoAuthorization:
@@ -234,12 +417,11 @@ def _is_waiver(event: Event) -> bool:
 def publish_authorization(events: Sequence[Event]) -> PublishAuthorization:
     """Whether one stream's events authorize publishing, and which event did.
 
-    ``events`` are one stream's, in any order; the rule reads them in seq order. After
-    the last ``task-done`` (seq 0 when there is none), the first event that is either
-    the newest ``review-verdict`` that is not a forced ready (ADR 0023 §17 skips one),
-    when it says ``verdict: ready``, or the user's publish go (``user_go``) gives
-    ``{kind: authorized, by: <its type>, seq, at: <its ts>}``. No such event gives
-    ``{kind: held}``.
+    ``events`` are one stream's, in any order; the rule reads them in seq order. Two rows
+    can authorize: the newest ``review-verdict`` after the last ``task-done`` that is not a
+    forced ready (ADR 0023 §17 skips one), when it says ``verdict: ready``, and the user's
+    publish go in force (``user_go``). The first of them gives ``{kind: authorized, by:
+    <its type>, seq, at: <its ts>}``. No such event gives ``{kind: held}``.
 
     The newest verdict decides (#40): a ``not-ready`` verdict after a ready one takes
     the ready one back, as when the built-in ``/security-review`` finds something on

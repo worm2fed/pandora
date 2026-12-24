@@ -12,19 +12,23 @@ from typing import Any, Dict, List, Optional, Tuple, get_args
 
 from .vocab import (
     BUILD_EVIDENCE_TYPES, CLOSEOUT_CHOSEN_PLACEHOLDER, CLOSEOUT_QUESTION_PLACEHOLDER,
-    Disposition, GATE_WAIVED, GateViolation, GoGate, InfraError, NEEDS_CLARIFICATION,
-    PHASE_ORDER, PublishHoldReason, ReviewVerdict, SCREENS_WAIVED, SESSION_ENV,
-    TASK_ID_RE, UsageError,
+    CommitGo, Disposition, GATE_WAIVED, GateViolation, GoGate, InfraError,
+    NEEDS_CLARIFICATION, PHASE_ORDER, PublishHoldReason, ReviewVerdict, SCREENS_WAIVED,
+    SESSION_ENV, TASK_ID_RE, UsageError,
 )
 from .plugin import (
     _db_file, _journal_command, _request_command, _suggest,
     CONFIRMING_QUESTION_PLACEHOLDER, digest_step, GATE_QUESTION_PLACEHOLDER, NO_COMMAND,
     waiver_command,
 )
-from .text import _count_or_none, _in_backticks, _vocabulary_map, _waiver_reason
+from .text import (
+    _clip, _count_or_none, _in_backticks, _short_ts, _vocabulary_map, _waiver_reason,
+)
 from .store import Event, read_events
 from .sessions import _actor_session, RETIRED_READ_MARKER
-from .approval import publish_authorization
+from .approval import (
+    commit_go_scope, ended_go_clause, Go, GO_ROW_TYPES, publish_authorization, refusing_go,
+)
 from .fold import (
     _finding_key, _last_phase_spelling, _position_dispositions, fold_stream, folded_phase,
     is_lead_mark, is_lead_stream,
@@ -337,6 +341,7 @@ MR_OPENED_REFUSAL = (
     "with source question|prompt|dialog|shell. The recorder writes `question` when the "
     "user answers the publish question and `prompt` when the user types `publish`; the "
     "HUD's publish dialog writes `dialog`; the user's own `!` command writes `shell`. "
+    "{ended}"
     "Record the review's outcome, or record a go-requested{request} and ask the user. "
     "{digest} "
     "When the user's reply was no exact go, record a new go-requested the same way and "
@@ -462,17 +467,17 @@ def _mr_opened_security_refusal(
 def _validate_mr_opened(
     conn: sqlite3.Connection, stream: str, data: Dict[str, Any]
 ) -> None:
-    events = read_events(
-        conn, stream=stream, types=("task-done", "review-verdict", "gate-decision"),
-    )
+    events = read_events(conn, stream=stream, types=GO_ROW_TYPES)
     publish = publish_authorization(events)
     if publish["kind"] == "authorized":
         return
     db_path = _go_db_path(conn, stream)
     if "reason" in publish:
         raise GateViolation(_mr_opened_security_refusal(db_path, stream, publish["reason"]))
+    ended = ended_go_clause(events, "publish")
     raise GateViolation(MR_OPENED_REFUSAL.format(
         stream=repr(stream),
+        ended=(f"On this stream {ended}. The go must be in force. " if ended else ""),
         request=_in_backticks(None if db_path is None else _request_command(
             db_path, stream, "publish", GATE_QUESTION_PLACEHOLDER
         )),
@@ -594,20 +599,68 @@ def _validate_own_session(
         )
 
 
-def _validate_go_request(conn: sqlite3.Connection, stream: str) -> None:
+# The in-force refusal (ADR 0023 B7). The question is a row's own text.
+IN_FORCE_REFUSAL = (
+    "go-requested: stream {stream} already holds the user's commit go, so nothing was "
+    "written. The go is seq {seq} of {at}{question}. {ends} Commit now, and ask the user "
+    "nothing. If another session works on this stream, tell it that its commit passes. "
+    "--force does not waive this. A user who wants a go for each commit sets `commit_go: "
+    "commit` in a settings file. Never set it on their behalf."
+)
+_EVERY_GO_ENDS = (
+    "when the stream is suspended, finished or started again, or at a later reply that is "
+    "no exact go."
+)
+_TASK_SCOPE_ENDS = f"It ends at the stream's next task-done, or {_EVERY_GO_ENDS}"
+_BUILD_SCOPE_ENDS = (
+    "It ends when the stream leaves implement, at a deviation of kind scope or "
+    f"plan-change, {_EVERY_GO_ENDS}"
+)
+
+
+def _in_quotes(text: str) -> str:
+    """A row's own TEXT for the refusal: one clipped line, with `?` for each character that
+    does not print and `'` for each `"`, so it cannot end a quotation."""
+    return "".join(c if c.isprintable() else "?" for c in _clip(text)).replace('"', "'")
+
+
+def _in_force_refusal(stream: str, go: Go) -> str:
+    event = go.event
+    question = event.data.get("question")
+    shown = _in_quotes(question) if isinstance(question, str) else ""
+    return IN_FORCE_REFUSAL.format(
+        stream=repr(stream), seq=event.seq, at=_in_quotes(_short_ts(event.ts)).replace("T", " ", 1),
+        question=f', for "{shown}"' if shown else "",
+        ends=_BUILD_SCOPE_ENDS if go.kind == "build-scope commit" else _TASK_SCOPE_ENDS,
+    )
+
+
+def _validate_go_request(
+    conn: sqlite3.Connection, stream: str, data: Dict[str, Any], commit_go: CommitGo,
+) -> None:
     """A go request puts a gate of a live stream to the user (ADR 0023 §3). A stream
-    with no events, or a finished one, has nothing to commit or publish. `--force` does
-    not skip this: a request on no stream would wait for a reply that answers nothing."""
+    with no events, or a finished one, has nothing to commit or publish. A commit request
+    is refused while a commit go is in force that covers as much (`refusing_go`, B7),
+    unless the setting ``commit_go`` is ``commit`` (B10). `--force` skips neither: a
+    request on no stream would wait for a reply that answers nothing, and a needless one
+    asks the user again. A lead stream has no in-force refusal: the command gate holds
+    there whatever go it has (ADR 0053 amendment A1)."""
     events = read_events(conn, stream=stream)
     if not events:
         raise GateViolation(
             f"go-requested needs a live stream: {stream!r} has no events. Record the "
             "request on the stream whose work the user approves"
         )
-    if fold_stream(events)["terminal"]:
+    entry = fold_stream(events)
+    if entry["terminal"]:
         raise GateViolation(
             f"go-requested needs a live stream: {stream!r} is finished"
         )
+    if data.get("gate") != "commit" or commit_go == "commit" or entry["kind"] == "lead":
+        return
+    go = refusing_go(events, commit_go_scope(commit_go, entry["phase"]))
+    if go is not None:
+        raise GateViolation(_in_force_refusal(stream, go))
 
 
 # ADR 0053 and ADR 0054: what a lead stream refuses, and what only it takes.
@@ -664,11 +717,13 @@ def validate_gate(
     event_type: str,
     data: Dict[str, Any],
     project_dir: Path,
+    commit_go: CommitGo,
 ) -> None:
-    """Raise GateViolation when an append's precondition is unmet."""
+    """Raise GateViolation when an append's precondition is unmet. ``commit_go`` is the
+    setting, which `append` reads before its write transaction."""
     _validate_lead_stream(conn, stream, event_type, data)
     if event_type == "go-requested":
-        _validate_go_request(conn, stream)
+        _validate_go_request(conn, stream, data, commit_go)
     if event_type == "clarify-passed":
         _validate_clarify_passed(conn, stream, data, project_dir)
     elif event_type == "task-done":

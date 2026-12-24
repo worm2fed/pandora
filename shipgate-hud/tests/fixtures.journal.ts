@@ -556,6 +556,11 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
+      },
       "handoff": {
         "path": null,
         "source": "default",
@@ -1082,6 +1087,11 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
+      },
       "handoff": {
         "path": null,
         "source": "default",
@@ -1352,6 +1362,11 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
+      },
       "handoff": {
         "path": null,
         "source": "default",
@@ -1525,6 +1540,11 @@ export const STATUS_GOLDEN = {
         "path": null,
         "source": "default",
         "value": "auto"
+      },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
       },
       "handoff": {
         "path": null,
@@ -2053,6 +2073,11 @@ export const STATUS_GOLDEN = {
         "path": null,
         "source": "default",
         "value": "auto"
+      },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
       },
       "handoff": {
         "path": null,
@@ -2583,6 +2608,11 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
+      },
       "handoff": {
         "path": null,
         "source": "default",
@@ -3108,6 +3138,11 @@ export const STATUS_GOLDEN = {
         "path": null,
         "source": "default",
         "value": "auto"
+      },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
       },
       "handoff": {
         "path": null,
@@ -3637,6 +3672,11 @@ export const STATUS_GOLDEN = {
         "source": "default",
         "value": "auto"
       },
+      "commit_go": {
+        "path": null,
+        "source": "default",
+        "value": "task"
+      },
       "handoff": {
         "path": null,
         "source": "default",
@@ -4165,6 +4205,11 @@ export const STATUS_GOLDEN_WITHOUT_HANDOFF = {
       "path": null,
       "source": "default",
       "value": "auto"
+    },
+    "commit_go": {
+      "path": null,
+      "source": "default",
+      "value": "task"
     },
     "orchestration.explore": {
       "path": null,

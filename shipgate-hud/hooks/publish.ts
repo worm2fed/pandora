@@ -1146,13 +1146,16 @@ export function publishCommandOf(command: string): PublishHead | null {
 
 /**
  * What `mr-opened` demands (shipgate ADR 0015), as the rule computes it (FR-018): the newest
- * verdict since the last `task-done` is ready, a forced ready left out, or the user's approval.
- * The approval carries a `source` marker that only the user's own paths write.
+ * verdict since the last `task-done` is ready, a forced ready left out, or the user's approval,
+ * still in force. The approval carries a `source` marker that only the user's own paths write.
+ * The rows that end it are the journal's to name (shipgate ADR 0023, amendment B): the HUD
+ * reads only `publish`.
  */
 const MISSING =
   'a `review-verdict` with `verdict: ready` that is the newest verdict since the last `task-done` (a forced one does not count), ' +
   'or the user\'s approval: a `gate-decision` with `gate: publish`, `raised_by: user`, ' +
-  '`decision: publish` and the marker `source: dialog` or `source: shell`, recorded after the last `task-done`'
+  '`decision: publish` and the marker `source: dialog` or `source: shell`, still in force: it ends at the stream\'s next `task-done`, ' +
+  'when the stream is suspended, finished or started again, and when the user answers a later go question with anything but an exact go'
 
 /**
  * Where the user's word on a held publish is taken: "Approve publishing" in the gate's own

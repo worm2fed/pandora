@@ -23,6 +23,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from typing import get_args
 from unittest import mock
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -59,7 +60,7 @@ TABLE_KEYS = (
     "autonomy", "orchestration.review", "orchestration.explore", "writing_style",
     "code_graph", "code_signals.window_months", "code_signals.fix_pattern",
     "code_signals.exclude", "code_signals.ranking_exclude", "handoff", "forge",
-    "clarify_confirm", "ui.globs", "ui.widths", "ui.capture",
+    "clarify_confirm", "commit_go", "ui.globs", "ui.widths", "ui.capture",
 )
 
 # Key → the legacy (section, bullet) the table names.
@@ -125,6 +126,16 @@ class TestSchema(unittest.TestCase):
                 with self.subTest(key=key, leaf=leaf):
                     self.assertTrue({"type", "enum", "anyOf"} & set(sub))
                     self.assertIn("default", sub)
+
+    def test_commit_go_is_a_closed_set_that_any_file_may_set(self):
+        """#106 FR-001."""
+        from test_journal import load_journal_module
+        node = self.schema["properties"].get("commit_go")
+        self.assertIsNotNone(node, "the schema has no commit_go")
+        values = get_args(load_journal_module().CommitGo)
+        self.assertEqual((tuple(node["enum"]), node["default"], node["x-scope"]),
+                         (values, "task", "any"))
+        self.assertNotIn("x-legacy", node)
 
     def test_legacy_sources(self):
         found = {}
@@ -835,6 +846,7 @@ SAMPLE_VALUES = {
     "code_signals.window_months": 24, "code_signals.fix_pattern": "^hotfix",
     "code_signals.exclude": ["vendor/"], "code_signals.ranking_exclude": [],
     "handoff": "1m", "forge": "gitlab", "clarify_confirm": "off",
+    "commit_go": "build",
     "ui.globs": ["web/*"], "ui.widths": [360], "ui.capture": "shot {url} {width} {out}",
 }
 
@@ -983,14 +995,14 @@ class TestStatusSettingsLine(StatusSettingsCase):
         self.assertEqual(self.lines(), [
             "settings: autonomy=executive (user) · orchestration.review=workflow (project) "
             "· orchestration.explore=agents (default) · writing_style=ste-80 (legacy) "
-            "· code_graph=auto (default)",
+            "· code_graph=auto (default) · commit_go=task (default)",
         ])
 
     def test_no_settings_file_gives_the_defaults(self):
         self.assertEqual(self.lines(), [
             "settings: autonomy=ask (default) · orchestration.review=agents (default) "
             "· orchestration.explore=agents (default) · writing_style=plain (default) "
-            "· code_graph=auto (default)",
+            "· code_graph=auto (default) · commit_go=task (default)",
         ])
 
     def test_the_json_keys(self):
@@ -1001,7 +1013,7 @@ class TestStatusSettingsLine(StatusSettingsCase):
         # `handoff` is the HUD's cap (#85): in the JSON, not on the settings line.
         self.assertEqual(list(doc["settings"]), [
             "autonomy", "orchestration.review", "orchestration.explore", "writing_style",
-            "code_graph", "handoff"])
+            "code_graph", "commit_go", "handoff"])
         self.assertEqual(doc["settings"]["code_graph"],
                          {"value": "off", "source": "project",
                           "path": ".claude/shipgate.json"})
@@ -1009,6 +1021,25 @@ class TestStatusSettingsLine(StatusSettingsCase):
                          {"value": "executive", "source": "legacy",
                           "path": ".claude/shipgate.md", "section": "Autonomy"})
         self.assertEqual(doc["legacy"], {"count": 1, "until": None, "ended": False})
+
+    def test_commit_go_shows_its_value_and_its_source(self):
+        """#106 FR-012: the flow learns the setting from the brief."""
+        self.user_json({"commit_go": "build"})
+        self.assertIn(" · commit_go=build (user)", self.lines()[0])
+        self.project_json({"commit_go": "commit"})
+        self.assertIn(" · commit_go=commit (project)", self.lines()[0])
+        self.assertEqual(self.doc()["settings"]["commit_go"],
+                         {"value": "commit", "source": "project",
+                          "path": ".claude/shipgate.json"})
+
+    def test_a_bad_commit_go_shows_the_default_and_one_line_names_it(self):
+        self.project_json({"commit_go": "always"})
+        lines = self.lines()
+        self.assertIn(" · commit_go=task (default)", lines[0])
+        self.assertEqual(lines[1:], [
+            'settings: bad value, so the default applies: commit_go = "always" '
+            "(.claude/shipgate.json)",
+        ])
 
     def test_a_bad_value_shows_the_default_and_one_line_names_it(self):
         self.project_json({"autonomy": "exec"})
@@ -1195,6 +1226,7 @@ class TestConfigCommand(unittest.TestCase):
         self.assertIn("orchestration.review (default) = agents", lines)
         self.assertIn("code_signals.exclude (default) = []", lines)
         self.assertIn("forge (default) = null", lines)
+        self.assertIn("commit_go (default) = task", lines)
         self.assertEqual(len(lines), len(TABLE_KEYS))
         self.assertEqual(proc.stderr, "")
         self.assertFalse((self.root / ".claude" / "shipgate.db").exists())
@@ -1257,6 +1289,31 @@ class TestConfigCommand(unittest.TestCase):
         proc = self.config("clarify_confirm", rc=2)
         self.assertIn(f'journal.py: {path}: clarify_confirm = "always" is not one of: '
                       "risky, off", proc.stderr)
+
+    def test_commit_go_default_each_layer_and_bad_value(self):
+        """#106 FR-001: `task` by default; the user file and the project file set it,
+        the project file first; a value outside the set exits 2 and is named."""
+        self.assertEqual(self.config("commit_go").stdout.splitlines(),
+                         ["commit_go (default) = task"])
+        user = self.write("shipgate.settings.json", json.dumps({"commit_go": "build"}),
+                          base=self.user)
+        self.assertEqual(self.config("commit_go").stdout.splitlines(),
+                         [f"commit_go (user {user}) = build"])
+        path = self.sidecar({"commit_go": "commit"})
+        self.assertEqual(self.config("commit_go").stdout.splitlines(),
+                         [f"commit_go (project {path.relative_to(self.root)}) = commit"])
+        path = self.sidecar({"commit_go": "always"})
+        proc = self.config("commit_go", rc=2)
+        self.assertIn(f'journal.py: {path}: commit_go = "always" is not one of: '
+                      "commit, task, build", proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), ["commit_go (default) = task"])
+
+    def test_commit_go_from_a_nested_repo_is_the_umbrellas(self):
+        self.sidecar({"commit_go": "build"})
+        nested = self.root / "svc"
+        (nested / ".git").mkdir(parents=True)
+        proc = self.config("commit_go", cwd=nested)
+        self.assertRegex(proc.stdout, r"^commit_go \(project .+\) = build\n$")
 
     def test_ui_default_project_values_user_scope_and_bad_values(self):
         """#26 FR-001, FR-019, SC-008: the `ui` group prints its three leaves with their

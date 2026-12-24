@@ -32,12 +32,20 @@ deliverable**: its own branch, its own MR/PR, its own review. Work them one at a
   - **"Start the next item" is never a go for this one.** A commit needs the user's commit
     go, and a push or an MR/PR needs the user's publish go: record a `go-requested`, then ask
     with the gate as the header and the gate word as the first option (form: `review`,
-    **The user's go**). While a commit go is in force, ask no new one. After a reply that
-    is no exact go, record a new `go-requested` and ask one confirming question with the
-    same header; the recorder records the click. Never record a go as the user's
-    yourself, in any form: a PreToolUse hook and the journal refuse it. Journaled
-    projects refuse `mr-opened` unless the newest verdict is an unforced ready one, or
-    the publish go is recorded.
+    **The user's go**). Record the go request first, on its own: when it lands, ask, and
+    when the journal refuses it because a commit go is in force, commit now and ask nothing.
+    With `commit_go: task` or `build`, a commit needs no go request while the publish go is
+    in force. **The user's go** names the check. A go ends at the stream's next `task-done`.
+    It also ends when the stream is suspended, finished or started again, and when the user
+    answers a later question at that gate with anything but an exact go. Such a reply to a commit question ends an older
+    publish go too. With `commit_go: build`, a commit go given in implement does not end at
+    a `task-done`: it ends when the stream leaves implement, or at a `deviation` of kind
+    `scope` or `plan-change`. An open MR/PR ends no go, so one go covers every repository of
+    a change. After a reply that is no exact go, record a new `go-requested` and ask one
+    confirming question with the same header; the recorder records the click. Never record a
+    go as the user's yourself, in any form: a PreToolUse hook and the journal refuse it.
+    Journaled projects refuse `mr-opened` unless the newest verdict is an unforced ready
+    one, or the publish go is in force.
   - Design-ahead work on upcoming issues is explicitly allowed (and encouraged) during that
     wait. The gate exists so the user controls what gets built, not to park the orchestrator.
 - **Shared vs per-issue artifacts.** The epic-level PRD and design are shared context, written

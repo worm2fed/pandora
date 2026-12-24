@@ -188,10 +188,11 @@ boundary (for the stdin form, see `verify`). A divergence gets its own `deviatio
 {note, kind} event beside the worklog line. The kind is a short slug such as `scope`,
 `plan-change`, `design-change` or `record-correction`; `journal.py vocab --shape deviation`
 lists the plugin's kinds. `append` refuses a `deviation` with no `kind`, and any other slug
-passes. The event is a pointer and a sentence; the prose stays in the worklog. The journal
-refuses a payload over 1 KB to keep it that way. A missing or unreadable database is an
-infrastructure failure, not a reason to skip the append. Surface it loudly. Continue
-un-journaled only with the user's acknowledgement.
+passes. With `commit_go: build`, a row of kind `scope` or `plan-change` ends the commit go
+(**When to stop and reconsider**). The event is a pointer and a sentence; the prose stays in
+the worklog. The journal refuses a payload over 1 KB to keep it that way. A missing or
+unreadable database is an infrastructure failure, not a reason to skip the append. Surface
+it loudly. Continue un-journaled only with the user's acknowledgement.
 
 ## When to stop and reconsider
 
@@ -200,6 +201,9 @@ un-journaled only with the user's acknowledgement.
 - If a task reveals a requirements gap, route back to `clarify`.
 - If you're tempted to "while I'm here" refactor something unrelated, don't. Note it as a
   follow-up. Keep the change scoped to the plan.
+- If the plan's tasks or files change after a go that covers the build, record a scope
+  change: a `deviation` of kind `scope` or `plan-change`. It ends the go, and the next
+  commit asks again.
 - **Sunk cost**: the same approach has failed twice → stop; no third variant. Ask "would I
   choose this path starting fresh, ignoring the work already done?" If not, route back to
   `design` with what the two attempts proved.
@@ -213,16 +217,30 @@ un-journaled only with the user's acknowledgement.
 
 - **Commit only on the user's go.** Default to leaving the change for them to review. The
   repo may be dirty in unrelated areas, so the user, not the plugin, decides when a commit
-  happens. On a journaled project, record a `go-requested` for the commit gate and ask with
-  the header `Commit` (form: `review`, **The user's go**). The command gate holds
-  `git commit` until the go is recorded.
-- **While a commit go is in force, ask no new one.** This is the exception to the go
-  request above. A commit go lasts until the stream's next `task-done`. While it is in
-  force, commit the next group with no new go request and no question. It is in force when
-  `journal.py position --json` shows `go.commit.kind` as `authorized` on this stream. A pass
-  of the command gate alone is no go: the gate also passes where it does not run. The next
-  `task-done` ends it, so the first commit after it asks again. The publish go does not
-  change.
+  happens. On a journaled project the command gate holds `git commit` until the user's go
+  is in force.
+- **Record the go request first, and read the answer before you open a question.** On a
+  journaled project, append a `go-requested` for the commit gate before each commit, with one
+  exception (form: `review`, **The user's go**). With `commit_go: task` or `build`, a commit
+  needs no go request while the user's publish go is in force: the publish go covers it.
+  The publish go is in force when `go.publish.kind` is `authorized` in
+  `journal.py position --stream <branch> --json`. Send the request on its own: one call, in
+  no message with the question. When the request lands, ask with the header `Commit`. When
+  the journal refuses it because a commit go is in force (exit 4, the in-force refusal),
+  commit now and ask nothing.
+- **The `commit_go` setting says how much one commit go covers.** With `task`, the default,
+  it covers every commit until the stream's next `task-done`. With `build`, a go given in
+  implement covers the build's commits. The question at the build's first commit names the
+  plan's commit groups ("Commit C1 to C7 as the plan lists them?"), or the task ids of each
+  commit when the plan names no groups. With `commit`, ask before each commit, also
+  while a publish go is in force: the journal takes every request.
+- **A go ends with its work.** A go ends at the stream's next `task-done`. It also ends when
+  the stream is suspended, finished or started again, and when the user answers a later
+  question at that gate with anything but an exact go. Such a reply to a commit question
+  ends an older publish go too. With `commit_go: build`, a commit go given in implement does
+  not end at a `task-done`: it ends when the stream leaves implement, or at a `deviation` of
+  kind `scope` or `plan-change`. An open MR/PR ends no go, so one go covers every repository
+  of a change.
 - **Stage only the files you actually changed.** Never use `git add -A` / `git add .` here,
   because you'll sweep up someone else's in-flight work. Add explicit paths.
 - **Keep commits atomic.** Each commit is one complete, self-contained change that builds

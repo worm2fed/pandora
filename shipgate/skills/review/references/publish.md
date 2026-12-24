@@ -9,7 +9,7 @@ When the change owed a security review, the built-in `/security-review` runs on 
 before the push (step 3 of the file that **The security review** in `SKILL.md` names).
 
 With no tracker/remote, stop at "Ready, evidence attached" and let the user handle pushing.
-On a journaled project the verdict is recorded, and the user's publish go is recorded, *before*
+On a journaled project the verdict is recorded, and the user's publish go is in force, *before*
 the push and the MR/PR. See **The user's go**, in the record file that
 `SKILL.md`'s **Standing rules** name.
 

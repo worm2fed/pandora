@@ -184,8 +184,8 @@ interface, from the journal shipgate already keeps.
   create` (or `glab mr new`). It accepts git's, gh's and glab's global options before the
   subcommand. The command waits until the stream **of the branch it publishes** may publish
   (ADR 0005). The stream may publish when the newest `review-verdict` since its last
-  `task-done` is `ready` (a forced one does not count). The user's publish approval after the
-  last `task-done` also lets it publish. From shipgate 0.23.0 that approval is a
+  `task-done` is `ready` (a forced one does not count). The user's publish approval also lets
+  it publish while it is in force. From shipgate 0.23.0 that approval is a
   `gate-decision` with `gate: publish`, `decision: publish`, `raised_by: user`, the actor
   `user` and the marker `source: dialog` or `source: shell`. journal.py computes this rule
   (the one `mr-opened` uses) and prints it as `publish`; the HUD does not copy it.
@@ -216,9 +216,11 @@ interface, from the journal shipgate already keeps.
   nothing. **Approve publishing** records your approval: one `gate-decision` per held stream,
   with the marker `source: dialog` and the actor `user`, then lets the line through. The
   record runs with this session's id in `CLAUDE_CODE_SESSION_ID` (blank when Claude Code
-  gives no id), so the journal names the session that approved and never another. The
-  approval lasts until the stream's next `task-done`, so a later push of the same stream
-  passes, and `mr-opened` is accepted. If the record fails, the line still goes through. A
+  gives no id), so the journal names the session that approved and never another. While the
+  approval is in force, a later push of the same stream passes, and `mr-opened` is accepted.
+  The approval ends at the stream's next `task-done`. From shipgate 0.63.0 it also ends when
+  the stream is suspended, finished or started again, and when you answer a later go question
+  with anything but an exact go. If the record fails, the line still goes through. A
   journal that cannot be read opens the dialog with the first two answers only, and the hold
   names the failure. Any other answer refuses. The model then reads what the stream still
   needs: a review verdict to record, the journal to repair, or a question for you. It is
