@@ -17,6 +17,7 @@ import atexit
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -2353,6 +2354,24 @@ class TestTerminalPrune(JournalTestCase):
                 self.assertEqual(counts, {"lstat": 1 if config else 0, "stat": 0,
                                           "scandir": 0, "listdir": 0, "open": 0,
                                           "realpath": 0})
+
+
+class TestCommandSurface(unittest.TestCase):
+    """The top help lists the commands of ``COMMANDS``, and each has a help of its own."""
+
+    def test_top_help_lists_every_command(self):
+        proc = run_journal(["--help"])
+        self.assertEqual(proc.returncode, OK, proc.stderr)
+        # The subcommands print one per line, indented by four spaces, under COMMAND.
+        listed = set(re.findall(r"^    ([a-z][a-z-]*)(?:\s|$)", proc.stdout, re.MULTILINE))
+        self.assertEqual(listed, set(load_journal_module().COMMANDS))
+
+    def test_every_command_help_exits_0(self):
+        for command in sorted(load_journal_module().COMMANDS):
+            with self.subTest(command=command):
+                proc = run_journal([command, "--help"])
+                self.assertEqual(proc.returncode, OK, proc.stderr)
+                self.assertIn("usage:", proc.stdout)
 
 
 if __name__ == "__main__":

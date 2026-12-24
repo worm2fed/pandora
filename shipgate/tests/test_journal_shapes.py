@@ -16,6 +16,7 @@ import unittest
 from test_journal import (
     GATE, JOURNAL, JournalTestCase, journal_env, load_journal_module, OK,
 )
+from test_journal_lead import import_cost_problems, PACKAGE
 
 
 class TestShapeValidation(JournalTestCase):
@@ -1169,6 +1170,15 @@ class TestLeadShapes(JournalTestCase):
                 proc = self.append_event(LEAD_STREAM, event_type, data, rc=GATE)
                 self.assertIn("(cap 1024)", proc.stderr)
         self.assertEqual(len(self.events(LEAD_STREAM)), 1)
+
+
+class TestShapesImportCost(unittest.TestCase):
+    """Every ``journal.py`` call, the hooks' calls included, imports ``shapes.py``. It loads
+    ``difflib`` on first use, for the hint on an unknown event type (root CLAUDE.md,
+    "Working here")."""
+
+    def test_top_level_imports_are_ones_an_earlier_layer_makes(self):
+        self.assertEqual(import_cost_problems(PACKAGE, "shapes"), [])
 
 
 if __name__ == "__main__":

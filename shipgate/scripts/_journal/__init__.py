@@ -6,13 +6,13 @@
 from . import (
     vocab, plugin, text, project, settings, store, sessions, approval, fold, artifacts,
     lead, shapes, screens, runs, gates, append, status, reply, check, position, handoff,
-    closeout, stats, retro, doctor, transfer, assumptions, digest, links, cli,
+    closeout, stats, retro, doctor, transfer, assumptions, digest, cli,
 )
 
 _LAYERS = (
     vocab, plugin, text, project, settings, store, sessions, approval, fold, artifacts,
     lead, shapes, screens, runs, gates, append, status, reply, check, position, handoff,
-    closeout, stats, retro, doctor, transfer, assumptions, digest, links, cli,
+    closeout, stats, retro, doctor, transfer, assumptions, digest, cli,
 )
 
 
