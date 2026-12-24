@@ -2,6 +2,24 @@
 
 All notable changes to the **shipgate** plugin, newest first.
 
+v0.62.0 — the experimental `journal.py links uncovered` and `links export` are removed, and
+`design` no longer writes an `Uncovered ids:` line (#113, #133).
+
+**Why.** Both commands shipped as experimental, with a rule: `uncovered` stays if it names a
+real gap that a design had missed, and `export` stays if the user uses an export. The gate
+review of 2026-12-24 counted 29 `Uncovered ids:` lines in real worklogs, 21 in two production
+projects and 8 in this repository. They list 53 ids: 0 became a new task, 20 were linked to a
+task that was already planned, and 33 got a reason. No export was used.
+
+**What goes.** The module `_journal/links.py`, the check in Step 4 of `design`, and the line in
+the worklog template. `journal.py links` now fails as any unknown command does, with exit 2.
+The stage 0 eval script (`evals/links_stage0.py`, its case file and its tests) ran the command
+live, so it goes too. Its result stays in `docs/prd/artifact-graph.worklog.md`.
+
+**What stays.** `design` still checks that each FR and SC id maps to a task, and an id that no
+task can build still gets a Traceability line with the reason. An old worklog keeps its
+`Uncovered ids:` line; nothing reads it. ADR 0046 stays as the record, with an amendment.
+
 v0.61.2 — six follow-ups of finished builds: the not-ready hold names a built-in verdict for a
 false positive that the built-in run found, a lead suggests a fresh session only when it is
 long, and four skill and template lines.

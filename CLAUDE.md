@@ -81,7 +81,7 @@ pattern and its paths; treat a hit as a blocker, not a nit.
 - A module of `shipgate/scripts/_journal/` imports at top level only what an earlier
   module of the package already imports, and loads the rest on first use: every
   `journal.py` call, the hooks' calls included, imports every module.
-  `TestLinksImportCost` in `shipgate/tests/test_journal_links.py` pins this for `links.py`.
+  `TestShapesImportCost` in `shipgate/tests/test_journal_shapes.py` pins this for `shapes.py`.
   Measure a start-time change as an A/B of two copies of the plugin. Alternate the two
   copies, drop a warm-up round, and run the A/B twice: a difference near the bar can flip
   between runs (#142, a bar of +5 ms: +4.0 ms, then +5.3 ms, on an 11 to 22 ms spread).

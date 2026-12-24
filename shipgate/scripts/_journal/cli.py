@@ -40,7 +40,6 @@ from .assumptions import (
     BATCH_CAP, AssumptionError, assumptions_report, render_assumptions,
 )
 from .digest import build_digest, lead_digest, render_digest, render_lead_digest
-from .links import links_add_parser, links_command
 from .retro import build_retro, render_retro
 
 
@@ -281,8 +280,6 @@ def build_parser() -> argparse.ArgumentParser:
                                "row still clipped")
     p_digest.add_argument("--json", action="store_true",
                           help="the digest's data for a program, sorted keys")
-
-    links_add_parser(subparsers)
 
     p_screens = subparsers.add_parser(
         "screens",
@@ -1202,7 +1199,6 @@ COMMANDS = {
     "position": cmd_position,
     "handoff": cmd_handoff,
     "digest": cmd_digest,
-    "links": links_command,
     "screens": cmd_screens,
     "nudge": cmd_nudge,
     "stats": cmd_stats,
@@ -1229,10 +1225,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # a project has one. The retired `session` reads nothing, not even a sidecar.
         # `config` reads the settings files and the config, never the journal.
         # `assumptions` reads one PRD file, never the journal.
-        # `links` finds its project itself and opens the journal only when it reads it.
         # `retro` resolves its J1 itself, so a failure names a label, never a path.
-        if args.command in ("vocab", "session", "config", "assumptions", "links",
-                            "retro"):
+        if args.command in ("vocab", "session", "config", "assumptions", "retro"):
             return COMMANDS[args.command](args, None)
         resolution = resolve_db(getattr(args, "db", None), Path.cwd())
         return COMMANDS[args.command](args, resolution)

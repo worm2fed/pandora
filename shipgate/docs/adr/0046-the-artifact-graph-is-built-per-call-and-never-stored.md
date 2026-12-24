@@ -2,16 +2,17 @@
 type: adr
 title: "0046. The artifact graph is built per call and never stored"
 created: 2026-12-04
-updated: 2026-12-07
+updated: 2026-12-24
 tags:
   - adr
   - shipgate
-status: accepted (decisions 1, 2, 3, 4 and 7 amended 2026-12-05: `bind` and `findings` removed by the stop rule; decision 7 amended 2026-12-07: `design` calls `uncovered`)
+status: accepted (decisions 1, 2, 3, 4 and 7 amended 2026-12-05: `bind` and `findings` removed by the stop rule; decision 7 amended 2026-12-07: `design` calls `uncovered`; amended 2026-12-24, shipgate 0.62.0: both commands removed, nothing of the decision is in the code)
 date: 2026-12-04
 issue: "#113 (shipgate), #133; tracked in #37"
 related:
   - "../prd/artifact-graph.md"
   - "../prd/artifact-graph.worklog.md"
+  - "../prd/remove-links-commands.worklog.md"
   - "../research/2026-12-04-relatedb-knowledge-layer.md"
   - "./0001-sqlite-flow-journal.md"
   - "./0004-code-signals-on-demand-stdlib-script.md"
@@ -156,3 +157,23 @@ one `Uncovered ids:` line. No other skill, agent or hook calls the command, and 
 stay experimental. The rule for the December gate review, decided in #133: `uncovered` stays
 if it named at least one real gap in a real flow that the design had missed; else it is
 removed. `export` stays if the user used an export; else it is removed.
+
+## Amendment (2026-12-24, #37): both commands are removed
+
+The gate review of #37 ran the rule above, and the user confirmed the result. Shipgate 0.62.0
+removes `uncovered`, `export` and the module `_journal/links.py`.
+
+- `uncovered` named no real gap. 29 `Uncovered ids:` lines in real worklogs, 21 in two
+  production projects and 8 in this repository, list 53 ids. 0 became a new task, 20 were
+  linked to a task that was already planned, and 33 got a reason. One of the 8 lines here says
+  `not checked`, because its stream had no PRD.
+- `export` was not used.
+
+No decision above binds any code now. The text stays as the record of why the graph was
+built per call and what it measured. `design` keeps its rule that each id maps to a task, or
+gets a Traceability line with the reason; no command checks it. The read-only open of a
+journal, which began in this module, stays in `store.py` (ADR 0049). The stage 0 script of the
+use measure ran `uncovered` live, so it left with the command; its result is in the worklog
+`artifact-graph.worklog.md`. The test that kept the module's names from shadowing an earlier
+module's names checked only this module, and it left too. An old worklog keeps its
+`Uncovered ids:` line. A new command that reads these links is a new decision.

@@ -2,7 +2,7 @@
 type: prd
 title: "PRD: The artifact graph, a time-boxed spike"
 created: 2026-12-04
-updated: 2026-12-05
+updated: 2026-12-24
 tags:
   - prd
   - shipgate
@@ -10,6 +10,7 @@ status: clarified
 issue: "#113 (shipgate); tracked in #37"
 worklog: "./artifact-graph.worklog.md"
 related:
+  - "./remove-links-commands.worklog.md"
   - "../research/2026-12-04-relatedb-knowledge-layer.md"
   - "../adr/0001-sqlite-flow-journal.md"
   - "../adr/0004-code-signals-on-demand-stdlib-script.md"
@@ -232,6 +233,15 @@ worklog holds every number.
 | SC-007 | failed: 1 of 6 facts |
 | SC-008 | not run: it starts only after stage 0 passes |
 | SC-009, SC-010, SC-011 | met |
+
+## Status after the gate review (2026-12-24)
+
+Shipgate 0.62.0 removes `uncovered`, `export` and the stage 0 script, so nothing of this PRD
+is in the code. The statuses above describe the spike as it ended on 2026-12-05. The gate
+review of #37 counted 29 `Uncovered ids:` lines with 53 ids: 0 became a new task, 20 were
+linked to a planned task and 33 got a reason. No export was used. The amendment of 2026-12-24
+in [ADR 0046](../adr/0046-the-artifact-graph-is-built-per-call-and-never-stored.md) records
+the decision.
 
 ## Constraints & assumptions
 
