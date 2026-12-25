@@ -48,6 +48,11 @@ An open MR/PR ends no go, so one go covers every repository of a change. `mr-ope
 when the only go has ended and no ready verdict stands. A hold names the go that ended and the
 row that ended it, when that row is no `task-done`.
 
+**The first option of the commit question.** `implement` named the header `Commit` but not the
+first option, so a session that loaded only that skill could label it `Go`. The recorder takes the
+gate word only, so the click cost one confirming question. `implement` now says that the first
+option is the gate word, and `epic-mode.md` says it for the confirming question.
+
 **What stays.** No hook script changes: the rule lives in the journal, and the hooks ask it as
 before. The model still records no go, and the forgery net is the same. No migration runs. The
 status brief's settings line shows `commit_go`. For this setting only, a settings file above 1 MB

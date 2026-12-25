@@ -225,9 +225,9 @@ it loudly. Continue un-journaled only with the user's acknowledgement.
   needs no go request while the user's publish go is in force: the publish go covers it.
   The publish go is in force when `go.publish.kind` is `authorized` in
   `journal.py position --stream <branch> --json`. Send the request on its own: one call, in
-  no message with the question. When the request lands, ask with the header `Commit`. When
-  the journal refuses it because a commit go is in force (exit 4, the in-force refusal),
-  commit now and ask nothing.
+  no message with the question. When the request lands, ask with the header `Commit`. The
+  first option is the gate word: `Commit`. When the journal refuses it because a commit go
+  is in force (exit 4, the in-force refusal), commit now and ask nothing.
 - **The `commit_go` setting says how much one commit go covers.** With `task`, the default,
   it covers every commit until the stream's next `task-done`. With `build`, a go given in
   implement covers the build's commits. The question at the build's first commit names the

@@ -2145,6 +2145,24 @@ class TestWhenAGoEndsText(unittest.TestCase):
                 with self.subTest(home=home, phrase=phrase[:60]):
                     self.assertIn(phrase, text)
 
+    def test_each_text_that_names_the_header_names_the_first_option(self):
+        """The recorder takes the gate word as a clicked go, and no other label such as `Go`. A
+        session that loads one text only must read that there."""
+        confirming = ("ask one confirming question with the same header and the gate word as the "
+                      "first option")
+        for home, text, sentence in (
+            ("implement", self.implement, "ask with the header `Commit`. The first option is the "
+                                          "gate word: `Commit`."),
+            ("record", self.record, "The header is the gate: `Commit` or `Publish`. The first "
+                                    "option is the gate word: `Commit` or `Publish`."),
+            ("record", self.record, confirming),
+            ("epic-mode", self.epic, "ask with the gate as the header and the gate word as the "
+                                     "first option"),
+            ("epic-mode", self.epic, confirming),
+        ):
+            with self.subTest(home=home, sentence=sentence):
+                self.assertIn(sentence, text)
+
     def test_a_publish_go_in_force_needs_no_commit_request(self):
         """The one exception of the path (ADR 0023 §1): it holds with `task` and `build` only
         (FR-016, FR-022), so no text states it without the two values."""

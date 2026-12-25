@@ -31,8 +31,8 @@ related:
 ## State
 
 The code, the tests and the texts are built, and the proving runs pass (T001 to T014, T017 to T023,
-T026). The review is ready on the working tree. Open are the built-in `/security-review` on the commit
-(the second half of T015) and the release check, which the lead runs (T016). The
+T026, T027). The records of T015 (the built-in `/security-review` on each commit) and T016 (the release
+check, which the lead runs) are outside this file. The
 design came in three rounds: the build-scope go (2026-12-06), the in-force refusal (round 2) and
 the end of a go with its work (round 3, both 2026-12-24). One release covers the three parts, with
 one full security review.
@@ -602,6 +602,7 @@ the hook) and T025 (the order of the recorder's rows) are gone.
   - Stays open here. Its record is the built-in `review-verdict` on the commit, in the journal and in the PR.
 - [ ] T016 — The release check in a scratch project, never against the user's real config. The cases are below — file(s): none — done when: each case and its result are written in Deviations & notes.
   - Stays open here. Its record is the lead's release check on the PR's head commit.
+- [x] T027 — A fix from the live release check: each skill text that names the header of a go question names its first option, the gate word — file(s): `shipgate/skills/implement/SKILL.md`, `shipgate/skills/flow/references/epic-mode.md`, `shipgate/CHANGELOG.md`, `shipgate/tests/test_prose.py` — done when: a pin for each place fails first, then `test_prose.py` passes.
 
 ### The proving runs (T014)
 
@@ -808,6 +809,13 @@ behaviour that changes is the question text and the commit after a refusal, and 
   shipgate-hud: 1,422, both `claude plugin validate` runs and the type check. The grep of the diff for
   private names and paths has 0 hits, and `shipgate/hooks/` has no diff.
 
+- 2026-12-25 — T027 (`plan-change`, the user's decision). The live release check passed and found an
+  old defect: a session that loaded only `implement` labelled the first option of the commit question
+  `Go`. The recorder takes the gate word only, so the click became a witness and one more dialog
+  opened. `implement/SKILL.md` named the header and not the first option. It now says both, and
+  `epic-mode.md` says it for the confirming question. The other skill texts name no header: they
+  point to `record.md`, which states the form. Text only.
+
 ## Follow-ups
 
 Each one waits for its bar: it is built only when it gives a wrong result or blocks a real flow.
@@ -971,3 +979,12 @@ forms of the user's file. Fixed:
 
 The orchestrator typed these fixes and read their diff alone: N2 and N3 take code away, and the rest
 are one line each or text.
+
+### Review round 6
+
+The re-review of T027, 2026-12-25: the orchestrator alone, because the round changes three sentences of
+text and one pin. Both sentences are in place, and the pin failed for each before the edit. No rule, no
+end of a go and no exception changed: the word diff of the two skill texts holds only the new clauses.
+No finding. One defect is fixed:
+
+- F1 LOW `skills/implement/SKILL.md:228` — The text named the header of the commit question and not its first option, so a session could label it `Go`; it names the gate word.
