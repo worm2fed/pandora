@@ -14,8 +14,8 @@ from pathlib import Path
 
 SHIPGATE = Path(__file__).resolve().parents[1]
 REPO = SHIPGATE.parent
-# A changelog entry opens with its version at column 0: `v0.48.0 — what it does`.
-ENTRY = re.compile(r"^v(\d+\.\d+\.\d+)\b", re.M)
+# A changelog entry opens with its heading: `## 0.48.0 — 2026-12-04`.
+ENTRY = re.compile(r"^## (\d+\.\d+\.\d+) — ", re.M)
 
 
 class ReleaseTest(unittest.TestCase):
@@ -29,7 +29,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(len(entries), 1)
         newest = ENTRY.search((SHIPGATE / "CHANGELOG.md").read_text(encoding="utf-8"))
         if newest is None:
-            self.fail("no `v<version>` entry in shipgate/CHANGELOG.md")
+            self.fail("no `## <version> — <date>` heading in shipgate/CHANGELOG.md")
         self.assertEqual(entries[0]["version"], plugin, "marketplace.json")
         self.assertEqual(newest.group(1), plugin, "the newest CHANGELOG.md entry")
 
