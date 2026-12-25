@@ -1280,7 +1280,7 @@ class TestSettingsInStatus(JournalTestCase):
         self.assertEqual(settings[0], (
             "settings: autonomy=executive (legacy) · orchestration.review=workflow "
             "(project) · orchestration.explore=agents (default) · writing_style=plain "
-            "(default) · code_graph=auto (default)"))
+            "(default) · code_graph=auto (default) · commit_go=task (default)"))
         self.assertEqual(lines[-len(settings):], settings)
         until = json.loads(self.SCHEMA.read_text(encoding="utf-8"))["x-legacy-until"]
         legacy = [line for line in settings if "legacy line" in line]
@@ -1308,6 +1308,19 @@ class TestSettingsInStatus(JournalTestCase):
                          {"value": "ste-80", "source": "project",
                           "path": ".claude/shipgate.json"})
         self.assertEqual(set(doc["legacy"]), {"count", "until", "ended"})
+
+    def test_commit_go_from_the_umbrellas_settings_file(self):
+        """#106 FR-012: a nested repository's brief shows the project's `commit_go`, and
+        `status --json` holds it."""
+        self.sidecar(commit_go="build")
+        nested = self.root / "svc"
+        (nested / ".git").mkdir(parents=True)
+        self.assertTrue(self.settings_lines(cwd=nested)[0].endswith(
+            " · commit_go=build (project)"))
+        doc = json.loads(self.journal("status", "--json", cwd=nested, rc=OK).stdout)
+        self.assertEqual(doc["settings"].get("commit_go"),
+                         {"value": "build", "source": "project",
+                          "path": ".claude/shipgate.json"})
 
     def test_the_json_stays_strict_json_with_nan_in_a_settings_file(self):
         """Python's json reads NaN and Infinity; the HUD's JSON.parse refuses them. A bad
@@ -1354,7 +1367,7 @@ class TestHandoffInStatus(JournalTestCase):
     DEFAULT_LINE = (
         "settings: autonomy=ask (default) · orchestration.review=agents (default) "
         "· orchestration.explore=agents (default) · writing_style=plain (default) "
-        "· code_graph=auto (default)")
+        "· code_graph=auto (default) · commit_go=task (default)")
 
     def setUp(self):
         super().setUp()
@@ -1455,7 +1468,7 @@ class TestHandoffInStatus(JournalTestCase):
     def test_the_text_settings_line_does_not_change(self):
         self.assertEqual(load_journal_module().STATUS_KEYS, (
             "autonomy", "orchestration.review", "orchestration.explore", "writing_style",
-            "code_graph"))
+            "code_graph", "commit_go"))
         for value in (None, "off", "300k", 300000):
             with self.subTest(value=value):
                 if value is not None:
@@ -1485,7 +1498,7 @@ CONTRACT_BRIEF_RUNS = {
 SETTINGS_PIN = (
     "settings: autonomy=ask (default) · orchestration.review=agents (default) · "
     "orchestration.explore=agents (default) · writing_style=plain (default) · "
-    "code_graph=auto (default)"
+    "code_graph=auto (default) · commit_go=task (default)"
 )
 
 CONTRACT_BRIEF_PINS = {
@@ -2490,7 +2503,7 @@ class TestBoundBrief(_StreamRows, JournalTestCase):
             "No work streams recorded.\n"
             "settings: autonomy=ask (default) · orchestration.review=agents (default) "
             "· orchestration.explore=agents (default) · writing_style=plain (default) "
-            "· code_graph=auto (default)"))
+            "· code_graph=auto (default) · commit_go=task (default)"))
 
     # -- SC-002 ------------------------------------------------------------------
 

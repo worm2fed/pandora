@@ -2,11 +2,11 @@
 type: adr
 title: "0010. The publish dialog records the user's approval"
 created: 2026-11-06
-updated: 2026-12-14
+updated: 2026-12-24
 tags:
   - adr
   - shipgate-hud
-status: accepted (amended 2026-11-20, shipgate-hud 0.11.1; pointers 2026-12-13, shipgate-hud 0.14.2, and 2026-12-14, shipgate-hud 0.15.0)
+status: accepted (amended 2026-11-20, shipgate-hud 0.11.1; pointers 2026-12-13, shipgate-hud 0.14.2, 2026-12-14, shipgate-hud 0.15.0, and 2026-12-24, shipgate-hud 0.15.2)
 date: 2026-11-06
 issue: "#1"
 related:
@@ -69,5 +69,9 @@ once" the flow's `mr-opened` was still refused, and the next push asked again.
 - The HUD now writes to the journal, one event per approval. The README says so.
 - An approval lasts until the stream's next `task-done`, as every publish authorization
   does.
+  *Pointer 2026-12-24 (shipgate-hud 0.15.2, shipgate #106):* from shipgate 0.63.0 an approval
+  also ends when the stream is suspended, finished or started again, and when the user answers
+  a later go question with anything but an exact go (shipgate ADR 0023, amendment B, B12 and
+  B14). The journal computes this. The HUD still reads only `publish`.
 - With a shipgate older than 0.23.0 the record carries a key that journal.py does not check,
   and the old rule authorizes it as before.

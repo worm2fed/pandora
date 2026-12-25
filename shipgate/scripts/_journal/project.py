@@ -7,12 +7,13 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, cast, Dict, List, NamedTuple, Optional, Tuple, get_args
 
-from .vocab import InfraError, LEDGER_NUDGE_THRESHOLD, UsageError
+from .vocab import CommitGo, InfraError, LEDGER_NUDGE_THRESHOLD, UsageError
 from .plugin import (
     _config, _hooks_common, DEFAULT_DB_RELPATH, journaled_root, SIDECAR_RELPATH,
 )
+from .text import _one_line
 
 
 # --------------------------------------------------------------------------
@@ -316,6 +317,79 @@ def require_setting(resolved: Any, key: str) -> Any:
         if exc.exit_code == _config.EXIT_INFRA:
             raise InfraError(str(exc)) from exc
         raise UsageError(str(exc)) from exc
+
+
+_WARNING_CHARS = 400
+# A settings file above this size is not read for `commit_go`.
+_SETTINGS_FILE_BYTES = 1 << 20
+
+
+def commit_go_setting(project_dir: Path) -> CommitGo:
+    """``commit_go`` of the project at ``project_dir`` (ADR 0023 B1, B4). It never raises:
+    a value outside the set, a settings file that cannot be read as a JSON object or is
+    larger than 1 MB, and a schema that cannot be read each count as ``task``, with one
+    stderr line.
+
+    ``authorize`` and the recorder's ``append`` call it. An error or a slow read here would
+    cost a user's go its row, and the command gate reads a failed or timed-out
+    ``authorize`` as a pass (ADR 0023 §15). So it reads the two settings files only, never
+    a ``shipgate.md``, and the resolver sees the one key of each."""
+    try:
+        project_file = project_dir / SIDECAR_RELPATH
+        user_file = _config.user_settings_path()
+        project = _one_setting(project_file, "commit_go")
+        user = {} if project else _one_setting(user_file, "commit_go")
+        setting = _config.resolve_settings(
+            project_file, [], user_file, project_data=project, user_data=user,
+        ).get("commit_go")
+        if setting.problem is None and setting.value in get_args(CommitGo):
+            return cast(CommitGo, setting.value)
+        fault = (setting.problem.message if setting.problem is not None
+                 else "the settings schema gives no value")
+    except InfraError as error:
+        fault = str(error)
+    except Exception as error:  # noqa: BLE001 — see above
+        fault = f"{type(error).__name__}: {error}"
+    _print_warning(f"warning: commit_go counts as task: {fault}")
+    return "task"
+
+
+def _one_setting(path: Optional[Path], key: str) -> Dict[str, Any]:
+    """``{key: value}`` of the settings file at ``path``; ``{}`` when the file has no such
+    key, and when there is no regular file. InfraError for a file that is too large or
+    cannot be read as a JSON object."""
+    if path is None or not path.is_file():
+        return {}
+    if path.stat().st_size > _SETTINGS_FILE_BYTES:
+        raise InfraError(f"{path} is larger than 1 MB")
+    problems: List[Any] = []
+    data = _config.read_settings_file(path, problems, parse_int=_bounded_int)
+    if data is None:
+        raise InfraError(problems[0].message if problems else f"{path} cannot be read")
+    return {key: data[key]} if key in data else {}
+
+
+def _bounded_int(digits: str) -> Any:
+    """An integer of a settings file, or a float for one no setting holds. Python 3.9's
+    ``int`` takes about 8 s for a million digits, more than the command gate waits."""
+    return int(digits) if len(digits) <= 20 else float(digits)
+
+
+def _print_warning(text: str) -> None:
+    """TEXT on stderr as one clipped line of ASCII, or nothing when stderr takes none. The
+    hook decodes the line by its own locale, so a character of another encoding would end
+    the hook. A line left in the buffer of a closed pipe would make the exit code 120, so
+    that stderr is replaced. ``print`` to a stderr that is None would write to stdout."""
+    line = "".join(c if c.isprintable() else "?" for c in _one_line(text)[:_WARNING_CHARS])
+    line = line.encode("ascii", "backslashreplace").decode("ascii")[:_WARNING_CHARS]
+    try:
+        if sys.stderr is not None:
+            print(line, file=sys.stderr, flush=True)
+    except Exception:  # noqa: BLE001 — a warning never fails its command
+        try:
+            sys.stderr = open(os.devnull, "w", encoding="utf-8")
+        except OSError:
+            pass
 
 
 def _display_path(path: str, project_dir: Path) -> str:

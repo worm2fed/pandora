@@ -171,7 +171,7 @@ Order matters. Never leave a settings file pointing at a database that was not c
    when its answer differs from the default and from the user settings file; an absent key
    means the user value, else the default. `ledger` is optional: leave it out for
    `docs/ledger.md`. The three `enforce` flags default to true. `command_gate` holds a
-   model's `git commit`, `git push` and MR/PR creation until the user's go is recorded (ADR
+   model's `git commit`, `git push` and MR/PR creation until the user's go is in force (ADR
    0023). Write it `false` only when the user says the project runs unattended, with no
    user to answer.
 

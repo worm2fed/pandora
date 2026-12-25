@@ -50,11 +50,10 @@ or a go request, read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/record.md`
 every record form and **The user's go**.
 
 **Publishing follows the record, not the momentum.** The journal accepts `mr-opened` only when
-the stream holds one of two events, appended after its last `task-done`: a `review-verdict`
-with `verdict: ready` that was not forced, or the user's publish go. The newest verdict
+the stream holds one of two events: a `review-verdict` with `verdict: ready` after its last
+`task-done` that was not forced, or the user's publish go, still in force. The newest verdict
 decides, so a `not-ready` verdict after a ready one holds publishing again, unless the user's
-publish go is on record after the last `task-done`. `--force` does not waive this, and a
-forced verdict opens nothing.
+publish go is in force. `--force` does not waive this, and a forced verdict opens nothing.
 
 Never record a go as the user's yourself, in any form, and never append a
 `reply-witnessed`. The PreToolUse hook refuses both, and the journal refuses the retired

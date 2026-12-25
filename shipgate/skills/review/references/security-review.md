@@ -27,8 +27,8 @@ command then reviews no code and reports no finding. So the pass runs twice:
    that commit before the push.
 4. **Ask the gates in that order.** Before the commit, ask the commit go only. Ask the
    publish go after the built-in run on the commit has recorded a ready verdict. A publish
-   go covers the push until the next `task-done`, so a go asked earlier would cover the push
-   past a later finding, unless the briefed-pass hold below holds it.
+   go covers the push while it is in force, so a go asked earlier would cover the push past a
+   later finding, unless the briefed-pass hold below holds it.
 
 **The briefed-pass hold.** When a stream records a briefed pass, the command gate holds its
 push and its MR/PR creation until a ready built-in verdict is newer than its last

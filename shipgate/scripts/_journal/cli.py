@@ -775,7 +775,7 @@ def cmd_authorize(args, resolution: Resolution) -> int:
     conn = connect(resolution.db_path)
     try:
         answer = authorize(conn, args.gate, args.branch, resolution.db_path,
-                           subagent=args.subagent)
+                           resolution.project_dir, subagent=args.subagent)
     finally:
         conn.close()
     if args.json:

@@ -718,10 +718,12 @@ def _bad_value(path: str, key: str, value: Any, node: Dict[str, Any],
                    f"{_allowed(node)}")
 
 
-def _read_settings_file(path: Optional[Path],
-                        problems: List[Problem]) -> Optional[Dict[str, Any]]:
+def read_settings_file(path: Optional[Path], problems: List[Problem],
+                       parse_int: Optional[Callable[[str], Any]] = None
+                       ) -> Optional[Dict[str, Any]]:
     """The JSON object of one settings file; None when it is absent or unreadable (a
-    `not-json` problem for one that exists but is no JSON object)."""
+    `not-json` problem for one that exists but is no JSON object). PARSE_INT reads each
+    integer in the place of `int`."""
     if path is None:
         return None
     try:
@@ -735,7 +737,7 @@ def _read_settings_file(path: Optional[Path],
                                 f"{path} is not valid UTF-8: {exc}"))
         return None
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, parse_int=parse_int)
     except (ValueError, RecursionError) as exc:  # RecursionError: nesting too deep
         problems.append(Problem(NOT_JSON, str(path), None, None,
                                 f"{path} is not valid JSON: {exc}"))
@@ -1259,9 +1261,9 @@ def resolve_settings(project_file: Optional[Path], md_files: Sequence[ConfigFile
     schema = schema if schema is not None else load_schema()
     problems: List[Problem] = []
     if project_data is READ_FILE:
-        project_data = _read_settings_file(project_file, problems)
+        project_data = read_settings_file(project_file, problems)
     if user_data is READ_FILE:
-        user_data = _read_settings_file(user_file, problems)
+        user_data = read_settings_file(user_file, problems)
     project = _file_layer(project_data, project_file, SOURCE_PROJECT, schema, problems)
     user = _file_layer(user_data, user_file, SOURCE_USER, schema, problems)
     legacy = _legacy_layer(md_files, schema, problems)

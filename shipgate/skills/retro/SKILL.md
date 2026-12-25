@@ -95,7 +95,7 @@ proposal.
 | The share of user decisions after implement, with the go, spend and close-out gates left out, above the previous window | unknowns surface late | a `clarify` change or the `clarify_confirm` setting | Did a late decision rework a task? |
 | `review.third_not_ready` above 0, or `review.precision` below the previous window | a review loop or noise | a review rule | Did a round fix nothing? |
 | `review.findings.deferred` above 0 | the store of follow-ups | one bar verdict per finding the user names | As the bar |
-| 2 or more streams with 3 or more commit gos: `3+` in `go.streams_by_commit_gos` at 2 or more | the user is asked too often | a setting | Does it block a real flow? |
+| 2 or more streams with 3 or more commit gos: `3+` in `go.streams_by_commit_gos` at 2 or more. Leave out a journal that sets `commit_go: commit`. | the user is asked too often | the setting `commit_go: build`: one go covers the commits of a build | Does it block a real flow? |
 | `go.unrequested` above 0 | a go with no request | a check of the go record | Does a hand check explain it? |
 | `pr.briefed_no_builtin` or `pr.no_key` above 0 | a security pass not on record | a rule for a hook | Was a pass owed? |
 | `streams.dormant` above 0, in J1 | streams to close | `sweep`, run by the user | Not a follow-up |

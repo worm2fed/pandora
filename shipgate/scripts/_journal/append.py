@@ -8,18 +8,22 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, NamedTuple, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional, Tuple, get_args
 
 from .vocab import (
-    ARTIFACT_CLAIM_DEDUPE_SECONDS, ARTIFACT_DEDUPE_SECONDS, CONTRADICTED_KEY,
-    EVENT_VOCABULARY, InfraError, OBSERVED_KEY, PHASE_OF_EVENT, PHASE_ORDER,
-    RECORDED_BY_KEY, SIGNALS_MISSING_KIND, SIGNALS_MISSING_NOTE, TERMINAL_TYPES,
-    UNOBSERVED_KEY, VersionConflict,
+    ARTIFACT_CLAIM_DEDUPE_SECONDS, ARTIFACT_DEDUPE_SECONDS, CommitGo, CONTRADICTED_KEY,
+    EVENT_VOCABULARY, GO_SCOPE_KEY, GoGate, InfraError, OBSERVED_KEY, PHASE_OF_EVENT,
+    PHASE_ORDER, RECORDED_BY_KEY, SIGNALS_MISSING_KIND, SIGNALS_MISSING_NOTE,
+    TERMINAL_TYPES, UNOBSERVED_KEY, VersionConflict,
 )
 from .plugin import _hooks_common
-from .store import _row_to_event, _seconds_since, current_version, Event, utc_now
+from .project import commit_go_setting
+from .store import (
+    _row_to_event, _seconds_since, current_version, Event, read_events, utc_now,
+)
 from .sessions import _actor_session, appending_session, parse_actor, recorded_by_for
-from .fold import folded_phase
+from .approval import _go_gate, _is_user_payload, commit_go_scope
+from .fold import fold_stream, folded_phase
 from .artifacts import _artifact_key, _claim_rank, claim_of
 from .shapes import (
     _settle_verify_outcome, check_payload_size, normalize_payload, validate_event_type,
@@ -184,6 +188,9 @@ def append_event(
     if recorded_by:
         payload[RECORDED_BY_KEY] = recorded_by
     notices = _record_observation(conn, event_type, payload)
+    commit_go: CommitGo = "task"
+    if event_type in ("gate-decision", "go-requested") and payload["gate"] == "commit":
+        commit_go = commit_go_setting(project_dir)
 
     for attempt in range(2):
         conn.execute("BEGIN IMMEDIATE")
@@ -202,7 +209,9 @@ def append_event(
                     )
             _validate_own_session(conn, event_type, payload, canonical_actor, actor)
             if not force:
-                validate_gate(conn, stream, event_type, payload, project_dir)
+                validate_gate(
+                    conn, stream, event_type, payload, project_dir, commit_go
+                )
             else:
                 _require_closure_reason(
                     conn, stream, event_type, payload, force_reason
@@ -210,10 +219,13 @@ def append_event(
                 if event_type == "deviation":
                     _validate_waiver(payload)
                 elif event_type == "go-requested":
-                    _validate_go_request(conn, stream)
+                    _validate_go_request(conn, stream, payload, commit_go)
                 elif event_type == "mr-opened":
                     # No forced event opens a publish (ADR 0023 §17).
                     _validate_mr_opened(conn, stream, payload)
+
+            if event_type == "gate-decision":
+                _stamp_go_scope(conn, stream, payload, canonical_actor, commit_go)
 
             version = existing + 1
             implied_phase = PHASE_OF_EVENT.get(event_type)
@@ -295,6 +307,29 @@ def _record_observation(conn: sqlite3.Connection, event_type: str,
     if cause is not None:
         payload[UNOBSERVED_KEY] = cause
     return not_observed_lines(observation)
+
+
+def _stamp_go_scope(
+    conn: sqlite3.Connection, stream: str, payload: Dict[str, Any], actor: str,
+    commit_go: CommitGo,
+) -> None:
+    """Set ``scope: build`` on a build-scope go, and drop a caller's own ``scope`` from
+    every row at the commit and publish gates (ADR 0023 B4).
+
+    Each try of the write runs it inside the transaction. A phase read before the
+    transaction could be old: the go would then get a scope after its own end row.
+    """
+    gate = payload.get("gate")
+    if not isinstance(gate, str) or gate.strip().casefold() not in get_args(GoGate):
+        return
+    payload.pop(GO_SCOPE_KEY, None)
+    if (commit_go != "build" or _go_gate(payload) != "commit"
+            or not _is_user_payload(payload, actor)):
+        return
+    phase = fold_stream(read_events(conn, stream=stream))["phase"]
+    scope = commit_go_scope(commit_go, phase)
+    if scope == "build":
+        payload[GO_SCOPE_KEY] = scope
 
 
 def _touch_request_marker(conn: sqlite3.Connection, actor: str) -> None:

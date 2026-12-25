@@ -2,12 +2,12 @@
 type: adr
 title: "0023. The user's go is recorded where the user answers, and a commit waits for it"
 created: 2026-11-20
-updated: 2026-12-13
+updated: 2026-12-24
 tags:
   - adr
   - shipgate
   - hooks
-status: accepted (amendment B proposed 2026-12-06, #106; amendment C accepted 2026-12-13, #58)
+status: accepted (amendment B proposed 2026-12-06, revised and accepted 2026-12-24, #106; amendment C accepted 2026-12-13, #58)
 date: 2026-11-20
 issue: "#22, amended by #52, #106 and #58 (children of #37)"
 related:
@@ -90,7 +90,8 @@ through its tools. It is no defence against deliberate circumvention.
 1. **The go.** A go is the user's approval of one gate on one stream. The gates are
    `commit` and `publish`. A go is a `gate-decision` with `gate: <gate>`, `decision:
    <gate>`, `raised_by: user` and a `source` marker. A publish go also satisfies the commit
-   gate. A go lasts until the stream's next `task-done`.
+   gate. A go lasts until the stream's next `task-done`. (Amended 2026-12-24, #106: B2, B12 and
+   B14 say when a go ends.)
 2. **Five markers** (four since the amendment, which retires `read`). `source` is one of
    `dialog`, `shell`, `question`, `prompt` and `read`. `question` marks an exact go from a
    question answer. `prompt` marks an exact go from a typed reply. `read` marks a go that
@@ -100,7 +101,7 @@ through its tools. It is no defence against deliberate circumvention.
 3. **The go request.** A new event, `go-requested`, records that a session put one gate of
    one stream to the user. It keeps the question text. The model writes it with a normal
    `append`, because a request authorizes nothing. Any session can write it for any live
-   stream. A request is open until a marked user decision at that gate or a witness of the
+   stream (narrowed 2026-12-24, #106: B7). A request is open until a marked user decision at that gate or a witness of the
    request lands on the stream.
 4. **A reply answers every open request of its own session.** A reply is a question answer
    or a typed prompt. For each open request the reply is an exact go or it is not. The
@@ -344,7 +345,8 @@ A4. **A read row from 0.28.0 is inert.** It stays in the journal, and the journa
 A5. **The hold of the command gate names the confirming question.** A witness of the
     stream at the gate, newer than the last `task-done`, means that the user's reply was no
     exact go. The hold then asks for a new go request and one confirming question. The
-    `authorize` reason stays `witness-waits`.
+    `authorize` reason stays `witness-waits`. (Amended 2026-12-24, #106: B6 says which
+    witness counts.)
 
 A6. **A note that names the recorder still counts, and the exemption is rejected.**
     The false refusal of decision 21 stays: the line names the script wherever its raw text
@@ -420,16 +422,19 @@ A7. **A printed go request runs as printed (#55, 0.28.2).** Each refusal and con
     events. A shell example in its text that runs the recorder through a variable is still
     refused.
 
-## Amendment (2026-12-06, #106): a commit go can cover the build
+## Amendment (2026-12-06, revised 2026-12-24, #106): a commit go can cover the build, no new one is asked while one is in force, and a go ends with its work
 
-Status: proposed. This is amendment B, with the items B1 to B6. Earlier text that says "the
+Status: accepted (shipgate 0.63.0). This is amendment B, with the items B1 to B16. Earlier text that says "the
 amendment" means the amendment of #52 (A1 to A7). The user answered four forks of #106 on
 2026-12-06 (the scope, the end, the modes, the timing), and the lead relayed them. The lead
-ruled on two more (the publish go, the proof), open to the user's veto. The implementation
-is parked until the December gate review (about 2026-12-22). It runs together with #58,
-which changes when a publish go ends, in the same helper. Its first task re-reads this
-amendment against both. The PRD is `../prd/commit-go-scope.md`; the worklog holds the
-measurement.
+ruled on two more (the publish go, the proof), open to the user's veto. The December gate
+review decided the build on 2026-12-24 and added the second part, B7 to B11. The user
+answered two forks of that part (the refusal, the value `commit`), and the lead ruled six.
+The same day the user added the third part, B12 to B16: a publish go outlives its merged PR.
+The user answered two of its forks (what a go opens after the MR/PR is open, and a reply that
+is no go), and the lead ruled three.
+#58 shipped before this amendment, as amendment C: it adds a hold on the publish and changes
+no go. The PRD is `../prd/commit-go-scope.md`; the worklog holds the measurement.
 
 ### Context
 
@@ -441,11 +446,25 @@ changed the plan.
 Note (2026-12-07): since 0.54.0 the flow texts ask no new commit go while one is in force, so
 a build asks once per `task-done` window, not once per commit group (PRD FR-002).
 
+Note (2026-12-24): the flow texts did not do that. In three production journals from
+2026-12-08 to 2026-12-22, 17 of 29 consecutive pairs of commit gos (59%) have no `task-done`
+between them. Before the text rule the share was 57% (55 of 96). The first step of every ask
+is the append of a `go-requested`, and that append reads no go. So the ask always succeeds,
+whatever the text says.
+
+Note (2026-12-24, the third part): decision 1 also ends a go too late. A publish go covers one
+publish, but only a `task-done` ends it, so it can outlive its merged PR. It opens commits
+too. The stream of #106 held such a go for 17 days. In this repo, 107 past branch commits were
+made under a go. An end at a suspended or finished stream would have held 0 of them. An end at
+`mr-opened` would have held 2, both a merge of main into an open PR. In a production project
+with several repositories, 10 of 27 PR streams open two repositories in one go window, and an
+end at `mr-opened` would ask each of them again.
+
 The rule was one of the defaults of #22 (PRD `approval-path.md`, ruling 8): the user did not
 object, but did not choose it. Neither this ADR nor ADR 0015 states its reason. Three
 reasons follow from the text: the go matches the work that the user saw; it bounds stale
 rows (A4); and a publish go asked before a later finding must not let the push pass
-(`review/references/security-review.md`, step 4; #58).
+(`review/references/security-review.md`, step 4; amendment C now holds that push).
 
 This repo's journal shows the other pattern. 48 of 50 go requests are at the publish gate:
 the flow commits at the end, under one go. 2 of 50 answers were not the gate word, and 1 of
@@ -453,47 +472,115 @@ the flow commits at the end, under one go. 2 of 50 answers were not the gate wor
 
 ### Decision
 
-B1. **A setting chooses the scope of a commit go.** `commit_go` takes `task` (the default)
-    or `build`. The project file and the user file can set it. The rule is the same in
-    `ask` and `executive` mode.
+B1. **A setting chooses how much one commit go covers.** `commit_go` takes `commit`, `task`
+    (the default) or `build`. The project file and the user file can set it. The rule is the
+    same in `ask` and `executive` mode. B10 defines `commit`.
 
 B2. **A build-scope go stays in force until the stream leaves implement.** With `build`, a
     commit go that the user gives while the stream is in implement covers every commit on
     that stream. A `task-done` does not end it. The first later row of these ends it:
     - a `phase-entered` of a phase other than implement. An implied row counts, so any
       `review-verdict` ends it, `not-ready` included.
-    - a scope change: a `deviation` of kind `scope` (trimmed, any case). The flow records
-      one when the plan's tasks or files change after the go.
-    - a `flow-suspended`, `flow-completed` or `flow-abandoned`. A suspended or finished
-      stream has left implement too.
+    - a scope change: a `deviation` of kind `scope` or `plan-change` (trimmed, any case). The
+      flow records one when the plan's tasks or files change after the go.
+    - an end of B12 or B14, except the `task-done`. A suspended or finished stream has
+      left implement too.
 
     A return to implement does not bring the go back. This qualifies decision 1 for the
     commit gate only.
 
-B3. **Every other go keeps decision 1.** A commit go given outside implement is a
-    task-scope go. A publish go ends at the next `task-done` under both values, and it
-    satisfies the commit gate only until then.
+B3. **Every other go ends at the next `task-done`, as in decision 1.** A commit go given
+    outside implement is a task-scope go. The setting never changes a publish go. B12 and B14
+    add earlier ends for every go. A lead stream takes no go (ADR 0053,
+    amendment A), so B2 never applies there.
 
 B4. **The journal records the scope on the go's row.** When `append` writes a go at the
     commit gate, with `build` resolved for the project and the stream in implement, it sets
     `scope: build` on the row. The journal owns the key: it drops a caller's `scope` on
     every row at the commit and publish gates, as it drops `recorded_by` (ADR 0010). A bad
-    value of the setting counts as `task` and never refuses a go row. The go rule reads the
+    value of the setting counts as `task` and never refuses a go row. The read is bounded and never
+    fails: it opens the two settings files only, and a file above 1 MB counts as `task`. A slow or
+    failed read in `authorize` would let the command pass (decision 15). The go rule reads the
     row, not the setting. So `status --json` and `position --json` agree with the command
     gate (ADR 0009), and a later change of the setting widens no go on record.
-    shipgate-hud reads only `publish`, which this amendment does not change.
+    shipgate-hud reads only `publish`. Its shape does not change. B12 and B14 can change its
+    value to `held`.
 
 B5. **The model still writes no go.** No new event and no field that the model writes
     gives a go its scope. Decisions 14, 15 and 18 and the forgery net do not change. The
-    PreToolUse hook does not change: it asks `authorize`, and the rule and the hold text
-    live in the journal.
+    rule and the hold text live in the journal. The PreToolUse hook asks `authorize` as
+    before (B16).
 
 B6. **The hold says which go ended.** With `build`, in implement, the command gate's hold
     says that one go covers the build's commits. It asks for a question that names the
     plan's commit groups ("Commit C1 to C7 as the plan lists them?"), or the task ids of
-    each commit when the plan names no groups. When a build-scope go has ended, the hold
-    names the row that ended it. A witness older than the newest go at the gate asks for no
-    confirming question.
+    each commit when the plan names no groups. When the newest go for the gate ended at a
+    row other than a `task-done`, the hold names the go and the row. Three cases keep the
+    text: no go at all, a `task-done` after that row, and a reply that waits for its
+    confirming question. A witness asks for a confirming question only when it is newer than
+    every go that satisfies the gate and than the last row of B12, and not older than the row
+    that ended the newest of those gos. Its text says "holds no go in force", because the
+    witness can itself have ended a go. This amends A5.
+
+B7. **The journal refuses a commit go request while a commit go is in force** (the in-force
+    refusal). `append` writes no row and no marker file, and exits 4. The text names the go
+    (its seq, its time, its question) and says when it ends. It says to commit now and to
+    ask the user nothing, and to pass that on when another session works on the stream.
+    `--force` does not waive it, and the text says so. This narrows decision 3: a session
+    can no longer write a request for any live stream at any time.
+
+B8. **Which go counts for the refusal.** A commit go that opens the commit gate, by the one
+    rule of B15. A publish go does not count, although it can open the commit gate: the user
+    answered another question. With `build`, in implement, a task-scope go does not count
+    either: the new go would cover more. On a lead stream no go
+    counts, because the gate holds there whatever go the stream has. `append` refuses the
+    request there already (ADR 0053), and a forced one lands, as today.
+
+B9. **The refusal is narrower than the gate, never wider.** Wherever the journal refuses a
+    request, `authorize` passes the commit. Wherever `authorize` holds a commit for want of
+    a go, the journal takes the request that the hold prints.
+
+B10. **`commit` turns the refusal off.** With `commit_go: commit`, the journal takes every
+     request, and the flow asks before each commit. The go itself lasts as with `task`,
+     because the command gate cannot count commits. Until the setting says `commit`, the
+     refusal wins over an instruction in words that asks for a go per commit. The refusal
+     names the value and says that only the user sets it.
+
+B11. **The publish gate has no such refusal.** The publish question carries the digest, which
+     is what the user approves. In this repo's journal, 2 of 82 publish requests came under a
+     publish go, and both were new publishes. And amendment C can hold a push while the go
+     is in force, so "publish now" could be false.
+
+B12. **A go ends with its work.** Beside the `task-done`, these rows end every go of the
+     stream, for the commit and for the push: a `flow-suspended`, a `flow-completed`, a
+     `flow-abandoned` and a new `flow-started`. So a stream that is revived, or created again
+     under the same branch name, asks at its first commit and its first push. The hook asks
+     neither the forge nor git: the close-out records an observed merge as `flow-completed`.
+
+B13. **An `mr-opened` ends no go.** One go covers every repository that a stream spans, so the
+     commit and the push in the next repository pass after the first MR/PR opens. The refusal
+     of B7 reads the same rule: a commit go request after an `mr-opened`, under a commit go in
+     force, is refused, and the gate passes the commit.
+
+B14. **A reply that is no go ends an older go, when its question came after that go.** The
+     witness names its go request, and the rule compares the seq of that request with the seq of
+     the go. Such a witness at the commit gate ends the go, a publish go included, for the commit
+     and for the push. So after a "no" to a commit question the push asks again too. At the
+     publish gate it ends a publish go and leaves a commit go. The
+     confirming question of A2 then gives the new go. A reply to a question from before the go
+     ends nothing, because the approval is then the newer word: a publish go closes no commit
+     request (decision 4), so such a request can still be open, also in another session.
+
+B15. **One rule.** One pure function names the row that ends a go. `authorize`, `status --json`,
+     `position --json`, the digest, `mr-opened` and the refusal of B7 read it. `mr-opened` reads
+     every row type that the rule needs. This narrows decision 1 for both gates, and it widens
+     nothing: only B2, under `commit_go: build`, lets a commit pass that 0.62.0 holds.
+
+B16. **No hook script changes.** A go is in force or ended as a whole, so a publish go that
+     opens the push also opens the commit. The hook's one question per directory, for the
+     strongest gate, stays right for a line that commits and pushes (C5). This is why a witness
+     at the commit gate ends an older publish go for the push too: else
+     `git commit && git push` would pass a commit that the user has just declined.
 
 ### Alternatives considered
 
@@ -514,21 +601,100 @@ B6. **The hold says which go ended.** With `build`, in implement, the command ga
   worklog's task paths.** A go binds no session (decision 13), and a handoff mid-build is
   normal. The end of implement bounds the go, and the push keeps its own go. The command
   gate cannot see a commit's files before the commit.
+- **A notice in place of the refusal (B7).** The append would exit 0 and say that a go is in
+  force. The step then looks successful, and the flow's next step is the question. With the
+  row written, the open request also waits for a reply, and a later `yes` to another
+  question becomes a go.
+- **A PreToolUse hook that refuses a question with the header `Commit`.** It also stops a
+  question with no request, and a question sent in the same message as the refused append.
+  But it adds a hook to every question in every project. It is offered to the user when the
+  count after release stays above the bar (PRD SC-010).
+- **Two lists, one for the gate and a shorter one for the refusal (B15).** The second round
+  had them, because the gate's list was too wide for an answer that says "commit now, ask
+  nothing". With the ends of B12 and B14 the gate can use the same list, and one rule cannot
+  disagree with itself.
+- **An `mr-opened` ends a go for new commits, or for everything (B13).** New work on an open PR
+  would then need a new go. But a stream that spans several repositories would answer one more
+  question per later repository: 10 of 27 PR streams of a production project. The issue exists to
+  remove such questions. It would also change the hook, because `git commit && git push` asks
+  about the push only.
+- **An `mr-opened` ends a go for its own repository only.** The row names no repository in a
+  checked form, and the gate knows the branch only. It stays a follow-up for a case on record.
+- **Read the merge from the forge or from git (B12).** It puts a network call or a git call
+  into the hook, and git does not show a squash merge.
+- **Leave an older go in force after a reply that is no go (B14).** The gate would open a
+  commit or a push that the user has just declined.
+- **End a ready verdict on the same rows.** It would change what `mr-opened` and shipgate-hud
+  accept. The command gate reads no verdict, so the first push asks anyway.
+- **Every witness ends the older gos, whatever its question (B14).** An open commit request of
+  one session would then end the publish go that the user gave later in another session. The
+  user declined nothing there.
+- **A witness at the commit gate leaves the push of an older publish go open (B14).** The hook
+  would then have to ask about both gates for a line that commits and pushes. No case is on
+  record, so one more publish question in that case costs less than a change of the hook.
+- **`--force` with a reason as the way to a go per commit (B7, B10).** The model would lift
+  the refusal alone. Decision 17 removed the same path from `mr-opened`, because 13 forced
+  events had made it the normal one.
+- **A sentence that exempts a user's own rule, with no setting.** It is text again, and a
+  model can read it as a reason to ask.
 
 ### Consequences
 
-- With the default, no row gains a key, and the texts and the answers are those of today.
-  A caller's `scope` at the commit or publish gate is dropped under both values.
+- With the default, no row gains a key. A caller's `scope` at the commit or publish gate is
+  dropped under every value.
+- With every value, the command gate holds more than today: after a row of B12, and after a
+  witness. The hook contract changes for every user, and the release note says so.
+- A reply to a later question ends the older go when it is not an exact go, also a reply about
+  something else. After a "no" to a commit question the push asks again too. The README and the
+  changelog entry say both.
+- No file under `hooks/` changes, so the no-op path of every hook stays as it is. The change
+  of the hook contract still gets the full security review.
+- With `task` and `build`, the flow records no commit go request while the user's publish go is
+  in force, because the publish go covers the commit (decision 1). A request made there still
+  lands (B8). With `commit` the flow asks before each commit, also under a publish go.
+- With `task` and `build`, a second commit go request under a go in force is refused. The
+  user no longer sees each later commit group before it lands. The digest before the first
+  push still shows every commit.
+- A user whose own instructions ask for a go per commit sets `commit_go: commit`. Until then
+  the plugin's refusal wins. The README and the changelog entry say so.
 - With `build`, one answer covers commits whose code the user has not seen when they
-  answer. The user approves the plan's groups. The push keeps its own go, and its digest
-  shows every commit.
-- A `not-ready` verdict ends a build-scope go. Today it ends no go.
+  answer. The user approves the plan's groups. The push keeps its own go, and the digest
+  before the first push shows every commit.
+- A `not-ready` verdict ends a build-scope go. It ends no other go.
 - The status brief's settings line shows `commit_go`.
 - Known limits, accepted:
+  - A refused request leaves no row, so the journal cannot count the refusals. The pairs of
+    commit gos with no `task-done` between them are the measure.
+  - Under `build`, a typed `commit` with no open request also gives a build-scope go
+    (decision 9), and no question named the commit groups. The user opted in to `build`.
+  - A `capture-done` ends no task-scope go and no publish go. A commit of the captured
+    documents is part of the same work.
+  - A ready verdict stays valid until the next `task-done`, also on a revived stream.
+    `publish`, `mr-opened` and shipgate-hud read it; the command gate does not.
+  - A stream that finishes by age, with no closing row, ends no go. A new `flow-started` does.
+  - Under `build`, the scope is fixed at the user's answer, not at the question. A question from
+    design that is answered in implement gives a build-scope go. So does a setting that changes
+    to `build` before the answer. The push stays held.
+  - `journal.py import` renumbers the rows, and a witness keeps the old number of its request.
+    So B14 can miss a reply that was no go, or end a go that is in force. Only the user runs an
+    import.
+  - When one branch name matches two live streams, the refusal of B7 can name another stream
+    than the gate asks about. The gate then holds and prints the right request.
+  - A new commit on an open PR with no `task-done` before it still passes on the older go, and
+    so does its push. A PR can also merge while its stream stays open. B12 closes the case of a
+    suspended, finished or re-created stream.
+  - The model can still open a question with no request. In its own stream the click then
+    records a go with no request (decision 9). `journal.py retro` counts such a go.
+  - A question sent in the same message as the refused append can still open: the docs of
+    Claude Code do not say. The flow texts send the request on its own.
+  - `append --batch` stops at a refused line, as at any refused line. The lines before it are
+    on record, and the error names the line.
+  - The setting comes from the settings file above the directory the command runs in, as every
+    setting does. A request run outside the project reads the user's file or the default.
   - A commit of files outside the plan passes while a build-scope go is in force, as it
     passes today while a task-scope go is in force. The review sees the diff.
-  - A `deviation` of kind `scope` that the flow writes for another reason also ends a
-    build-scope go. It can only end a go early.
+  - A `deviation` of kind `scope` or `plan-change` that the flow writes for another reason also
+    ends a build-scope go. It can only end a go early.
   - A flow that never records a review verdict keeps a build-scope go in force through its
     local commits. The push still needs the publish go.
   - A planted journal's go row with `scope: build` covers more commits than a planted row
