@@ -626,9 +626,9 @@ class TestClarifyConfirmBatch(unittest.TestCase):
                              "## Step 3 — Write the PRD"))
         self.assertIn("In `ask` mode, leave out its \"Assumptions (executive)\" section", step3)
 
-    def test_the_prd_and_the_changelog_name_the_request_or_the_issue(self):
+    def test_the_prd_and_the_adr_name_the_request_or_the_issue(self):
         # R4-3 and R4-5: the UI rule's scope is the request or the issue, everywhere.
-        for path in ("docs/prd/clarify-unknowns.md", "CHANGELOG.md",
+        for path in ("docs/prd/clarify-unknowns.md",
                      "docs/adr/0029-clarify-confirms-its-risky-assumptions-in-one-batch.md"):
             with self.subTest(path=path):
                 text = flat((SHIPGATE / path).read_text())
@@ -1686,12 +1686,10 @@ class TestTheFlowName(unittest.TestCase):
                     self.assertEqual(hits.count(hit), count, hit)
                 self.assertEqual([h for h in hits if h not in kept], [])
 
-    def test_the_readme_and_the_changelog_say_the_old_name_fails(self):
-        for rel in ("README.md", "CHANGELOG.md"):
-            with self.subTest(file=rel):
-                text = flat((SHIPGATE / rel).read_text())
-                self.assertIn("a call to `shipgate:feature` fails", text)
-                self.assertIn("`shipgate:flow`", text)
+    def test_the_readme_says_the_old_name_fails(self):
+        text = flat((SHIPGATE / "README.md").read_text())
+        self.assertIn("a call to `shipgate:feature` fails", text)
+        self.assertIn("`shipgate:flow`", text)
 
     def test_explore_workflow_points_at_the_fan_reference(self):
         text = flat((SHIPGATE / "skills/flow/references/explore-workflow.md").read_text())
@@ -2132,9 +2130,6 @@ class TestWhenAGoEndsText(unittest.TestCase):
         cls.epic = flat((SHIPGATE / "skills/flow/references/epic-mode.md").read_text())
         cls.readme = flat((SHIPGATE / "README.md").read_text())
         cls.glossary = flat((SHIPGATE / "docs/glossary.md").read_text())
-        entries = re.split(r"^(?=v\d+\.\d+\.\d+ )", (SHIPGATE / "CHANGELOG.md").read_text(),
-                           flags=re.M)
-        cls.changelog = flat(next((e for e in entries if e.startswith("v0.63.0 ")), ""))
 
     def flow_texts(self):
         return {"implement": self.implement, "record": self.record, "epic-mode": self.epic}
@@ -2181,12 +2176,7 @@ class TestWhenAGoEndsText(unittest.TestCase):
             {"README": self.readme},
             "With `commit_go: task` or `build`, a commit needs no go request while your publish "
             "go is in force: the publish go covers it.")
-        self.each(
-            {"changelog": self.changelog},
-            "with `task` or `build`, a commit needs no go request while a publish go is in "
-            "force, because the publish go covers it.")
-        for home, text in {**self.flow_texts(), "README": self.readme,
-                           "changelog": self.changelog}.items():
+        for home, text in {**self.flow_texts(), "README": self.readme}.items():
             with self.subTest(home=home, claim="stated once"):
                 self.assertEqual(text.count("needs no go request"), 1)
         self.assertIn("append a `go-requested` for the commit gate before each commit, with one "
@@ -2202,9 +2192,6 @@ class TestWhenAGoEndsText(unittest.TestCase):
             {"README": self.readme},
             "With `commit`, the flow asks before each commit, also while a publish go is in "
             "force, and the journal takes every request.")
-        self.each(
-            {"changelog": self.changelog},
-            "the flow asks before each commit, also while a publish go is in force.")
 
     def test_the_flow_texts_say_when_a_go_ends(self):
         self.each(
@@ -2284,7 +2271,7 @@ class TestWhenAGoEndsText(unittest.TestCase):
     def test_a_wider_request_lands_under_build(self):
         """FR-019."""
         self.each(
-            {"README": self.readme, "glossary": self.glossary, "changelog": self.changelog},
+            {"README": self.readme, "glossary": self.glossary},
             "With `build`, a request in implement still lands when only a task-scope go is in "
             "force, because the new go covers more.")
 
@@ -2302,10 +2289,10 @@ class TestWhenAGoEndsText(unittest.TestCase):
         self.assertIn("With `commit_go: build`, a row of kind `scope` or `plan-change` ends the "
                       "commit go", flat(section(text, "## Record each task (journaled projects)")))
 
-    def test_the_readme_and_the_changelog_carry_the_plain_sentences(self):
+    def test_the_readme_carries_the_plain_sentences(self):
         """FR-023 and FR-031."""
         self.each(
-            {"README": self.readme, "changelog": self.changelog},
+            {"README": self.readme},
             "Until you set `commit_go: commit`, the in-force refusal wins over an instruction in "
             "words that asks for a go per commit.",
             "A reply to a later question at that gate ends the older go when it is not an exact "

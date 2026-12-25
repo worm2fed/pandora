@@ -130,5 +130,16 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `README.md` links to the changelog and never copies entries, because copies drift.
   astrolabe has no `CHANGELOG.md`: its notes live in its `README.md` "Status" section,
   newest first, and its ReleaseTest pins `v<version>` in that `README.md`.
+  A `CHANGELOG.md` entry is for a person who upgrades, and it has one form
+  (`shipgate/docs/adr/0057-the-changelog-is-written-for-a-person-who-upgrades.md`;
+  `shipgate/tests/test_changelog.py` checks it for both plugins):
+  `## <version> — <date of the merge>`, newest first; one or two sentences that say what the
+  release is, with its links (`[#106]`, `[ADR 0023]`, defined at the end of the file); then
+  bullets under **Upgrade**, **Added**, **Changed**, **Fixed** and **Removed**, in this order,
+  each only when it has a bullet. One bullet is one change: what changes for the user, and what
+  they must do. What they must do and what stops working go under **Upgrade**. The cause, the
+  evidence and the tests stay in the issue, the PR and the ADR. When the merge slips a day,
+  correct the date before the merge; after it, the heading never changes. A test pins the form,
+  never a sentence of the changelog.
 - Hooks under `<plugin>/hooks/` run on every user's machine in every project they open:
   the no-op-when-not-applicable path is a correctness requirement.
