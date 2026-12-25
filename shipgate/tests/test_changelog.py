@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-PLUGINS = ("shipgate",)
+PLUGINS = ("shipgate", "shipgate-hud")
 
 WEB = "https://github.com/worm2fed/pandora/"
 GROUPS = ["Upgrade", "Added", "Changed", "Fixed", "Removed"]
