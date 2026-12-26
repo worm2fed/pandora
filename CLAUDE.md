@@ -25,7 +25,10 @@ live outside the repo (the session scratchpad, or `.claude/` which is gitignored
 journal db only — check before assuming).
 
 Before finishing any change, grep the diff for the private project's name, its tracker id
-pattern and its paths; treat a hit as a blocker, not a nit.
+pattern and its paths; treat a hit as a blocker, not a nit. `shipgate/tests/test_private_forms.py`
+checks every tracked file for home paths, session ids, terminal and person labels and mail
+addresses, and for the names in `PANDORA_PRIVATE_NAMES`, but it does not read a new file
+before `git add`.
 
 ## Working here
 

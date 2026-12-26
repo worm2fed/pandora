@@ -133,6 +133,13 @@ dialogs in about 2 hours, 4 answers "commit", 0 changes to the plan.
 | Publish requests under a publish go | 2 of 82. Both came after an `mr-opened` and a new verdict |
 | Settings read (`project_settings`), 30 calls in this repo | median 1.6 ms, max 2.8 ms |
 
+Correction (2026-12-26): the second row is not "the same share" as the first. The first counts
+pairs (17 of 29, 59%), and the second counts gos (55 of 96, 57%). 20 of the 96 are the first
+go of their stream and are in no pair. On pairs the share before the text rule is 55 of 76
+(72%), and chance can explain the fall to 59% (one-sided Fisher p 0.13). So the rows neither
+show "no change" nor prove an effect. The trigger of the build is the row below them: 3
+streams, against a bar of 2.
+
 ### Round 3, 2026-12-24
 
 Read-only queries of this repo's journal and of git. The journal keeps no record of a push, so

@@ -17,9 +17,11 @@ and the change against it (ΔΔ). A row whose |ΔΔ| exceeds the judge-noise flo
 flagged ◀. For a one-arm mode (none or bare) the baseline value and ΔΔ read the score of
 that arm. A row recorded under another harness or judge is marked `~`: the row may have
 moved because the model or the judge moved. Re-run it on the unchanged tree before you
-read the flag as a regression. A row is marked `$` when the with arm costs more than 1.5
-times the bare arm per run and |delta| is within the noise floor: the plugin costs more
-and changes nothing.
+read the flag as a regression. A `version:` line counts the rows recorded on another
+plugin version than the result's: a ΔΔ against such a row spans every change between the
+two versions. It leaves out a bare row, because no plugin loads there. A row is marked `$`
+when the with arm costs more than 1.5 times the bare arm per run and |delta| is within the
+noise floor: the plugin costs more and changes nothing.
 
 Modes. A with-without result takes its scores from the harness aggregates. An
 `--ablation none` result is mode "none": its one arm is the with arm. A results dir with
@@ -303,6 +305,12 @@ def harness_of(row):
     return f"claude {row.get('claude') or '?'} / judge {row.get('judge') or '?'}"
 
 
+def version_of(row):
+    """The plugin version of a result or baseline row; None when it is not recorded."""
+    version = row.get("version")
+    return None if version == "?" else version
+
+
 def score_key(mode):
     """The value that ΔΔ compares: the delta for a two-arm mode, else the score of the one arm."""
     return {"none": "with", "bare": "without"}.get(mode, "delta")
@@ -400,6 +408,8 @@ def main():
     replaced = {}
     recordable = {}
     base_harnesses = {}
+    other_versions = {}
+    versioned = 0
     for key in sorted(current):
         name, model = key
         cur = current[key]
@@ -434,6 +444,10 @@ def main():
         if base:
             base_harnesses[base_h or "unrecorded"] = base_harnesses.get(base_h or "unrecorded", 0) + 1
             recorded = f"{base.get('version', '—')} {base.get('results', '')[:10]}".rstrip()
+            cur_v, base_v = version_of(cur), version_of(base)
+            versioned += cur["mode"] != "bare"
+            if cur["mode"] != "bare" and cur_v and base_v and cur_v != base_v:
+                other_versions[base_v] = other_versions.get(base_v, 0) + 1
         else:
             others = sorted(m for m in rows if m != model)
             recorded = f"— (rows for: {', '.join(others)})" if others else "—"
@@ -465,6 +479,11 @@ def main():
     if moved:
         print(f"~ {moved} row(s) recorded under a different harness: a flag there may be drift, not the plugin. "
               f"Re-run on the unchanged tree before reading it as a regression.")
+    if other_versions:
+        under = ", ".join(f"{v} ({n})" for v, n in sorted(other_versions.items(), key=lambda kv: (-kv[1], kv[0])))
+        print(f"version: {sum(other_versions.values())} of {versioned} baseline row(s) recorded on "
+              f"another plugin version than the result's: {under}. A ΔΔ there spans every "
+              f"change between the two versions: name a control before you read it as one release's change.")
     for line in warnings:
         print(line)
     for line in voided:

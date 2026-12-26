@@ -228,6 +228,59 @@ class CompareTestCase(CompareBase):
         self.assertIn("recorded under unrecorded (1)", out)
 
 
+class VersionTest(CompareBase):
+    """A ΔΔ against a row of another plugin version spans every change between the two versions."""
+
+    def recorded(self, *versions):
+        """One baseline row per version, for the cases 01-case, 02-case, ..."""
+        for n, version in enumerate(versions, 1):
+            self.compare("--record", write_result(self.tmp, f"2026-10-06T10-00-0{n}-000Z", [self.case(n)], version=version))
+
+    def case(self, n):
+        return ww_case([run()] * 3, [run()] * 3, name=f"0{n}-case")
+
+    def result(self, count, version="0.36.0"):
+        return write_result(self.tmp, "2026-10-12T10-00-00-000Z", [self.case(n + 1) for n in range(count)], version=version)
+
+    def test_the_rows_of_another_version_are_counted_with_their_versions(self):
+        self.recorded("0.34.0", "0.35.0", "0.34.0", "0.36.0")
+        out = self.compare(self.result(4))
+        self.assertIn("version: 3 of 4 baseline row(s) recorded on another plugin version than the result's: "
+                      "0.34.0 (2), 0.35.0 (1)", out)
+        self.assertIn("name a control before you read it as one release's change", out)
+
+    def test_rows_of_the_same_version_print_no_line(self):
+        self.recorded("0.36.0", "0.36.0")
+        self.assertNotIn("another plugin version", self.compare(self.result(2)))
+
+    def test_a_row_with_no_version_is_not_counted(self):
+        self.recorded("0.34.0", "0.34.0")
+        rows = json.loads(self.baseline.read_text())
+        del rows["cases"]["01-case"][MODEL]["version"]
+        rows["cases"]["02-case"][MODEL]["version"] = "?"
+        self.baseline.write_text(json.dumps(rows))
+        self.assertNotIn("another plugin version", self.compare(self.result(2)))
+
+    def test_a_bare_run_is_not_counted_because_it_loads_no_plugin(self):
+        for name, version in (("2026-10-06T10-00-00-000Z", "0.34.0"), ("2026-10-12T10-00-00-000Z", "0.36.0")):
+            d = write_result(self.tmp, name, [one_arm_case([run()] * 3)], ablation="none", version=version, bare=True)
+            out = self.compare(*(["--record"] if version == "0.34.0" else []), d)
+        self.assertIn(" bare ", out)
+        self.assertNotIn("another plugin version", out)
+        self.recorded("0.35.0")
+        old = json.loads(self.baseline.read_text())
+        old["cases"]["02-case"] = {MODEL: dict(old["cases"]["01-case"][MODEL], mode="bare")}
+        self.baseline.write_text(json.dumps(old))
+        bare = write_result(self.tmp, "2026-10-13T10-00-00-000Z", [one_arm_case([run()] * 3, name="02-case")],
+                            ablation="none", version="0.36.0", bare=True)
+        both = write_result(self.tmp, "2026-10-14T10-00-00-000Z", [self.case(1)])
+        self.assertIn("version: 1 of 1 baseline row(s)", self.compare(bare, both))
+
+    def test_a_result_with_no_version_counts_no_row(self):
+        self.recorded("0.34.0")
+        self.assertNotIn("another plugin version", self.compare(self.result(1, version="")))
+
+
 
 def flat_baseline(path: Path, **extra):
     row = {"with": 1.0, "without": 0.5, "delta": 0.5, "runs": 3, "version": "0.15.0",

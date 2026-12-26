@@ -167,7 +167,9 @@ the version the run tested, the harness and judge, the runs, the results dir, th
 per arm, Δ, the mean cost and time of one run per arm, the judge cost, and the
 script-grader rates. Rows recorded before the model was recorded sit under the key
 `unrecorded`. `compare.py` never crosses a model, a mode or a rule, and refuses a result
-with no recorded model.
+with no recorded model. It counts the rows recorded on another harness or another plugin
+version. Before a paid batch, write its plan and name its control: the run-evals skill,
+"Plan a paid batch".
 
 ### Cost (measured 2026-11-26 to 2026-12-06, harness 2.1.332 to 2.1.337, judge sonnet)
 

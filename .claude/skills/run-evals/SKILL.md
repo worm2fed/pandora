@@ -1,6 +1,6 @@
 ---
 name: run-evals
-description: Use whenever asked to run, re-run, summarize, compare or debug the plugin evals / `claude plugin eval` in this marketplace, run the bare arm alone, check whether a skill triggers on a case (trigger probe), or when an eval run errors, scores 0.00, refuses to start (no mode, no model, a same-name installed plugin, git shim, credential-store symlink, weekly limit) or bills the wrong account. Encodes the working commands, this machine's workarounds and the cost plan.
+description: Use whenever asked to run, re-run, summarize, compare or debug the plugin evals / `claude plugin eval` in this marketplace, run the bare arm alone, check whether a skill triggers on a case (trigger probe), or when an eval run errors, scores 0.00, refuses to start (no mode, no model, a same-name installed plugin, an untrusted plugin directory, too many entries in the eval directory, git shim, credential-store symlink, weekly limit) or bills the wrong account. Encodes the working commands, this machine's workarounds and the cost plan.
 ---
 
 # Run the plugin evals
@@ -135,6 +135,18 @@ per run.
    Eval sessions also have no `AskUserQuestion` tool, so a flow that asks the user
    cannot be judged in the harness; `shipgate/evals/two-turn/` drives one interactive
    session instead, after the merge, against the installed copy.
+7. **An untrusted plugin directory.** The harness (seen on 2.1.358) refuses a
+   non-interactive run on a plugin directory that the paying config dir does not trust. No
+   agent runs, so it costs 0 USD. Pass `--trust-plugin` among the extra flags, and only for a
+   tree that you would run yourself: the CLI help compares the flag to
+   `--dangerously-skip-permissions`. `run-case.sh` adds it for `--bare` only, where the target
+   is an empty stub that the script made. In the other modes the script takes any plugin
+   directory, so the caller states the trust.
+8. **More than 20,000 entries in the eval directory.** The harness (seen on 2.1.358) refuses
+   such a directory, and `<plugin>/evals/results/` sits inside it. `find <plugin>/evals | wc -l`
+   counts the entries. Move old results dirs out of the plugin with `mv`, and keep them: a
+   baseline row names its results dir. `compare.py` and `summarize.py` read a results dir at
+   any path. A `--bare` run does not meet this limit, because its stub leaves `results/` out.
 
 ## Reading results
 
@@ -153,8 +165,9 @@ out of the score, under `none` it counts it.
   cost, the shadow mark and the script-grader pass rates.
 - `compare.py` prints one row per case and model against `baseline.json` (ADR 0034): the
   scores under the both-arm rule, ΔΔ (◀ above 0.10), `~` for a row from another harness
-  or judge, and `$` for an efficiency regression (with arm above 1.5 times the bare arm's
-  cost per run at |Δ| ≤ 0.10). The row score leaves out the with-only graders, so a `none`
+  or judge, a `version:` line that counts the rows from another plugin version, and `$` for
+  an efficiency regression (with arm above 1.5 times the bare arm's cost per run at
+  |Δ| ≤ 0.10). The row score leaves out the with-only graders, so a `none`
   row can read below the harness score (case 79 on Opus at 0.51.0: 0.96 in the harness,
   0.94 in its row): read a success criterion against the row. It refuses (exit 3) a
   compare across models (`--against`), modes or rules, a result with no recorded model,
@@ -173,6 +186,36 @@ When the case holds an `expected.json`, `run-case.sh` then runs
 recall of the `signals.py` blast result the agent read. The grader's exit status never
 changes the script's. Since #28 no eval case has one: 13 and 72 are fixture cases, scored
 offline by `signal_grader.py fixture`. See the evals README, "Signal grader".
+
+## Plan a paid batch
+
+Write the plan before the first paid run, where the spend is asked for (the worklog, or the
+report to the user). It is a table with one row per case:
+
+| Case | A fall changes | Opus (USD) | Fable (USD) |
+|---|---|---|---|
+| 45 | the severity rule of `review` goes back to the text before | 2.94 | 4.41 |
+
+- **A fall changes**: the text or the decision that a fall would change. A case with nothing
+  to put here does not run. A fall is a ΔΔ below -0.10 in `compare.py`, or a score more than
+  0.10 under the control's.
+- **The cost** is the measured cost of the arm that runs, per model (**Cost**, below). Under
+  the table, give the sum and the ceiling.
+- **The control**, named before the spend: the version before, for the cases that fall only,
+  on the same harness version and the same full model id (a short model name can move to
+  another model). "Testing an older plugin version" says how to run it. Give its cost too: one
+  batch for each case and model that falls. On 2026-11-29 a batch of 45.42 USD needed a
+  control of 11.26 USD for the 3 cells in doubt.
+- **The runs that do not count**: a run with an `error`, a run with cost 0, and a run with a
+  grader `skipped: cost ceiling`. One such run voids its case's batch. `compare.py` finds only
+  the `error`, so look for the other two in the results yourself.
+- **When 3 runs do not decide**: say in the plan what happens then. Either one more batch of 3
+  runs on both versions, with its cost, or the result is "not decided" and the plan names who
+  decides what ships. Do not add runs until the wanted result appears.
+
+A baseline run against rows of another plugin version, harness or model cannot isolate one
+release's change: the row can move for each of these reasons. `compare.py` counts the rows of
+another harness and of another version, and it refuses a compare across models.
 
 ## Cost
 
@@ -196,6 +239,9 @@ of that run's paid (LLM) graders, so the run has no score (`skipped: cost ceilin
 of "ceiling minus one run" therefore leaves the last run unjudged in the common case. Set
 the cap at the ceiling: then only a last run that passes the ceiling goes unjudged, and it
 passes it by at most one run's cost. Treat a run with `skipped: cost ceiling` as unscored.
+A set ceiling below the real cost does the same to the last case that runs: its batch is void
+and runs again. So scale the README's table to the model first. On Opus 5.6 the with arm cost
+about 1.19 times the table's Opus 5.5 numbers (2026-12-26, 42.40 USD for 27 cases).
 
 `compare.py --record` writes each row from one results dir per case and model: the newest
 one, or the newest bare dir paired with the newest none dir. It never adds the runs of one
@@ -206,11 +252,11 @@ single run never completes an earlier batch's row. To get a row, run a full batc
 
 To run the with arm against an older plugin text with today's eval files, make a detached
 worktree of the old commit outside the tracked files (`git worktree add --detach ../tmp-<v>
-<commit>`). Copy into it the case directories that changed since that commit, and run the
-case from that worktree. Check the results: `aggregate-result.json` names the plugin version,
-and `shadow.json` must show only that worktree's copy. Copy the results dirs out before you
-remove the worktree, because they live under its gitignored `evals/results/`. Record no
-baseline row for an old version.
+<commit>`). The new directory is untrusted: pass `--trust-plugin` (gotcha 7). Copy into it the
+case directories that changed since that commit, and run the case from that worktree. Check the
+results: `aggregate-result.json` names the plugin version, and `shadow.json` must show only
+that worktree's copy. Copy the results dirs out before you remove the worktree, because they
+live under its gitignored `evals/results/`. Record no baseline row for an old version.
 
 ## Running many cases
 

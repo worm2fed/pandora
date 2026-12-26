@@ -66,6 +66,14 @@ The text rule of 0.54.0 was written for the first case. The share was 57% before
 answer. The flow's first step of an ask is `append --type go-requested`, and that append
 reads no go today.
 
+Correction (2026-12-26): the two shares above use different units. The 57% is 55 of 96 commit
+gos; the 59% is 17 of 29 pairs. 20 of the 96 gos are the first go of their stream and are in no
+pair, so on pairs the share was 72% (55 of 76) before the text rule and 59% (17 of 29) after it.
+Chance can explain that fall (one-sided Fisher p 0.13). So the data does not show that the rule
+changed nothing, and it does not prove an effect. The decision to build stands on its own
+trigger: 3 streams with 3 or more commit gos, against a bar of 2. The base of SC-010 (17 of 29
+pairs) is right.
+
 **The third cause: a go outlives its work.** Today only a `task-done` ends a go. A publish go
 can therefore stay in force after its PR has merged, and it opens commits too. The command
 gate then passes a later commit and push that nobody approved. The stream of this issue is a
