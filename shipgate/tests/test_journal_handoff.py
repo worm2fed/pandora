@@ -11,6 +11,7 @@ import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 import json
 import os
 import re
+import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -654,6 +655,217 @@ class TestNudge(JournalTestCase):
                                 ("-5k", 500_000)):
             with self.subTest(value=value):
                 self.assertEqual(journal.parse_handoff_threshold(value), expected)
+
+
+class TestLeadContextLine(JournalTestCase):
+    """#167 T012 (ADR 0022 amendment B): ``nudge --event next-step --session <id>`` prints
+    one line for a lead session past the handoff threshold, once per session start and
+    again for each 100k tokens more. Each line leaves one ``handoff-advised`` row."""
+
+    SESSION = "lead-session"
+    # The sentences, word for word (FR-005). Both numbers come from the arguments.
+    LINE = (
+        "shipgate: this lead session's context is about {tokens} tokens, past the handoff "
+        "threshold ({threshold}). Finish this step. At the next idle point, bring each "
+        "open stream's `next-step` up to date and suggest a fresh lead session to the "
+        "user: /clear, then /shipgate:lead.\n"
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+        self.user_dir = self.root / "user-config"
+        self.user_dir.mkdir()
+        (self.root / ".claude").mkdir()
+        self.settings()
+        self.append_event(LEAD, "flow-started", {"request": "x", "kind": "lead"},
+                          "--actor", LEAD_ACTOR)
+        self.started("startup")
+        self.seq = self.step()
+
+    def settings(self, **keys):
+        (self.root / ".claude" / "shipgate.json").write_text(
+            json.dumps({"version": 2, "db": str(self.db), **keys}), encoding="utf-8")
+
+    def started(self, source, session=SESSION):
+        self.append_event("shipgate", "session-started",
+                          {"session": session, "source": source}, "--actor", "hook")
+
+    def step(self, stream=LEAD, actor=LEAD_ACTOR, *args):
+        """Append a `next-step`; its seq."""
+        self.append_event(stream, "next-step", {"note": "go on"}, "--actor", actor, *args)
+        return self.events(stream)[-1]["seq"]
+
+    def nudge(self, tokens, *, seq=None, session=SESSION, stream=LEAD):
+        argv = ["nudge", f"--stream={stream}", "--event=next-step", f"--tokens={tokens}",
+                f"--seq={self.seq if seq is None else seq}"]
+        if session is not None:
+            argv.append(f"--session={session}")
+        env = {k: v for k, v in os.environ.items() if k != SESSION_ENV}
+        env["CLAUDE_CONFIG_DIR"] = str(self.user_dir)
+        proc = run_journal(argv, cwd=self.root, env=env)
+        self.assertEqual((proc.returncode, proc.stderr), (OK, ""), proc.stdout)
+        return proc.stdout
+
+    def rows(self):
+        return [e for e in self.events() if e["type"] == "handoff-advised"]
+
+    def line(self, tokens, threshold="500k"):
+        return self.LINE.format(tokens=tokens, threshold=threshold)
+
+    def test_the_line_word_for_word_at_the_threshold_and_not_below(self):
+        self.assertEqual(self.nudge(499_999), "")
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.nudge(500_000), self.line("500k"))
+
+    def test_one_row_per_line_with_exactly_four_keys(self):
+        self.nudge(612_345)
+        rows = self.rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["stream"], rows[0]["actor"]), ("shipgate", "hook"))
+        self.assertEqual(rows[0]["data"], {
+            "session": self.SESSION, "stream": LEAD, "tokens": 612_345,
+            "threshold": 500_000})
+        self.assertEqual(self.nudge(612_345), "")
+        self.assertEqual(self.rows(), rows)
+
+    def test_the_line_comes_again_for_each_100k_more(self):
+        """SC-002."""
+        got = []
+        for tokens in (612_000, 640_000, 711_000, 712_000, 811_999, 812_000):
+            self.seq = self.step()
+            got.append(self.nudge(tokens))
+        self.assertEqual(got, [self.line("612k"), "", "", self.line("712k"), "",
+                               self.line("812k")])
+        self.assertEqual([r["data"]["tokens"] for r in self.rows()],
+                         [612_000, 712_000, 812_000])
+
+    def test_a_session_start_after_the_line_opens_it_again(self):
+        self.assertEqual(self.nudge(612_000), self.line("612k"))
+        for source, tokens, label in (("resume", 613_000, "613k"),
+                                      ("compact", 505_000, "505k")):
+            with self.subTest(source=source):
+                self.started(source)
+                self.assertEqual(self.nudge(499_000), "")
+                self.assertEqual(self.nudge(tokens), self.line(label))
+                self.assertEqual(self.nudge(tokens + 1), "")
+
+    def test_another_sessions_start_or_line_changes_nothing(self):
+        self.assertEqual(self.nudge(612_000), self.line("612k"))
+        self.started("startup", session="other")
+        self.append_event("shipgate", "handoff-advised", {
+            "session": "other", "stream": LEAD, "tokens": 1, "threshold": 1},
+            "--actor", "hook")
+        self.assertEqual(self.nudge(613_000), "")
+
+    def test_a_row_on_another_stream_changes_nothing(self):
+        """The state is read on the meta stream only."""
+        self.assertEqual(self.nudge(612_000), self.line("612k"))
+        self.append_event(LEAD, "session-started", {"session": self.SESSION},
+                          "--actor", "hook")
+        self.assertEqual(self.nudge(613_000), "")
+
+    def test_a_session_with_no_session_started_row_keeps_the_100k_rule(self):
+        seq = self.step(actor="orchestrator@bare")
+        for tokens, expected in ((612_000, self.line("612k")), (711_999, ""),
+                                 (712_000, self.line("712k"))):
+            with self.subTest(tokens=tokens):
+                self.assertEqual(self.nudge(tokens, seq=seq, session="bare"), expected)
+
+    def test_a_new_session_id_gets_its_own_line(self):
+        self.assertEqual(self.nudge(612_000), self.line("612k"))
+        seq = self.step(actor="orchestrator@after-clear")
+        self.assertEqual(self.nudge(612_000, seq=seq, session="after-clear"),
+                         self.line("612k"))
+
+    def test_the_setting_moves_the_threshold_and_off_ends_the_line(self):
+        self.settings(handoff="off")
+        self.assertEqual(self.nudge(5_000_000), "")
+        self.assertEqual(self.rows(), [])
+        self.settings(handoff=300_000)
+        self.assertEqual(self.nudge(299_999), "")
+        self.assertEqual(self.nudge(300_000), self.line("300k", "300k"))
+        self.assertEqual(self.rows()[-1]["data"]["threshold"], 300_000)
+
+    def test_a_bad_value_is_the_default(self):
+        self.settings(handoff="soon")
+        self.assertEqual(self.nudge(499_999), "")
+        self.assertEqual(self.nudge(500_000), self.line("500k"))
+
+    def test_an_older_seq_prints_nothing(self):
+        old = self.seq
+        self.step()
+        self.assertEqual(self.nudge(900_000, seq=old), "")
+        self.assertEqual(self.rows(), [])
+
+    def test_a_row_of_another_session_or_of_none_prints_nothing(self):
+        self.assertEqual(self.nudge(900_000, session="other"), "")
+        seq = self.step(actor="orchestrator")
+        self.assertEqual(self.nudge(900_000, seq=seq), "")
+        self.assertEqual(self.rows(), [])
+
+    def test_a_forced_next_step_on_a_work_stream_prints_nothing(self):
+        self.append_event("feature/x", "flow-started", {"request": "x"})
+        seq = self.step("feature/x", LEAD_ACTOR, "--force", "--force-reason", "a test")
+        self.assertEqual(self.nudge(900_000, seq=seq, stream="feature/x"), "")
+        self.assertEqual(self.rows(), [])
+
+    def test_no_session_prints_nothing(self):
+        for session in (None, ""):
+            with self.subTest(session=session):
+                self.assertEqual(self.nudge(900_000, session=session), "")
+        self.assertEqual(self.rows(), [])
+
+    def test_a_fall_of_100k_counts_as_a_new_start(self):
+        """Only a compaction makes a context fall so far. Its first `next-step` can still
+        read the old number, and the SessionStart hook can fail to write its row."""
+        self.assertEqual(self.nudge(612_000), self.line("612k"))
+        self.started("compact")
+        self.assertEqual(self.nudge(612_000), self.line("612k"))  # the old number
+        for tokens, expected in ((90_000, ""), (512_001, ""), (711_999, ""),
+                                 (505_000, self.line("505k")), (604_999, ""),
+                                 (605_000, self.line("605k"))):
+            with self.subTest(tokens=tokens):
+                self.assertEqual(self.nudge(tokens), expected)
+
+    def test_a_planted_number_can_only_silence_or_repeat_the_line(self):
+        """A model can append the row itself: near the real number it gains one missing
+        line, and far from it nothing."""
+        for planted, expected in ((900_001, ""), (10 ** 12, self.line("900k"))):
+            with self.subTest(planted=planted):
+                self.append_event("shipgate", "handoff-advised", {
+                    "session": self.SESSION, "stream": LEAD, "tokens": planted,
+                    "threshold": 1}, "--actor", "hook")
+                self.assertEqual(self.nudge(900_000), expected)
+        self.started("resume")
+        self.assertEqual(self.nudge(900_000), self.line("900k"))
+
+    def test_a_row_with_no_usable_number_counts_as_no_line(self):
+        """A row written past the shape check (an edited database) stops nothing."""
+        self.assertEqual(self.nudge(612_000), self.line("612k"))
+        conn = sqlite3.connect(str(self.db))
+        try:
+            with conn:
+                conn.execute("UPDATE events SET data = ? WHERE type = 'handoff-advised'",
+                             (json.dumps({"session": self.SESSION, "tokens": "many"}),))
+        finally:
+            conn.close()
+        self.assertEqual(self.nudge(613_000), self.line("613k"))
+
+    def test_the_boundary_events_ignore_the_session(self):
+        """A `design-committed` keeps its own line and writes no row."""
+        self.append_event("feature/x", "flow-started", {"request": "x"})
+        self.append_event("feature/x", "design-committed", {"worklog": "w.md"})
+        seq = self.events("feature/x")[-1]["seq"]
+        env = {k: v for k, v in os.environ.items() if k != SESSION_ENV}
+        env["CLAUDE_CONFIG_DIR"] = str(self.user_dir)
+        for extra in ([], [f"--session={self.SESSION}"]):
+            with self.subTest(extra=extra):
+                proc = run_journal(["nudge", "--stream=feature/x",
+                                    "--event=design-committed", "--tokens=612000",
+                                    f"--seq={seq}", *extra], cwd=self.root, env=env)
+                self.assertIn("this session's context is about 612k tokens", proc.stdout)
+        self.assertEqual(self.rows(), [])
 
 
 class TestHandoffCloseOut(_PinStream, JournalTestCase):

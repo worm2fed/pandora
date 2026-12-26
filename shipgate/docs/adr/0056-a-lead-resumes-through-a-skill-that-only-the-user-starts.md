@@ -2,7 +2,7 @@
 type: adr
 title: "0056. A lead resumes through a skill that only the user starts"
 created: 2026-12-09
-updated: 2026-12-15
+updated: 2026-12-26
 tags:
   - adr
   - shipgate
@@ -20,6 +20,7 @@ related:
   - ./0023-the-users-go-is-recorded-where-the-user-answers.md
   - ../prd/briefed-pass-hold.md
   - ./0041-a-skill-body-puts-its-standing-rules-first-and-fits-the-compaction-window.md
+  - ./0022-the-context-nudge-rides-the-posttooluse-bash-hook.md
 ---
 
 # 0056. A lead resumes through a skill that only the user starts
@@ -227,6 +228,7 @@ B1. At each idle point the lead records a `next-step`, as before. It suggests a 
 - A lead gets fewer suggestions: none after an item, one when the session is long.
 - No shipgate line tells a lead that its context is past the threshold: the nudge speaks only
   after a `design-committed` or a `not-ready` verdict (ADR 0022). A nudge for a lead session
-  is a separate change.
+  is a separate change. (Built by #167: ADR 0022 amendment B gives a lead that line after its
+  own `next-step`.)
 - With `handoff` set to `off`, the threshold is never passed, so only a compaction makes the
   session long.

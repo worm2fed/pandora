@@ -13,13 +13,15 @@ import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 import ast
 import json
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from test_journal import JOURNAL, JournalTestCase, load_journal_module, OK
+from test_journal import GATE, JOURNAL, JournalTestCase, load_journal_module, OK
 from test_journal_layout import _layers
+import test_journal
 import test_journal_approval
 
 J = load_journal_module()
@@ -590,6 +592,174 @@ class TestReplyAfterACloseOut(JournalTestCase):
         self.close_out()
         self.append_event(self.CHILD, "flow-completed", {}, "--actor", "orchestrator@A")
         self.assertLeadLine(self.prompt("publish"))
+
+
+class TestReadersAndTheAdvisedRow(LeadCase):
+    """#167 T016 (ADR 0022 amendment B, FR-008, SC-004): the ``handoff-advised`` row of a
+    lead's line changes no reader but the four that list or count raw rows. A type that no
+    vocabulary names, which is what an older release sees, changes none either.
+
+    One journal file is read at one path, with and without the row. It holds a live lead,
+    a live child with a commit go in force and a finished child."""
+
+    SESSION = "lead-session"
+    LIVE = "feat/1-a"
+    DONE = "feat/2-b"
+    ROW = {"session": SESSION, "stream": LEAD, "tokens": 612_000, "threshold": 500_000}
+    UNNAMED = "a-type-of-a-newer-release"
+
+    def setUp(self):
+        super().setUp()
+        # Hours back: no stream is dormant, and no age in minutes is printed.
+        self.base = datetime.now(timezone.utc) - timedelta(hours=5)
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude" / "shipgate.json").write_text(
+            json.dumps({"version": 2, "db": "shipgate.db"}), encoding="utf-8")
+        self.add("shipgate", "session-started",
+                 {"session": self.SESSION, "source": "startup"}, actor="hook")
+        self.lead()
+        for child in (self.LIVE, self.DONE):
+            self.child(child)
+            self.brief(child)
+        self.add(self.LIVE, "phase-entered", {"phase": "implement", "skipped": [
+            "workspace", "route-and-map", "explore", "clarify", "design"]})
+        self.add(self.LIVE, "go-requested", {"gate": "commit", "question": "Commit?"})
+        self.add(self.LIVE, "gate-decision", {
+            "gate": "commit", "question": "Commit?", "decision": "commit", "mode": "ask",
+            "raised_by": "user", "source": "prompt"}, actor="user")
+        self.add(self.DONE, "flow-completed", {"reason": "merged"})
+        self.next_step(self.LIVE, "user")
+        self.next_step(None, "lead")
+        self.load()
+        self.without = self.snapshot()
+
+    def snapshot(self):
+        """The journal file's bytes, with every row in the file itself."""
+        conn = sqlite3.connect(str(self.db))
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        conn.close()
+        self.drop_side_files()
+        return self.db.read_bytes()
+
+    def drop_side_files(self):
+        for side in self.root.glob("shipgate.db-*"):
+            side.unlink()
+
+    def restore(self, content):
+        self.drop_side_files()
+        self.db.write_bytes(content)
+
+    def with_row(self, stream, etype, data, actor):
+        """The snapshot with one row more, written past the append checks: an older
+        release meets the row so, in a journal that a newer one wrote."""
+        self.restore(self.without)
+        test_journal.insert_legacy_row(self.db, stream, etype, data, actor)
+        content = self.snapshot()
+        self.restore(self.without)
+        return content
+
+    def readers(self):
+        """Every reader that must not change, as {label: arguments}."""
+        streams = (LEAD, self.LIVE, self.DONE)
+        out = {}
+        for json_form in ((), ("--json",)):
+            for args in (("status", "--session", self.SESSION), ("status", "--all"),
+                         ("status", "--session", "s1", "--branch", self.LIVE),
+                         ("status", "--all", "--feature", self.DONE),
+                         ("streams", "--open"), ("streams", "--dormant"),
+                         ("check", "--session", self.SESSION), ("check", "--session", "s1"),
+                         ("stats",), ("retro",)):
+                out[" ".join((*args, *json_form))] = (*args, *json_form)
+            for command in ("position", "handoff", "digest"):
+                for stream in streams:
+                    args = (command, "--stream", stream, *json_form)
+                    out[" ".join(args)] = args
+        for gate in ("commit", "publish"):
+            for branch in streams:
+                args = ("authorize", "--gate", gate, "--branch", branch, "--json")
+                out[" ".join(args)] = args
+        for args in (*(("closeout", "--stream", stream) for stream in streams), ("sweep",)):
+            out[" ".join(args)] = args
+        return out
+
+    def read(self, content):
+        """Each reader's exit code and output on CONTENT."""
+        self.restore(content)
+        out = {}
+        for label, args in self.readers().items():
+            command, *rest = args
+            proc = self.journal(command, "--db", self.db, *rest)
+            out[label] = (proc.returncode, proc.stdout, proc.stderr)
+        return out
+
+    def advised(self):
+        return self.with_row("shipgate", "handoff-advised", self.ROW, "hook")
+
+    def unnamed(self):
+        return self.with_row("shipgate", self.UNNAMED, self.ROW, "hook")
+
+    def assertSameReaders(self, content):
+        before, after = self.read(self.without), self.read(content)
+        for label, result in before.items():
+            with self.subTest(reader=label):
+                self.assertEqual(after[label], result)
+        return after
+
+    def test_no_reader_changes_with_the_row(self):
+        after = self.assertSameReaders(self.advised())
+        self.assertBindings(after)
+
+    def test_no_reader_changes_with_a_type_no_vocabulary_names(self):
+        after = self.assertSameReaders(self.unnamed())
+        self.assertBindings(after)
+
+    def assertBindings(self, after):
+        """The facts behind the equal outputs, so an empty output cannot pass."""
+        status = json.loads(after[f"status --session {self.SESSION} --json"][1])
+        self.assertEqual(status["session_match"], LEAD)
+        done = json.loads(after[f"position --stream {self.DONE} --json"][1])
+        self.assertEqual(done["lifecycle"], "terminal")
+        for gate, verdict in (("commit", "pass"), ("publish", "hold")):
+            answer = json.loads(
+                after[f"authorize --gate {gate} --branch {self.LIVE} --json"][1])
+            self.assertEqual(answer["verdict"], verdict, answer)
+        failed = {label: result for label, result in after.items() if result[0] != 0}
+        self.assertEqual(failed, {})
+
+    def test_the_row_on_a_work_stream_by_hand_is_seen(self):
+        """The control: the same row on a child's stream changes that child's readers."""
+        before = self.read(self.without)
+        for stream in (self.LIVE, self.DONE):
+            after = self.read(self.with_row(stream, "handoff-advised", self.ROW, "hook"))
+            for label in ("status --all --json", f"position --stream {stream} --json",
+                          "stats --json"):
+                with self.subTest(stream=stream, reader=label):
+                    self.assertNotEqual(after[label], before[label])
+
+    def test_the_readers_that_list_or_count_raw_rows_show_it(self):
+        self.restore(self.advised())
+        for command in ("log", "export"):
+            with self.subTest(command=command):
+                out = self.journal(command, "--db", self.db, rc=OK).stdout
+                self.assertEqual(out.count("handoff-advised"), 1)
+        report = json.loads(self.journal("doctor", "--db", self.db, "--json").stdout)
+        self.assertEqual(report["off_vocabulary"], [])
+        self.restore(self.unnamed())
+        report = json.loads(self.journal("doctor", "--db", self.db, "--json").stdout)
+        self.assertEqual(report["off_vocabulary"], [{"type": self.UNNAMED, "count": 1}])
+
+    def test_an_older_release_imports_the_row_and_refuses_to_append_it(self):
+        self.restore(self.unnamed())
+        dump = self.root / "dump.jsonl"
+        dump.write_text(self.journal("export", "--db", self.db, rc=OK).stdout,
+                        encoding="utf-8")
+        copy = self.root / "copy.db"
+        self.journal("--db", copy, "init", rc=OK)
+        self.journal("--db", copy, "import", dump, rc=OK)
+        self.assertIn(self.UNNAMED, self.journal("--db", copy, "log", rc=OK).stdout)
+        proc = self.append_event("shipgate", self.UNNAMED, self.ROW, "--actor", "hook",
+                                 rc=GATE)
+        self.assertIn("is not in the event vocabulary", proc.stderr)
 
 
 if __name__ == "__main__":

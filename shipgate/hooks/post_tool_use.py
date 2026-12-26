@@ -26,7 +26,8 @@ After a Bash call whose stdout shows an append of `design-committed` or `review-
 the hook also measures the session's context from the tail of `transcript_path` and asks
 `journal.py nudge` whether it is past the handoff threshold (ADR 0022). When it is, one
 line goes out as a `systemMessage` for the user and as `additionalContext` for the model.
-That is advice: it never blocks.
+A lead session's own append of `next-step` gets such a line too (amendment B). That is
+advice: it never blocks.
 
 **The run log** (ADR 0032). This script also runs on PostToolUseFailure, which fires in
 place of PostToolUse when a Bash call exits non-zero. On both events, in a journaled
@@ -36,8 +37,9 @@ A failed call stops there: it claims no artifact and asks for no nudge.
 This hook fires on every Write, Edit and Bash call in every project, so the ordering
 below is deliberate: gate on the sidecar before reading stdin, and return before
 importing anything heavy when the project isn't journaled. A Bash call runs
-`journal.py` only when it has a claim to record or a boundary append to measure; any
-other Bash call pays two substring checks for the nudge, and never imports `_nudge.py`.
+`journal.py` only when it has a claim to record, or a boundary append or a `next-step`
+append to measure; any other Bash call pays four substring checks for the nudge, and
+never imports `_nudge.py`.
 """
 
 from __future__ import annotations
@@ -322,16 +324,20 @@ def record_bash_claims(payload, project, now):
     append_events(project, "shipgate", "artifact-written", claims)
 
 
-# The words a boundary append prints (ADR 0022). A Bash call whose stdout holds neither
-# skips the nudge without importing it. `_nudge.BOUNDARY_EVENTS` and `NUDGE_EVENTS` in
+# The words a boundary append prints (ADR 0022). `_nudge.BOUNDARY_EVENTS` and `NUDGE_EVENTS` in
 # scripts/_journal/handoff.py name the same two; a test holds the three equal.
 NUDGE_WORDS = ("design-committed", "review-verdict")
+# What a lead's `next-step` append prints (ADR 0022, amendment B): the text summary, or a key
+# of the `--json` output. Narrow on purpose: a text that only names the event imports nothing.
+LEAD_WORDS = ("appended next-step to ", '"type": "next-step"')
+# A Bash call whose stdout holds none of these skips the nudge without importing it.
+ADVICE_WORDS = NUDGE_WORDS + LEAD_WORDS
 
 
 def maybe_boundary(payload):
     response = payload.get("tool_response")
     stdout = response.get("stdout") if isinstance(response, dict) else None
-    return isinstance(stdout, str) and any(word in stdout for word in NUDGE_WORDS)
+    return isinstance(stdout, str) and any(word in stdout for word in ADVICE_WORDS)
 
 
 def main() -> None:

@@ -208,7 +208,8 @@ TAIL = (
     "Only the user approves a commit or a publish. When the command gate holds a commit, "
     "a push or a PR/MR creation, its refusal prints the full `go-requested` command: run "
     "it as printed. " + DIGEST_STEP + " Then "
-    "ask the gate question with the header `Commit` or `Publish`, or let the user "
+    "ask the gate question with the header `Commit` or `Publish` and the gate word as "
+    "the first option, or let the user "
     "type the gate word: the recorder hook records the go. After any other reply, the "
     "recorder's context line prints a new `go-requested` command: run it and ask one "
     "confirming question with that header and the gate word as the first option: the "
@@ -1786,7 +1787,9 @@ def command_gate(payload, command):
             digest = " " + DIGEST_STEP if gate == PUBLISH_GATE else ""
             return (f"shipgate held this {gate}: the stream of branch {branch} holds "
                     f"no go from the user. Record a go-requested{request} and ask the "
-                    f"gate question, or let the user type the gate word.{digest}")
+                    f"gate question with the header `{gate.capitalize()}` and "
+                    f"`{gate.capitalize()}` as the first option, or let the user type the "
+                    f"gate word.{digest}")
     return None
 
 

@@ -25,12 +25,13 @@ what the journal cannot hold.
 
 **A fresh lead session only when it is long.** At each idle point the lead records a
 `next-step`. It suggests a fresh lead session to the user only when the session is long: its
-context is past the `handoff` threshold, or it was compacted. A lead runs several items, so
+context is past the `handoff` threshold, or it was compacted. A shipgate line after a
+`next-step` append says when the context is past the threshold. A lead runs several items, so
 a suggestion after each one is noise.
 
 ## Start or resume
 
-1. Find the live lead stream. `journal.py streams --open` prints `lead` in place of a lead
+1. Find the open lead stream. `journal.py streams --open` prints `lead` in place of a lead
    stream's phase.
 2. With no lead stream, open one:
 

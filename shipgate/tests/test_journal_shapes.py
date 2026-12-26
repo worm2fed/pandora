@@ -758,6 +758,66 @@ class TestSessionEndedShape(JournalTestCase):
         })
 
 
+class TestHandoffAdvisedShape(JournalTestCase):
+    """#167 T010 (ADR 0022 amendment B, FR-007): the row of a lead's context line, on the
+    meta stream: the session, the stream, the tokens and the threshold."""
+
+    VALID = {"session": "session-a", "stream": "chore/lead", "tokens": 612345,
+             "threshold": 500000}
+
+    def setUp(self):
+        super().setUp()
+        self.init_db()
+
+    def advise(self, data, rc=OK):
+        return self.append_event("shipgate", "handoff-advised", data, "--actor", "hook",
+                                 rc=rc)
+
+    def test_a_valid_row_is_stored_as_written(self):
+        self.advise(self.VALID)
+        row = self.events("shipgate")[-1]
+        self.assertEqual((row["data"], row["actor"]), (self.VALID, "hook"))
+
+    def test_each_missing_key_is_refused(self):
+        for key in self.VALID:
+            absent = {k: v for k, v in self.VALID.items() if k != key}
+            for data in (absent, dict(self.VALID, **{key: None})):
+                with self.subTest(missing=key, data=data):
+                    proc = self.advise(data, rc=GATE)
+                    self.assertIn("handoff-advised is missing required data key(s): "
+                                  + key, proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_a_name_that_is_no_string_is_refused(self):
+        for key in ("session", "stream"):
+            for value in (7, ["session-a"], True):
+                with self.subTest(key=key, value=value):
+                    proc = self.advise(dict(self.VALID, **{key: value}), rc=GATE)
+                    self.assertIn(f"handoff-advised: data.{key} must be a string",
+                                  proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_a_number_that_is_no_count_is_refused(self):
+        for key in ("tokens", "threshold"):
+            for value in (-1, "612345", 1.5, True):
+                with self.subTest(key=key, value=value):
+                    proc = self.advise(dict(self.VALID, **{key: value}), rc=GATE)
+                    self.assertIn(f"handoff-advised: data.{key} must be a non-negative "
+                                  "integer", proc.stderr)
+        self.assertEqual(self.events(), [])
+
+    def test_vocab_lists_the_type_and_prints_the_shape(self):
+        listed = self.journal("--db", self.db, "vocab", rc=OK).stdout
+        self.assertIn("handoff-advised", listed)
+        out = self.journal("--db", self.db, "vocab", "--shape", "handoff-advised",
+                           rc=OK).stdout
+        self.assertEqual(json.loads(out), {
+            "required": ["session", "stream", "tokens", "threshold"],
+            "strings": ["session", "stream"],
+            "integers": ["tokens", "threshold"],
+        })
+
+
 class TestVerifyRunShape(JournalTestCase):
     """#27 T021 (SC-004, ADR 0033): a `verify-run` names its commands, each with `cmd`
     and `exit`; the journal derives `outcome` from the exits and refuses one that
