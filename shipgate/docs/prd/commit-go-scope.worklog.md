@@ -7,7 +7,7 @@ tags:
   - worklog
   - shipgate
   - hooks
-status: review
+status: done
 issue: "#106 (https://github.com/worm2fed/pandora/issues/106); tracked in #37"
 prd: "./commit-go-scope.md"
 related:
@@ -598,10 +598,10 @@ the hook) and T025 (the order of the recorder's rows) are gone.
 ## Release
 - [x] T013 — Amendment B of ADR 0023 from `proposed` to `accepted` (with the changes T001 recorded), and the frontmatter status with it; the version in both files and as the heading of the changelog entry — file(s): `shipgate/docs/adr/0023-the-users-go-is-recorded-where-the-user-answers.md`, `shipgate/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `shipgate/CHANGELOG.md` — done when: both versions match and the version tests pass.
 - [x] T014 — Freeze: the proving runs below, a grep of the diff for private names, machine paths and session ids, and an empty diff under `shipgate/hooks/` — file(s): none — done when: each run passes with its counts cited, the grep finds 0 hits and the hooks have no diff.
-- [ ] T015 — The security review: the briefed pass on the working tree, with `go_end`, the refusal and the narrowing claim of SC-012 named in the brief, then the full built-in `/security-review` on the commit, as `review/references/security-review.md` says; each finding is a fix round — file(s): none — done when: a ready built-in verdict is on record (the briefed-pass hold of 0.61.0 checks it).
-  - Stays open here. Its record is the built-in `review-verdict` on the commit, in the journal and in the PR.
-- [ ] T016 — The release check in a scratch project, never against the user's real config. The cases are below — file(s): none — done when: each case and its result are written in Deviations & notes.
-  - Stays open here. Its record is the lead's release check on the PR's head commit.
+- [x] T015 — The security review: the briefed pass on the working tree, with `go_end`, the refusal and the narrowing claim of SC-012 named in the brief, then the full built-in `/security-review` on the commit, as `review/references/security-review.md` says; each finding is a fix round — file(s): none — done when: a ready built-in verdict is on record (the briefed-pass hold of 0.61.0 checks it).
+  - Done: built-in verdicts on 165ad9c and on d7d1c8c, 39 files each, no finding.
+- [x] T016 — The release check in a scratch project, never against the user's real config. The cases are below — file(s): none — done when: each case and its result are written in Deviations & notes.
+  - Done by the lead: 58 scripted checks and six live cases on 165ad9c, then a live check of T027. The counts are in PR 170; the result of each case is not in this file.
 - [x] T027 — A fix from the live release check: each skill text that names the header of a go question names its first option, the gate word — file(s): `shipgate/skills/implement/SKILL.md`, `shipgate/skills/flow/references/epic-mode.md`, `shipgate/CHANGELOG.md`, `shipgate/tests/test_prose.py` — done when: a pin for each place fails first, then `test_prose.py` passes.
 
 ### The proving runs (T014)

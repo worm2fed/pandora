@@ -33,16 +33,16 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   root (never `-t .`: `shipgate/tests` has no `__init__.py`; test modules import each other
   by plain name). The suite also runs as three parts by file pattern:
   `-p 'test_[a-i]*.py'`, `-p 'test_j*.py'` and `-p 'test_[k-z]*.py'`. The first part takes
-  about 355 s and the second (the j-part) about 515 s. When the j-part runs past a 600000 ms
-  timeout on a loaded machine, run it as three slices: `-p 'test_journal_[a-h]*.py'`,
-  `-p 'test_journal_[i-z]*.py'` and `-p 'test_journal.py'`. The three patterns take every
-  file of the j-part once, so their counts add up to the j-part's. The main session runs the
-  first two parts itself, with a 600000 ms timeout: a subagent's Bash call that runs past
-  180 s moves to the background, and the journal then does not observe the run. A
-  main-session run moves to the background too when a message arrives while it runs: run
-  that part again in the foreground before you cite it. A run of one module takes seconds
-  and is not limited by this. shipgate's scripts stay Python 3.9 compatible (no `match`, no
-  runtime `X | Y`).
+  about 430 s. When it runs past a 600000 ms timeout, run it as two slices:
+  `-p 'test_[a-g]*.py'` and `-p 'test_[h-i]*.py'`. The second (the j-part) takes about 660 s,
+  so run it as three slices from the start: `-p 'test_journal_[a-h]*.py'`,
+  `-p 'test_journal_[i-z]*.py'` and `-p 'test_journal.py'`. The slices of a part take every
+  file of it once, so their counts add up to the part's. The main session runs the first two
+  parts itself, with that timeout: a subagent's Bash call that runs past 180 s moves to the
+  background, and the journal then does not observe the run. A main-session run moves to the
+  background too when a message arrives while it runs: run that part again in the foreground
+  before you cite it. A run of one module takes seconds and is not limited by this.
+  shipgate's scripts stay Python 3.9 compatible (no `match`, no runtime `X | Y`).
 - astrolabe's tests run with `python3 -m unittest discover -s astrolabe/tests` from the
   repo root. They pin rule headings, each rule's anchor phrase and the pointers between
   files; a reword of an anchor phrase updates its test. Their private-name test checks
@@ -85,6 +85,8 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   Measure a start-time change as an A/B of two copies of the plugin. Alternate the two
   copies, drop a warm-up round, and run the A/B twice: a difference near the bar can flip
   between runs (#142, a bar of +5 ms: +4.0 ms, then +5.3 ms, on an 11 to 22 ms spread).
+  Check `uptime` first. In a later A/B, a load average above the core count gave paired
+  medians from -7.2 to +2.4 ms; on a quiet machine, four runs gave -1.0 to -1.6 ms.
   Before you change code for it, split the cost in-process.
 - A read-only open of a WAL database opens with `mode=ro` and falls back to `immutable=1`
   when the open or its first read fails (`_open_ro` in `shipgate/scripts/_codegraph.py`,
@@ -95,6 +97,13 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `except (OSError, RuntimeError, ValueError)`. `Path.resolve()` raises ValueError on a NUL,
   and RuntimeError on a symlink loop before Python 3.13 (`journal_path` and `_display_path`
   in `shipgate/scripts/_journal/project.py`). A test for it runs on `/usr/bin/python3` too.
+- A new read in `journal.py authorize` can turn a hold into a pass: the command gate passes a
+  command when `authorize` fails or takes more than 5 seconds (ADR 0023 §15;
+  `AUTHORIZE_SECONDS` in `shipgate/hooks/pre_tool_use.py`). So such a read is bounded, never
+  raises, and has a test through the real hook with slow and broken inputs, not only with
+  raised errors (`TestNoFileReadTurnsAHoldIntoAPass` in `shipgate/tests/test_hooks.py`). In
+  #106 one setting read through `project_settings` also parsed every `shipgate.md`, and a
+  heading with 1,500 inner spaces took more than 5 seconds.
 - A text line that a model may reuse as a path (a script's output, a skill's example) ends
   in that path, or in words with no `/` and no `.`. A path that is not one plain word goes
   in `--json` only. In #164 a session gave `sqlite3` the last word of `config db`, the
@@ -105,6 +114,10 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `shipgate/tests/test_hooks.py`). A test that asserts no write under a relative `HOME`
   runs the process with `PYTHONDONTWRITEBYTECODE=1`. `PYTHONPYCACHEPREFIX` gives every
   Python a prefix, so such a test can fail on any Python, not only on Apple's (#144).
+- A pinned text that changes in the same step as its code is still seen red: extract the base
+  commit with `git archive <base> | tar -x -C <scratch dir>`, copy the new test modules into
+  it, and run them there. Extract the whole repo: a test that reads a file outside its plugin
+  fails in a copy of the plugin alone. Never revert the worktree to see red.
 - A move of skill text into `references/` keeps every word: compare word counts against
   `main` after each move. Only cross-references may change; the worklog names each one.
 - A cut to fit a skill's size budget keeps every glossary term (`shipgate/docs/glossary.md`)
@@ -112,6 +125,11 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   broke the term "very mechanical"). A raise of a `SIZE_BUDGETS` entry amends ADR 0041 §2
   and the skill-diet PRD's SC-003 in the same change: a size test checks that both name
   each budget.
+- A form that a hook reads word for word is stated in each skill text that asks for it, not
+  only by a pointer to a reference: a session can load one skill and never open the
+  reference. In #106 `implement` named the header of the commit question and pointed to
+  `review` for the rest. One model then labelled the first option `Go` in 4 of 4 sessions,
+  and `Commit` in 4 of 4 once the text named it.
 - Plugins are independent: read the plugin's own `README.md` / `CHANGELOG.md` before
   editing it; do not assume one plugin's conventions apply to another.
 - shipgate's settings for this repo are in `.claude/shipgate.json`, and its config (behaviour
@@ -122,8 +140,8 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `main`: run `claude plugin tag --push` in `shipgate/` once that commit is on `main`. The
   tags up to v0.38.0, and v0.39.0, sit on their bump commits.
   shipgate-hud declares `shipgate >=0.32.0`, and Claude Code resolves that range against
-  these tags. Install and auto-update fetch the highest tagged shipgate, so an untagged
-  release never reaches a HUD user. shipgate-hud releases are tagged too:
+  these tags: it takes the highest tag in the range, so an untagged release never reaches a
+  HUD user. shipgate-hud releases are tagged too:
   `shipgate-hud--v<version>` on the PR's merge commit on `main` (v0.12.0 sits on its bump
   commit), by `claude plugin tag --push` in `shipgate-hud/`.
 - Release notes have one home. A plugin with a `CHANGELOG.md` keeps them only there; its
