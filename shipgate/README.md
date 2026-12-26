@@ -597,7 +597,7 @@ it off). The line is advice: it never blocks. Any other Bash
 call pays two substring checks and does not import the nudge's code.
 
 **The session's maximum context (ADR 0051).** `journal.py stats` prints the median maximum
-context of the flow sessions, so the `handoff` cap can be set from data. The **SessionEnd
+context of the flow sessions, so the `handoff` threshold can be set from data. The **SessionEnd
 hook** records it. When a session of a journaled project ends (exit, `/clear`, an
 interactive `/resume`, logout, SIGTERM), the hook reads the session's transcript from the
 end backwards and appends one `session-ended` row to the meta stream `shipgate`:
