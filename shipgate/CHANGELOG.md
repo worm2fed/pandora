@@ -4,6 +4,24 @@ What changed in the **shipgate** plugin, newest first. Each entry links its issu
 decision, its ADR: the story of the change is there. The long form of the entries up to 0.63.0 is in
 [the changelog as of 0.63.0][old].
 
+## 0.64.0 — 2026-12-26
+
+A lead session gets one advice line when its context passes the `handoff` threshold. [#167],
+[ADR 0022]
+
+**Added**
+- After a lead appends a `next-step`, one line suggests a fresh lead session, to you and to the
+  model. It comes once per session start, and again for each 100k tokens more. It never blocks.
+- `handoff: off` turns this line off too. A session that is no lead sees no change.
+- Each line leaves a `handoff-advised` row in the journal: the session, the stream, the tokens and
+  the threshold. An older shipgate still reads the journal, and its `doctor` names the new type.
+
+**Fixed**
+- When shipgate refuses a journal write that would record your go, its text names the gate word as
+  the first option of the question. With another name, your click cost one more question.
+- The `lead` skill says "the open lead stream", because the command it runs lists dormant streams
+  too.
+
 ## 0.63.1 — 2026-12-26
 
 A session can run independent tests at the same time and still cite an honest result. [#173],
@@ -1755,6 +1773,7 @@ you. Includes 0.3.0, 0.4.0, 0.4.1, 0.5.0 and 0.6.0, which have no tag. [commit b
 [#149]: https://github.com/worm2fed/pandora/issues/149
 [#150]: https://github.com/worm2fed/pandora/issues/150
 [#164]: https://github.com/worm2fed/pandora/issues/164
+[#167]: https://github.com/worm2fed/pandora/issues/167
 [#173]: https://github.com/worm2fed/pandora/issues/173
 [commit 0046787]: https://github.com/worm2fed/pandora/commit/0046787eccbe54ae3f010341e24cfda94d7f7647
 [commit 18219f2]: https://github.com/worm2fed/pandora/commit/18219f241a74e64bcd8610662c7daebbbe60c40e

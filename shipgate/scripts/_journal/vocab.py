@@ -87,6 +87,7 @@ EVENT_VOCABULARY: Dict[str, str] = {
     "artifact-written": "an artifact file changed (hook-written)",
     "session-started": "a session began (hook-written)",
     "session-ended": "a session ended (hook-written)",
+    "handoff-advised": "a lead session got the context line (hook-written)",
     "gate-blocked": "Stop hook blocked a session over missing events (hook-written)",
     "setup-completed": "setup created or updated this project",
     "schema-migrated": "the journal schema moved version",
@@ -435,6 +436,12 @@ EVENT_SHAPES: Dict[str, EventShape] = {
             },
         },
     },
+    # ADR 0022, amendment B: the line a lead session got, on the meta stream.
+    "handoff-advised": {
+        "required": ["session", "stream", "tokens", "threshold"],
+        "strings": ["session", "stream"],
+        "integers": ["tokens", "threshold"],
+    },
     # ADR 0054: a lead's own record, on a lead stream only (`validate_gate`). `brief-sent`
     # names the child stream a session was briefed on.
     "brief-sent": {
@@ -453,6 +460,16 @@ EVENT_SHAPES: Dict[str, EventShape] = {
         "trimmed": ["stream", "note"],
     },
 }
+
+
+class HandoffAdvisedPayload(TypedDict):
+    """A ``handoff-advised`` payload (ADR 0022, amendment B): the session that got the
+    line, the lead stream of its ``next-step``, and the two numbers the line names."""
+
+    session: str
+    stream: str
+    tokens: int
+    threshold: int
 
 
 class _GateDecisionKeys(TypedDict):

@@ -1,9 +1,14 @@
 """The context nudge (ADR 0022) — imported by `post_tool_use.py` only after a Bash call
-whose stdout names a boundary event, so every other call skips this module's import.
+whose stdout names a boundary event or shows an append of `next-step`, so every other call
+skips this module's import.
 
 After an append of `design-committed` or `review-verdict`, measure the session's context
 from the tail of `transcript_path` and ask `journal.py nudge` whether it is past the
 handoff threshold. The hook measures; journal.py decides (hooks hold no policy).
+
+A lead session appends no boundary event, so its own append of `next-step` takes the same
+path, with the session's id added (amendment B). journal.py then checks that the session
+wrote that row on a lead stream, and records the line it prints.
 """
 
 from __future__ import annotations
@@ -18,10 +23,10 @@ from _context import usage_tokens as _usage_tokens
 # NUDGE_WORDS and NUDGE_EVENTS in scripts/_journal/handoff.py name the same two (a test
 # holds them equal).
 BOUNDARY_EVENTS = ("design-committed", "review-verdict")
+# A lead's own event (amendment B); LEAD_NUDGE_EVENT in handoff.py names the same one.
+LEAD_EVENT = "next-step"
 # `append`'s text summary: `appended <type> to <stream>: seq <n>, version <n>`.
-APPEND_SUMMARY = (
-    r"appended (" + "|".join(BOUNDARY_EVENTS) + r") to (\S+): seq (\d+), version \d+"
-)
+APPEND_SUMMARY = r"appended (%s) to (\S+): seq (\d+), version \d+"
 MAX_JSON_STDOUT = 64 * 1024  # a larger stdout is no append's `--json` output
 # The transcript tail read for the last usage record: a small window first, a larger one
 # only when a big record (a long tool result) sits after it.
@@ -34,9 +39,9 @@ def _seq(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
-def boundary_append(tool_response):
-    """`(event, stream, seq)` of the last boundary event a Bash call's stdout shows
-    appended, or None.
+def boundary_append(tool_response, events=BOUNDARY_EVENTS):
+    """`(event, stream, seq)` of the last of EVENTS a Bash call's stdout shows appended,
+    or None.
 
     The caller has already found one of the words in the stdout (`maybe_boundary`). Read
     `append --json` output (an object, or a batch's array) or the text summary. Only a
@@ -66,7 +71,7 @@ def boundary_append(tool_response):
             if (
                 isinstance(entry, dict)
                 and "error" not in entry
-                and entry.get("type") in BOUNDARY_EVENTS
+                and entry.get("type") in events
                 and isinstance(entry.get("stream"), str)
                 and _seq(entry.get("seq")) is not None
                 and entry.get("duplicate") is not True
@@ -75,7 +80,7 @@ def boundary_append(tool_response):
     if not found:
         found = [
             (match.group(1), match.group(2), int(match.group(3)))
-            for match in re.finditer(APPEND_SUMMARY, stdout)
+            for match in re.finditer(APPEND_SUMMARY % "|".join(events), stdout)
         ]
     if not found:
         return None
@@ -150,13 +155,22 @@ def context_tokens(transcript_path):
 
 
 def context_nudge(payload):
-    """The nudge line after a boundary append past the threshold, or None.
+    """The nudge line after a boundary append, or a lead's own `next-step`, past the
+    threshold, or None.
 
     The hook measures; `journal.py nudge` decides (hooks hold no policy). It runs only
-    after `boundary_append` matched, so a call that is not a phase boundary never reads
-    the transcript or starts a process.
+    after `boundary_append` matched, so any other call never reads the transcript or
+    starts a process. A subagent's `next-step` gets no line: the context measured is the
+    main thread's, and the line would go to the subagent.
     """
-    boundary = boundary_append(payload.get("tool_response"))
+    response = payload.get("tool_response")
+    session = None
+    boundary = boundary_append(response)
+    if boundary is None:
+        session = payload.get("session_id")
+        if not isinstance(session, str) or not session or "agent_id" in payload:
+            return None
+        boundary = boundary_append(response, (LEAD_EVENT,))
     if boundary is None:
         return None
     project = find_project(payload.get("cwd"))
@@ -168,6 +182,8 @@ def context_nudge(payload):
     event, stream, seq = boundary
     args = ["nudge", f"--stream={stream}", f"--event={event}", f"--tokens={tokens}",
             f"--seq={seq}"]
+    if session is not None:
+        args.append(f"--session={session}")
     cwd = payload.get("cwd")
     if isinstance(cwd, str) and os.path.isabs(cwd) and cwd.isprintable():
         # The session's directory: the config layers start there (ADR 0018), not at the

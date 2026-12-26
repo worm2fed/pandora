@@ -78,7 +78,7 @@ with `/shipgate:setup`; shipgate checks it on every read.
 | `code_signals.fix_pattern` | a regex over the commit subject | the built-in pattern | which commits count as fixes | project |
 | `code_signals.exclude` | a list of globs | `[]` | paths added to the built-in excludes | project |
 | `code_signals.ranking_exclude` | a list of globs | the release files | paths the risk ranking leaves out; the list replaces the built-in one, and `[]` turns it off | project |
-| `handoff` | `off`, a token count such as `300000`, or a count with `k` or `m` such as `500k` | `500k` | the context size past which the PostToolUse hook recommends a fresh session after a design commit or a not-ready review verdict; shipgate-hud's context line shows it as the cap | any |
+| `handoff` | `off`, a token count such as `300000`, or a count with `k` or `m` such as `500k` | `500k` | the context size past which the PostToolUse hook recommends a fresh session after a design commit or a not-ready review verdict, and a fresh lead session after a lead's `next-step`; shipgate-hud's context line shows it as the cap | any |
 | `forge` | `github`, `gitlab` | unset: the host of the PR/MR URL or of the git remote | the forge CLI that the close-out, the sweep and the skills use (`gh` or `glab`) | project |
 
 `artifact_homes` also takes a glob for any other kind of artifact. The PRD, ADR and worklog
@@ -594,7 +594,14 @@ last main-thread assistant record. Past the threshold it prints one line, as a
 `systemMessage` for you and as context for the model, that recommends a fresh session from
 `journal.py handoff`. The threshold is the `handoff` setting (default `500k`, `off` turns
 it off). The line is advice: it never blocks. Any other Bash
-call pays two substring checks and does not import the nudge's code.
+call pays four substring checks and does not import the nudge's code.
+
+**A lead session gets a line of its own (ADR 0022, amendment B).** A lead appends no phase
+event, so its trigger is its own `next-step` append. Past the same `handoff` threshold, one line
+asks the lead to suggest a fresh lead session to you. It comes once per session start (a start, a
+resume, a compaction), and again for each 100k tokens more. `off` turns it off too. Each line
+leaves one `handoff-advised` row on the meta stream `shipgate`:
+`{"session", "stream", "tokens", "threshold"}`. A session that is no lead gets no line and no row.
 
 **The session's maximum context (ADR 0051).** `journal.py stats` prints the median maximum
 context of the flow sessions, so the `handoff` threshold can be set from data. The **SessionEnd

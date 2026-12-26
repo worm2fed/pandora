@@ -17,7 +17,10 @@ from .plugin import plugin_version
 # --------------------------------------------------------------------------
 
 
-def connect(db_path: Path, create: bool = False) -> sqlite3.Connection:
+def connect(db_path: Path, create: bool = False,
+            busy_ms: int = BUSY_TIMEOUT_MS) -> sqlite3.Connection:
+    """The journal, read-write. ``busy_ms`` is how long this open and each later statement
+    wait for another connection's lock."""
     if not create and not db_path.exists():
         raise InfraError(
             f"journal database not found at {db_path}. "
@@ -31,13 +34,13 @@ def connect(db_path: Path, create: bool = False) -> sqlite3.Connection:
     try:
         # isolation_level=None -> autocommit; every write uses an explicit
         # BEGIN IMMEDIATE below.
-        conn = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000.0,
+        conn = sqlite3.connect(str(db_path), timeout=busy_ms / 1000.0,
                                isolation_level=None)
     except sqlite3.Error as exc:
         raise InfraError(f"cannot open {db_path}: {exc}") from exc
     conn.row_factory = sqlite3.Row
     try:
-        conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+        conn.execute(f"PRAGMA busy_timeout={busy_ms}")
         # WAL needs working fcntl locks and shared memory, which a bind mount into a
         # container (Docker Desktop on macOS especially) does not provide — opening this
         # db from inside one fails immediately with "disk I/O error". WAL is a property

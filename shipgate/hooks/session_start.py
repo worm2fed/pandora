@@ -4,9 +4,10 @@
 Injects the journal's resume brief as context and records `session-started`. It runs on
 every source Claude Code names for the event: `startup`, `resume`, `clear`, `compact` and
 `fork`. A `/clear` and a compaction drop the context that held the brief, so they get it
-again. One session can therefore hold several `session-started` rows. Nothing reads them
-as a window: `journal.py check` selects a session's rows by their session id, and `stats`
-counts sessions as a set.
+again. One session can therefore hold several `session-started` rows. `journal.py nudge`
+reads the newest one: a lead's context line can come again after it (ADR 0022, amendment
+B). Nothing else reads them as a window: `journal.py check` selects a session's rows by
+their session id, and `stats` counts sessions as a set.
 """
 
 from __future__ import annotations

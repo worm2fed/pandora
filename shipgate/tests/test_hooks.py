@@ -100,10 +100,12 @@ def audit_driver(events) -> str:
         "        if isinstance(args[0], (str, bytes)):\n"
         "            seen.append(os.path.realpath(os.fsdecode(args[0])))\n"
         "sys.addaudithook(audit)\n"
-        "runpy.run_path(hook, run_name='__main__')\n"
-        "stray = [p for p in seen if p != os.path.realpath(hook)\n"
-        "         and not any(p == r or p.startswith(r + os.sep) for r in roots)]\n"
-        "sys.stderr.write('\\n'.join(stray))\n"
+        "try:\n"  # a hook may end with sys.exit: the list goes out all the same
+        "    runpy.run_path(hook, run_name='__main__')\n"
+        "finally:\n"
+        "    stray = [p for p in seen if p != os.path.realpath(hook)\n"
+        "             and not any(p == r or p.startswith(r + os.sep) for r in roots)]\n"
+        "    sys.stderr.write('\\n'.join(stray))\n"
     )
 
 
@@ -5844,6 +5846,11 @@ class TestContextNudge(HookTestCase):
         spec.loader.exec_module(journal_module)
         self.assertEqual(tuple(re.findall(r'"([^"]+)"', words)), _nudge.BOUNDARY_EVENTS)
         self.assertEqual(_nudge.BOUNDARY_EVENTS, journal_module.NUDGE_EVENTS)
+        # #167: a lead's `next-step` too, in both forms `append` prints.
+        self.assertEqual(_nudge.LEAD_EVENT, journal_module.LEAD_NUDGE_EVENT)
+        lead = re.search(r"LEAD_WORDS = \(([^)]*)\)", hook).group(1)
+        self.assertEqual(lead, f'"appended {_nudge.LEAD_EVENT} to ", '
+                               f"'\"type\": \"{_nudge.LEAD_EVENT}\"'")
 
     def test_the_words_alone_without_the_event_print_nothing(self):
         """`cat` of a file that mentions the append line must not nudge."""
@@ -7451,6 +7458,518 @@ class TestOneGoForTwoRepositories(CommitGoCase):
                 self.assertAllPass()
                 self.assertEqual(tree_of(self.root), before)
         self.assertEqual(self.rows(), rows)
+
+
+LEAD_LINE_LEAD = "chore/lead"
+LEAD_LINE_SESSION = "lead-1"
+
+
+class LeadLineCase(LeadUmbrellaCase):
+    """#167: the nested layout, journaled, with a live lead stream of LEAD_LINE_SESSION
+    and a work stream of SESSION."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.settings(db=".claude/shipgate.db")
+        self.db = self.root / ".claude" / "shipgate.db"
+        self.assertEqual(journal(self.db, "init").returncode, 0)
+        self.append(LEAD_LINE_LEAD, "flow-started", {"request": "lead", "kind": "lead"})
+        self.append(STREAM, "flow-started", {"request": "work"}, session=SESSION)
+
+    def append(self, stream, etype, data, *args, session=LEAD_LINE_SESSION) -> str:
+        """`append` in SESSION's own name, from the nested repository: its stdout."""
+        result = subprocess.run(
+            [sys.executable, str(JOURNAL), "--db", str(self.db), "append", "--stream",
+             stream, "--type", etype, "--data", json.dumps(data), *args],
+            capture_output=True, text=True, cwd=str(self.repo),
+            env=isolated_env({**journal_env(), "CLAUDE_CODE_SESSION_ID": session}),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def rows(self, etype=None) -> list:
+        result = journal(self.db, "log", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [row for row in json.loads(result.stdout)["events"]
+                if etype in (None, row["type"])]
+
+
+class TestNoLeadBashCallPins(LeadLineCase):
+    """#167 T001 (FR-010, SC-003): an ordinary Bash call of a session that is no lead, in
+    a journaled project with a live lead stream, opens these files and no other, starts
+    no process and prints nothing. Pinned before the change."""
+
+    # `_runs.py` opens the run log by its name in the open runs directory, and the audit
+    # resolves a bare name against the working directory: the last entry is that log.
+    OPENED = {"<plugin>/hooks/_common.py", "<plugin>/hooks/_runs.py",
+              "<plugin>/hooks", "<umbrella>/.git",
+              "<umbrella>/.claude/shipgate.json", "<home>/.claude/shipgate/runs",
+              "<umbrella>/repo/<session>.jsonl"}
+    OUTPUTS = {
+        "2 KB": "ok 1234567890\n" * 146,
+        "names next-step": "a next-step is due; journal.py append --type next-step\n",
+        "names handoff-advised": "handoff-advised\n",
+    }
+
+    def opened(self, stdout: str, env: dict) -> set:
+        """The distinct files the hook opens, a bytecode cache file as its source."""
+        driver = audit_driver(("open", "os.listdir", "os.scandir", "subprocess.Popen",
+                               "os.posix_spawn", "os.exec", "os.system",
+                               "sqlite3.connect"))
+        payload = {"session_id": SESSION, "cwd": str(self.repo),
+                   "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                   "tool_use_id": "t-1", "tool_input": {"command": "make test"},
+                   "duration_ms": 10,
+                   "tool_response": {"stdout": stdout, "stderr": "", "interrupted": False},
+                   "transcript_path": str(self.root / "transcript.jsonl")}
+        result = subprocess.run(
+            [sys.executable, "-c", driver, str(HOOKS / "post_tool_use.py")],
+            input=json.dumps(payload), capture_output=True, text=True, cwd=str(self.repo),
+            env=env, timeout=60,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        prefix = env.get("PYTHONPYCACHEPREFIX")
+        roots = [(os.path.realpath(env["HOME"]), "<home>"),
+                 (str(self.root), "<umbrella>"), (str(SHIPGATE.resolve()), "<plugin>")]
+        seen = set()
+        for path in result.stderr.splitlines():
+            for cache in (prefix, os.path.join(env["HOME"], "Library", "Caches",
+                                               "com.apple.python")):
+                if cache and path.startswith(os.path.realpath(cache) + os.sep):
+                    path = path[len(os.path.realpath(cache)):]
+            path = re.sub(r"(?:__pycache__/)?([^/]+)\.cpython-\w+(?:\.opt-\d)?\.pyc(?:\.\d+)?$",
+                          r"\1.py", path)
+            for root, label in roots:
+                if path == root or path.startswith(root + os.sep):
+                    path = label + path[len(root):]
+                    break
+            seen.add(path.replace(SESSION, "<session>"))
+        return seen
+
+    def test_an_ordinary_call_opens_the_files_of_before_and_starts_no_process(self):
+        rows = self.rows()
+        for label, stdout in self.OUTPUTS.items():
+            for name, env in audit_envs():
+                with self.subTest(output=label, env=name):
+                    self.assertEqual(self.opened(stdout, env), self.OPENED)
+        self.assertEqual(self.rows(), rows)
+
+    def test_the_audit_sees_a_boundary_append(self):
+        """The control: after a `design-committed`, the same audit names the nudge's
+        module, the transcript and the journal's process."""
+        (self.root / "transcript.jsonl").write_text(
+            json.dumps(usage_record(100_000)) + "\n", encoding="utf-8")
+        stdout = self.append(STREAM, "design-committed", {"worklog": "w.md"},
+                             session=SESSION)
+        seen = self.opened(stdout, hook_env())
+        self.assertIn("<plugin>/hooks/_nudge.py", seen)
+        self.assertIn("<umbrella>/transcript.jsonl", seen)
+        self.assertIn(os.path.realpath(sys.executable), seen)
+
+
+class TestRefusalTextPins(StubJournalMixin, CommandGateCase):
+    """#167 T001 (FR-013): the net's refusal and the fallback hold keep every word but
+    those that name the first option. Pinned before the change."""
+
+    TAIL_PARTS = (
+        "Only the user approves a commit or a publish. When the command gate holds a "
+        "commit, a push or a PR/MR creation, its refusal prints the full `go-requested` "
+        "command: run it as printed. For `Publish`, first run the digest, ",
+        " Then ask the gate question with the header `Commit` or `Publish`",
+        ", or let the user type the gate word: the recorder hook records the go. After any "
+        "other reply, the recorder's context line prints a new `go-requested` command: run "
+        "it and ask one confirming question with that header and the gate word as the "
+        "first option: the recorder hook records the click. The user can also choose "
+        "\"Approve publishing\" in the shipgate-hud publish dialog, or run the append "
+        "themselves with `!` and `\"source\": \"shell\"`. Never record it on their behalf.",
+    )
+
+    def test_both_texts_name_the_gate_word_as_the_first_option(self):
+        """#167 T020 (FR-013): the recorder takes a click on the exact gate word only, so
+        a question with another first option costs one more question."""
+        import pre_tool_use
+
+        self.assertIn(
+            "ask the gate question with the header `Commit` or `Publish` and the gate word "
+            "as the first option, or let the user type the gate word: the recorder hook "
+            "records the go.", pre_tool_use.TAIL)
+        (self.plugin / "scripts" / "journal.py").write_text(
+            TestTheFallbackHoldNamesTheDigest.STUB, encoding="utf-8")
+        for command, word in (("git commit -m x", "Commit"), ("git push", "Publish")):
+            with self.subTest(word=word):
+                self.assertIn(
+                    f" and ask the gate question with the header `{word}` and `{word}` as "
+                    "the first option, or let the user type the gate word.",
+                    self.fallback(command))
+
+    def fallback(self, command: str) -> str:
+        """The reason of the hold when `authorize` gives no message of its own."""
+        result = run_hook(
+            "pre_tool_use",
+            {"session_id": SESSION, "cwd": str(self.root), "tool_name": "Bash",
+             "tool_input": {"command": command}},
+            self.root, hooks_dir=self.plugin / "hooks",
+        )
+        return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_the_tail_keeps_its_other_words(self):
+        import pre_tool_use
+
+        at = 0
+        for part in self.TAIL_PARTS:
+            found = pre_tool_use.TAIL.find(part, at)
+            self.assertGreaterEqual(found, at, part)
+            at = found + len(part)
+        self.assertEqual(at, len(pre_tool_use.TAIL))
+
+    def test_the_fallback_hold_keeps_its_other_words(self):
+        (self.plugin / "scripts" / "journal.py").write_text(
+            TestTheFallbackHoldNamesTheDigest.STUB, encoding="utf-8")
+        for command, gate in (("git commit -m x", "commit"), ("git push", "publish")):
+            with self.subTest(gate=gate):
+                reason = self.fallback(command)
+                self.assertTrue(reason.startswith(
+                    f"shipgate held this {gate}: the stream of branch "), reason)
+                self.assertIn(
+                    " holds no go from the user. Record a go-requested with `python3 "
+                    "/p/j.py --db /p/db append --stream=s` and ask the gate question", reason)
+                self.assertIn(", or let the user type the gate word.", reason)
+
+
+def lead_line(tokens: str, threshold: str = "500k") -> str:
+    """A lead's context line, word for word (ADR 0022, amendment B)."""
+    return (
+        f"shipgate: this lead session's context is about {tokens} tokens, past the handoff "
+        f"threshold ({threshold}). Finish this step. At the next idle point, bring each "
+        "open stream's `next-step` up to date and suggest a fresh lead session to the "
+        "user: /clear, then /shipgate:lead."
+    )
+
+
+class LeadLineHookCase(LeadLineCase):
+    """A lead session's Bash call that appended a `next-step`, through the real
+    PostToolUse hook, with a transcript that ends at a given context size."""
+
+    hooks_dir = None
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.transcript = self.root / "transcript.jsonl"
+        self.start("startup")
+
+    def start(self, source: str, session=LEAD_LINE_SESSION) -> None:
+        """A session start through the real SessionStart hook, which writes the row."""
+        self.hook("session_start", session, source=source)
+
+    def step(self, *args, session=LEAD_LINE_SESSION, note="go on") -> str:
+        return self.append(LEAD_LINE_LEAD, "next-step", {"note": note}, *args,
+                           session=session)
+
+    def post(self, stdout, tokens=None, *, session=LEAD_LINE_SESSION, **fields):
+        """The hook's output, or None. Exit 0 and an empty stderr hold for every call."""
+        if tokens is not None:
+            self.transcript.write_text(json.dumps(usage_record(tokens)) + "\n",
+                                       encoding="utf-8")
+        payload = {"session_id": session, "cwd": str(self.repo),
+                   "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                   "tool_input": {"command": "python3 journal.py append ..."},
+                   "tool_response": {"stdout": stdout, "stderr": "", "interrupted": False},
+                   "transcript_path": str(self.transcript), **fields}
+        result = run_hook("post_tool_use", payload, self.repo, hooks_dir=self.hooks_dir)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return json.loads(result.stdout) if result.stdout else None
+
+    def advised(self) -> list:
+        """The tokens of each `handoff-advised` row."""
+        return [row["data"]["tokens"] for row in self.rows("handoff-advised")]
+
+    def assertLine(self, output, tokens: str, threshold: str = "500k") -> None:
+        """The user and the model get the same line, and nothing else (FR-006)."""
+        line = lead_line(tokens, threshold)
+        self.assertEqual(output, {
+            "systemMessage": line,
+            "hookSpecificOutput": {"hookEventName": "PostToolUse",
+                                   "additionalContext": line}})
+
+
+class TestLeadContextLine(LeadLineHookCase):
+    """#167 T014 (ADR 0022 amendment B): after a lead's own `next-step` append, the hook
+    adds one line past the handoff threshold, and journal.py writes one row."""
+
+    def test_the_hook_does_not_cut_the_line(self):
+        import _nudge
+
+        self.assertLessEqual(len(lead_line("999.9m", "999.9m")), _nudge.MAX_NUDGE_CHARS)
+
+    def test_no_line_below_the_threshold_and_one_at_it(self):
+        """SC-001."""
+        self.assertIsNone(self.post(self.step(), 499_999))
+        self.assertEqual(self.advised(), [])
+        self.assertLine(self.post(self.step(), 500_000), "500k")
+        row = self.rows("handoff-advised")[-1]
+        self.assertEqual((row["stream"], row["actor"], row["data"]), ("shipgate", "hook", {
+            "session": LEAD_LINE_SESSION, "stream": LEAD_LINE_LEAD, "tokens": 500_000,
+            "threshold": 500_000}))
+
+    def test_the_text_form_the_json_form_and_a_batch(self):
+        lines = "\n".join(json.dumps({"type": "next-step", "data": {"note": note}})
+                          for note in ("one", "two"))
+        batch = subprocess.run(
+            [sys.executable, str(JOURNAL), "--db", str(self.db), "append", "--stream",
+             LEAD_LINE_LEAD, "--batch", "--json"], input=lines, capture_output=True,
+            text=True, cwd=str(self.repo), timeout=60,
+            env=isolated_env({**journal_env(), "CLAUDE_CODE_SESSION_ID":
+                              LEAD_LINE_SESSION}))
+        self.assertEqual(batch.returncode, 0, batch.stderr)
+        self.assertEqual(len(json.loads(batch.stdout)), 2)
+        self.assertLine(self.post(batch.stdout, 600_000), "600k")
+        text = self.step()
+        self.assertTrue(text.startswith("appended next-step to "), text)
+        self.assertLine(self.post("some output\n" + text, 700_000), "700k")
+        as_json = self.step("--json")
+        self.assertIsInstance(json.loads(as_json), dict)
+        self.assertLine(self.post(as_json, 800_000), "800k")
+
+    def test_the_line_comes_again_for_each_100k_and_after_each_start(self):
+        """SC-002."""
+        for tokens, label in ((612_000, "612k"), (640_000, None), (711_000, None),
+                              (712_000, "712k")):
+            with self.subTest(tokens=tokens):
+                output = self.post(self.step(), tokens)
+                if label is None:
+                    self.assertIsNone(output)
+                else:
+                    self.assertLine(output, label)
+        for source in ("resume", "compact"):
+            with self.subTest(source=source):
+                self.start(source)
+                self.assertIsNone(self.post(self.step(), 90_000))
+                self.assertLine(self.post(self.step(), 505_000), "505k")
+                self.assertIsNone(self.post(self.step(), 506_000))
+        self.assertEqual(self.advised(), [612_000, 712_000, 505_000, 505_000])
+
+    def test_off_ends_the_line_from_each_config_layer(self):
+        stdout = self.step()
+        (self.repo / ".claude").mkdir()
+        nested = self.repo / ".claude" / "shipgate.md"
+        nested.write_text("# repo\n\n## Session\n\n- Handoff: off\n", encoding="utf-8")
+        self.assertIsNone(self.post(stdout, 900_000))
+        nested.unlink()
+        self.settings(db=".claude/shipgate.db", handoff="off")
+        self.assertIsNone(self.post(stdout, 900_000))
+        self.assertEqual(self.advised(), [])
+        self.settings(db=".claude/shipgate.db", handoff="200k")
+        self.assertLine(self.post(stdout, 200_000), "200k", "200k")
+
+    def test_an_unreadable_transcript_prints_nothing(self):
+        stdout = self.step()
+        self.transcript.write_text(json.dumps(usage_record(900_000)) + "\n",
+                                   encoding="utf-8")
+        # A relative path is refused as such: this one would name a readable file.
+        shutil.copy(self.transcript, self.repo / "transcript.jsonl")
+        fifo, directory = self.root / "fifo.jsonl", self.root / "a-dir"
+        os.mkfifo(str(fifo))
+        directory.mkdir()
+        for transcript in (str(fifo), str(directory), str(self.root / "missing.jsonl"),
+                           "transcript.jsonl", "", None, 7):
+            with self.subTest(transcript=transcript):
+                self.assertIsNone(self.post(stdout, transcript_path=transcript))
+        self.assertEqual(self.advised(), [])
+
+    def test_a_subagents_call_prints_nothing(self):
+        self.assertIsNone(self.post(self.step(), 900_000, agent_id="agent-1"))
+        self.assertEqual(self.advised(), [])
+
+    def test_a_payload_with_no_usable_session_prints_nothing(self):
+        stdout = self.step()
+        for session in ("", None, 7, ["lead-1"], "lead-1\x00", "--db=x"):
+            with self.subTest(session=session):
+                self.assertIsNone(self.post(stdout, 900_000, session=session))
+        self.assertEqual(self.advised(), [])
+
+    def test_a_quoted_older_append_prints_nothing(self):
+        old = self.step()
+        self.step()
+        self.assertIsNone(self.post("log excerpt:\n" + old, 900_000))
+        self.assertEqual(self.advised(), [])
+
+    def test_a_refused_append_and_the_bare_words_print_nothing(self):
+        self.step()
+        for stdout in (
+            json.dumps({"error": "gate-violation", "stream": STREAM, "type": "next-step",
+                        "message": "refused"}),
+            "appended next-step to nowhere: seq 1, version 2",
+            "appended next-step to nowhere", "next-step",
+        ):
+            with self.subTest(stdout=stdout):
+                self.assertIsNone(self.post(stdout, 900_000))
+        self.assertEqual(self.advised(), [])
+
+    def test_a_session_that_is_no_lead_gets_nothing_from_a_leads_line(self):
+        """FR-010: a child reads a log that shows the lead's own append line."""
+        self.start("startup", SESSION)
+        stdout = self.step()
+        before = self.rows()
+        self.assertIsNone(self.post(stdout, 900_000, session=SESSION))
+        self.assertEqual(self.rows(), before)
+
+    def test_a_design_commit_in_the_same_output_keeps_its_own_line(self):
+        design = self.append(STREAM, "design-committed", {"worklog": "w.md"},
+                             session=SESSION)
+        alone = self.post(design, 900_000)
+        self.assertIn(f"journal.py handoff --stream={STREAM}", alone["systemMessage"])
+        step = self.step()
+        for stdout in (design + step, step + design):
+            with self.subTest(stdout=stdout):
+                self.assertEqual(self.post(stdout, 900_000), alone)
+        self.assertEqual(self.advised(), [])
+
+
+class TestLeadContextLineOnABrokenJournal(LeadLineHookCase):
+    """#167 T014 (FR-009, FR-011, SC-005): a journal that cannot take the row keeps the
+    line; one that cannot be opened gives none. Every case exits 0 with an empty stderr
+    (`post`), and a case with no line leaves no new file. Each case has its own project:
+    SQLite gives its side files the mode of the database."""
+
+    def test_a_locked_journal_gives_the_line_and_the_next_report_writes_the_row(self):
+        stdout = self.step()
+        lock = sqlite3.connect(str(self.db), isolation_level=None)
+        self.addCleanup(lock.close)
+        times = []
+        for _ in range(3):  # a busy machine gets three tries at the bound
+            lock.execute("BEGIN IMMEDIATE")
+            began = time.monotonic()
+            output = self.post(stdout, 612_000)
+            times.append(time.monotonic() - began)
+            lock.execute("ROLLBACK")
+            self.assertLine(output, "612k")
+            self.assertEqual(self.advised(), [])
+            if times[-1] < 2:
+                break
+        self.assertLess(min(times), 2)
+        self.assertGreater(min(times), 0.9, "the write did not wait for the lock")
+        self.assertLine(self.post(self.step(), 613_000), "613k")
+        self.assertEqual(self.advised(), [613_000])
+
+    def fastest(self, call) -> float:
+        """The shortest of up to three calls, so a busy machine does not fail a bound."""
+        times = []
+        for _ in range(3):
+            began = time.monotonic()
+            self.assertIsNone(call())
+            times.append(time.monotonic() - began)
+            if times[-1] < 3:
+                break
+        return min(times)
+
+    def test_an_exclusive_lock_ends_the_call_before_the_journals_own_wait(self):
+        """Nobody can read this journal, so there is no line. `connect` waits for 5
+        seconds in any other command."""
+        stdout = self.step()
+        lock = sqlite3.connect(str(self.db), isolation_level=None)
+        self.addCleanup(lock.close)
+        self.assertEqual(lock.execute("PRAGMA journal_mode=DELETE").fetchone(), ("delete",))
+        lock.execute("BEGIN EXCLUSIVE")
+        self.assertLess(self.fastest(lambda: self.post(stdout, 612_000)), 3)
+
+    def test_a_slow_config_file_costs_a_session_that_is_no_lead_nothing(self):
+        """A heading with 800 inner spaces takes `config_sections` about 14 seconds. The
+        journal checks the row, the session and the lead mark before it reads a setting."""
+        stdout = self.step()
+        (self.repo / ".claude").mkdir()
+        (self.repo / ".claude" / "shipgate.md").write_text(
+            "# repo\n\n## a" + " " * 800 + "b\n", encoding="utf-8")
+        self.assertLess(
+            self.fastest(lambda: self.post(stdout, 900_000, session=SESSION)), 3)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root writes it anyway")
+    def test_a_read_only_journal_file_gives_the_line_and_no_row(self):
+        stdout = self.step()
+        self.db.chmod(0o444)
+        self.assertLine(self.post(stdout, 612_000), "612k")
+        self.db.chmod(0o644)
+        for side in self.db.parent.glob("shipgate.db-*"):
+            side.chmod(0o644)
+        self.assertEqual(self.advised(), [])
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root writes it anyway")
+    def test_a_journal_in_a_read_only_directory_gives_nothing(self):
+        stdout = self.step()
+        # Apple's SQLite keeps the `-wal` and `-shm` files after the last close, and with
+        # them the journal opens here and takes the row. Without them it cannot be opened.
+        conn = sqlite3.connect(str(self.db))
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        conn.close()
+        for side in self.db.parent.glob("shipgate.db-*"):
+            side.unlink()
+        before = tree_of(self.root)
+        self.db.parent.chmod(0o555)
+        self.addCleanup(self.db.parent.chmod, 0o755)
+        output = self.post(stdout, 612_000)
+        self.db.parent.chmod(0o755)
+        self.assertIsNone(output)
+        self.assertEqual(tree_of(self.root), sorted([*before, "transcript.jsonl"]))
+        self.assertEqual(self.advised(), [])
+
+    def test_a_broken_and_a_missing_journal_file_give_nothing(self):
+        stdout = self.step()
+        self.db.write_bytes(b"not a database " * 400)
+        self.assertIsNone(self.post(stdout, 612_000))
+        self.db.unlink()
+        before = tree_of(self.root)
+        self.assertIsNone(self.post(stdout, 612_000))
+        self.assertEqual(tree_of(self.root), before)
+
+    def test_db_null_and_no_settings_file_give_nothing(self):
+        stdout = self.step()
+        self.post("", 900_000)
+        rows = self.rows()
+        settings = self.root / ".claude" / "shipgate.json"
+        for state, prepare in (("db null", lambda: self.settings(db=None)),
+                               ("no journal", settings.unlink)):
+            prepare()
+            before = tree_of(self.root)
+            with self.subTest(state=state):
+                self.assertIsNone(self.post(stdout))
+                self.assertEqual(tree_of(self.root), before)
+        self.assertEqual(self.rows(), rows)
+
+
+class TestLeadContextLineArguments(StubJournalMixin, LeadLineHookCase):
+    """#167 T014: what the hook gives `journal.py nudge`. No text of the transcript, and
+    no name from the output or the payload, becomes an option of its own."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.hooks_dir = self.plugin / "hooks"
+
+    def nudged(self, stdout, session=LEAD_LINE_SESSION) -> list:
+        (self.plugin / "calls.log").unlink(missing_ok=True)
+        self.post(stdout, 612_000, session=session)
+        self.assertEqual(len(self.calls()), 1)
+        return self.journal_args("nudge")
+
+    def test_a_next_step_adds_the_session(self):
+        self.assertEqual(
+            self.nudged("appended next-step to --db=x: seq 9, version 9", "--force"),
+            ["nudge", "--stream=--db=x", "--event=next-step", "--tokens=612000", "--seq=9",
+             "--session=--force", f"--start={self.repo}"])
+
+    def test_a_boundary_append_gets_the_arguments_of_before(self):
+        self.assertEqual(
+            self.nudged("appended design-committed to feature/x: seq 9, version 9"),
+            ["nudge", "--stream=feature/x", "--event=design-committed", "--tokens=612000",
+             "--seq=9", f"--start={self.repo}"])
+
+    def test_no_process_for_a_subagent_or_no_session(self):
+        stdout = "appended next-step to chore/lead: seq 9, version 9"
+        for fields in ({"agent_id": "agent-1"}, {"session": ""}, {"session": None},
+                       {"session": 7}, {"session": ["lead-1"]}):
+            with self.subTest(fields=fields):
+                (self.plugin / "calls.log").unlink(missing_ok=True)
+                self.post(stdout, 612_000, **fields)
+                self.assertFalse((self.plugin / "calls.log").exists())
 
 
 if __name__ == "__main__":

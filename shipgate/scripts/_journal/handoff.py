@@ -8,19 +8,23 @@ import shlex
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Literal, Optional, Sequence, TypedDict, Union
+from typing import Dict, List, Literal, NamedTuple, Optional, Sequence, TypedDict, Union
 
-from .vocab import BRIEF_DECISION_LIMIT, BRIEF_LINE_CHARS, InfraError, PHASE_ORDER
+from .vocab import (
+    BRIEF_DECISION_LIMIT, BRIEF_LINE_CHARS, HandoffAdvisedPayload, InfraError,
+    META_STREAM, PHASE_ORDER,
+)
 from .plugin import _config, closeout_command, handoff_command, NO_COMMAND
 from .text import (
-    _bounded, _clip, _one_line, _round_label, _short_ts, _string_list, _string_or_none,
+    _bounded, _clip, _count_or_none, _one_line, _round_label, _short_ts, _string_list,
+    _string_or_none,
 )
 from .project import (
     _config_files, _config_label, project_settings, require_setting, setting_source,
 )
 from .settings import handoff_tokens
 from .store import Event, read_events
-from .sessions import _actor_role
+from .sessions import _actor_role, event_session
 from .fold import _newest_string, fold_stream, is_lead_stream, Lifecycle, pull_request
 from .artifacts import _safe_ref
 from .lead import ChildSummary, lead_counts, lead_summaries, LeadCounts, WaitingReason
@@ -641,6 +645,10 @@ def render_lead_handoff(doc: LeadHandoffDoc) -> str:
 # The context nudge (ADR 0022): the line the PostToolUse hook adds after a phase
 # boundary, past the handoff threshold. The hook measures; this decides.
 NUDGE_EVENTS = ("design-committed", "review-verdict")
+# A lead's own line (ADR 0022, amendment B): the append that brings it, and how many
+# tokens away from the last line's number bring the next one.
+LEAD_NUDGE_EVENT = "next-step"
+LEAD_ADVICE_STEP = 100_000
 
 
 def handoff_threshold(project_dir: Path, start: Optional[Path] = None) -> Optional[int]:
@@ -682,3 +690,58 @@ def nudge_line(conn: sqlite3.Connection, stream: str, event_type: str, tokens: i
         f"--stream={shlex.quote(stream)}`, then "
         "run /clear and /shipgate."
     )
+
+
+class LeadAdvice(NamedTuple):
+    """The line for a lead session and the ``handoff-advised`` payload that records it."""
+
+    line: str
+    row: HandoffAdvisedPayload
+
+
+def _last_advised(conn: sqlite3.Connection, session: str) -> Optional[int]:
+    """The tokens of ``session``'s last line, or None when none was said since its newest
+    start: a ``session-started`` row (a start, a resume, a compaction) opens it again."""
+    rows = [
+        e for e in read_events(conn, stream=META_STREAM,
+                               types=("handoff-advised", "session-started"))
+        if event_session(e) == session
+    ]
+    if not rows or rows[-1].type != "handoff-advised":
+        return None
+    return _count_or_none(rows[-1].data.get("tokens"))
+
+
+def lead_advice(conn: sqlite3.Connection, stream: str, tokens: int, seq: int, session: str,
+                project_dir: Path, start: Optional[Path] = None) -> Optional[LeadAdvice]:
+    """The line after a lead's own ``next-step`` append (ADR 0022, amendment B), or None.
+
+    It speaks only past the threshold, when the row ``seq`` is the newest ``next-step`` of
+    a lead stream and ``session`` wrote it. It speaks once per session start, and again
+    ``LEAD_ADVICE_STEP`` tokens above the last line. A fall that large counts as a new
+    start: only a compaction makes one, and its row can be missing or older than a line
+    with the old number. The caller writes the row.
+
+    The settings come after the row, the session and the lead mark: a checkout's
+    ``shipgate.md`` can take seconds to parse, and a session that only prints a lead's
+    append line must not pay for it."""
+    steps = read_events(conn, stream=stream, types=(LEAD_NUDGE_EVENT,))
+    if not steps or steps[-1].seq != seq or event_session(steps[-1]) != session:
+        return None
+    if not is_lead_stream(conn, stream):
+        return None
+    threshold = handoff_threshold(project_dir, start)
+    if threshold is None or tokens < threshold:
+        return None
+    last = _last_advised(conn, session)
+    if last is not None and abs(tokens - last) < LEAD_ADVICE_STEP:
+        return None
+    line = _one_line(
+        f"shipgate: this lead session's context is about {_tokens_label(tokens)} tokens, "
+        f"past the handoff threshold ({_tokens_label(threshold)}). Finish this step. At the "
+        "next idle point, bring each open stream's `next-step` up to date and suggest a "
+        "fresh lead session to the user: /clear, then /shipgate:lead."
+    )
+    return LeadAdvice(line, {
+        "session": session, "stream": stream, "tokens": tokens, "threshold": threshold,
+    })

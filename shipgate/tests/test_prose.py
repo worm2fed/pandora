@@ -2590,6 +2590,11 @@ LEAD_ANCHORS = {
         "`journal.py handoff --stream <lead>`, before its own notes.",
         "Its own notes hold only what the journal cannot hold.",
     ),
+    "a fresh lead session": (
+        "A shipgate line after a `next-step` append says when the context is past the "
+        "threshold.",
+    ),
+    "the open lead stream": ("Find the open lead stream.",),
     "the first row binds": ("The session's first row on the lead stream binds the session to it.",),
     "one worktree and one stream per issue": ("Each issue gets one worktree and one stream.",),
     "brief rule 1": ("The brief is its whole context.",),

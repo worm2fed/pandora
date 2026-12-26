@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, get_args
 
 from .vocab import (
-    EVENT_SHAPES, EVENT_VOCABULARY, EXIT_CHECK, EXIT_CONFLICT, EXIT_GATE,
+    BUSY_TIMEOUT_MS, EVENT_SHAPES, EVENT_VOCABULARY, EXIT_CHECK, EXIT_CONFLICT, EXIT_GATE,
     EXIT_IMPORT_CONFLICT, EXIT_INFRA, EXIT_OK, GateViolation, GoGate, JournalError,
-    SCHEMA_VERSION, SESSION_ENV, SIGNALS_MISSING_KIND, UsageError, VersionConflict,
+    META_STREAM, SCHEMA_VERSION, SESSION_ENV, SIGNALS_MISSING_KIND, UsageError,
+    VersionConflict,
 )
 from .text import _one_line
 from .project import artifact_homes, ledger_summary, Resolution, resolve_db
@@ -29,7 +30,9 @@ from .status import build_status, render_status
 from .reply import authorize, parse_reply_input, plan_reply
 from .check import record_check, render_findings, render_skipped, run_check
 from .position import _render_position, build_position
-from .handoff import build_handoff, NUDGE_EVENTS, nudge_line, render_handoff
+from .handoff import (
+    build_handoff, lead_advice, LEAD_NUDGE_EVENT, NUDGE_EVENTS, nudge_line, render_handoff,
+)
 from .closeout import (
     apply_sweep, build_closeout, build_sweep, render_closeout, render_sweep,
 )
@@ -326,18 +329,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_nudge = subparsers.add_parser(
         "nudge",
         help="the PostToolUse hook's context nudge: one line past the handoff "
-             "threshold after a design-committed or a not-ready review-verdict, else "
-             "nothing (ADR 0022)",
+             "threshold after a design-committed, a not-ready review-verdict or a "
+             "lead's own next-step, else nothing; a lead's line leaves a "
+             "handoff-advised row (ADR 0022)",
     )
     _add_db_flag(p_nudge)
     p_nudge.add_argument("--stream", required=True, help="the stream the append named")
-    p_nudge.add_argument("--event", required=True, choices=NUDGE_EVENTS,
-                         dest="event_type", help="the boundary event the append wrote")
+    p_nudge.add_argument("--event", required=True,
+                         choices=(*NUDGE_EVENTS, LEAD_NUDGE_EVENT),
+                         dest="event_type", help="the event the append wrote")
     p_nudge.add_argument("--tokens", required=True, type=int,
                          help="the session's context size, from its transcript")
     p_nudge.add_argument("--seq", required=True, type=int,
                          help="the seq the append printed; it must be the stream's "
                               "newest event of that type")
+    p_nudge.add_argument("--session", default=None, metavar="ID",
+                         help="with --event next-step: the session of the hook's call; "
+                              "it must have written the row (without it: nothing)")
     p_nudge.add_argument("--start", default=None, metavar="DIR",
                          help="the session's working directory, where the config "
                               "layers start (default: the current directory); one "
@@ -929,13 +937,42 @@ def cmd_screens(args, resolution: Resolution) -> int:
     return EXIT_OK
 
 
+# How long a lead's nudge waits for a locked journal. The hook that runs it has 10 seconds
+# for all its work, and the line does not need the row.
+LEAD_NUDGE_BUSY_MS = 1000
+
+
+def _lead_line(conn: sqlite3.Connection, args, resolution: Resolution,
+               start: Path) -> Optional[str]:
+    """A lead's context line (ADR 0022, amendment B), after its ``handoff-advised`` row is
+    written. The line comes back when the write fails too: one line too many costs less
+    than one lost."""
+    if not args.session:
+        return None
+    advice = lead_advice(conn, args.stream, args.tokens, args.seq, args.session,
+                         resolution.project_dir, start)
+    if advice is None:
+        return None
+    try:
+        append_event(conn, META_STREAM, "handoff-advised", dict(advice.row),
+                     resolution.project_dir, actor="hook")
+    except (JournalError, sqlite3.Error):
+        pass
+    return advice.line
+
+
 def cmd_nudge(args, resolution: Resolution) -> int:
-    """``nudge``: print ``nudge_line`` or nothing; exit 0 either way."""
-    conn = connect(resolution.db_path)
+    """``nudge``: print ``nudge_line``, or a lead's line, or nothing; exit 0 either way."""
+    lead = args.event_type == LEAD_NUDGE_EVENT
+    conn = connect(resolution.db_path,
+                   busy_ms=LEAD_NUDGE_BUSY_MS if lead else BUSY_TIMEOUT_MS)
     try:
         start = Path(args.start) if args.start else Path.cwd()
-        line = nudge_line(conn, args.stream, args.event_type, args.tokens, args.seq,
-                          resolution.project_dir, start)
+        if lead:
+            line = _lead_line(conn, args, resolution, start)
+        else:
+            line = nudge_line(conn, args.stream, args.event_type, args.tokens, args.seq,
+                              resolution.project_dir, start)
     finally:
         conn.close()
     if line:
