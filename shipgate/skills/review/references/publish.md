@@ -10,8 +10,9 @@ before the push (step 3 of the file that **The security review** in `SKILL.md` n
 
 With no tracker/remote, stop at "Ready, evidence attached" and let the user handle pushing.
 On a journaled project the verdict is recorded, and the user's publish go is in force, *before*
-the push and the MR/PR. See **The user's go**, in the record file that
-`SKILL.md`'s **Standing rules** name.
+the push and the MR/PR. When no publish go is in force, record a go request, print the digest,
+then ask with the header `Publish` and `Publish` as the first option. See **The user's go**, in the
+record file that `SKILL.md`'s **Standing rules** name.
 
 **Use the canonical template. Don't invent a body.** If the config's **Forge & tracker**
 section names a template (its location + the exact command to fetch it), read it from there.

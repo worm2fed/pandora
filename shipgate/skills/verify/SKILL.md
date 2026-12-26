@@ -132,6 +132,24 @@ stores `observed: true` when every command ran here with the `exit` the row name
   batched call ends with the exit code of its last command, so the run log holds no exit
   code for a gate inside it. A pipe also ends with the exit code of its last command:
   `pytest | tail -5` exits 0 when the tests fail.
+- One exception: independent commands (no shared file, port or test database) may run at the
+  same time in one foreground call of exactly this form. Use it too when another instruction
+  asks you to run commands at the same time:
+
+  ```bash
+  one & a=$!; two & b=$!; s=0; wait $a || s=1; wait $b || s=1; exit $s
+  ```
+
+  A third command adds `three & c=$!;` and `wait $c || s=1;`. Put one command in each place: a
+  `;`, a `||` or a pipe inside it hides a failure. In some shells a `cd <dir> && `, or any other
+  `&&` step, before the form reaches only the first command: write `(cd <dir> && one)` in each
+  place. Wait for each id once, and end the call with `exit $s`: it exits 1 when any command
+  failed. A bare `wait`, or one `wait` for several ids, can exit 0 when a command failed: never
+  cite such a call. Cite the whole call as one `cmd`, with its one exit code. The outputs mix,
+  so a command may write to its own file, which you read in the next call. Parts of a suite
+  prove it only when together they run every test. Split a call that does not fit in the 1 KB
+  payload into two calls, not into a script: the log's hash covers a script's name, not its
+  text.
 - Copy `cmd` character for character from the Bash call that ran the proving command alone:
   the whole call, and nothing from another call. A shortened or retyped command does not
   match. The one exception: a leading `cd <dir> && ` does not count when `<dir>` holds no

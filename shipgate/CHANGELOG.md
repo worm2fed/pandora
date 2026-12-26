@@ -4,6 +4,27 @@ What changed in the **shipgate** plugin, newest first. Each entry links its issu
 decision, its ADR: the story of the change is there. The long form of the entries up to 0.63.0 is in
 [the changelog as of 0.63.0][old].
 
+## 0.63.1 — 2026-12-26
+
+A session can run independent tests at the same time and still cite an honest result. [#173],
+[ADR 0033]
+
+**Added**
+- The `verify` skill gives one form for independent commands that run at the same time in one Bash
+  call. The call exits 1 when any of them failed. One proving command still runs alone.
+
+**Changed**
+- A session no longer cites a call that ends with a bare `wait`, or with one `wait` for several ids:
+  it can exit 0 when a command failed. The journal does not check this.
+- With `orchestration.explore: workflow`, a session that a lead's brief started runs the explorer
+  agents and records a `workflow-fallback` deviation.
+
+**Fixed**
+- When a session appends a passing `verify-run` after a ready verdict, it returns the stream to
+  review. Before, the status said implement, and capture recorded the review as skipped.
+- The refusal of `mr-opened` and the publish steps name `Publish` as the first option of the
+  question. With another name, your click cost one more question.
+
 ## 0.63.0 — 2026-12-25
 
 The flow asks for a commit go once, not before each commit, and a go ends with its work. [#106],
@@ -1734,6 +1755,7 @@ you. Includes 0.3.0, 0.4.0, 0.4.1, 0.5.0 and 0.6.0, which have no tag. [commit b
 [#149]: https://github.com/worm2fed/pandora/issues/149
 [#150]: https://github.com/worm2fed/pandora/issues/150
 [#164]: https://github.com/worm2fed/pandora/issues/164
+[#173]: https://github.com/worm2fed/pandora/issues/173
 [commit 0046787]: https://github.com/worm2fed/pandora/commit/0046787eccbe54ae3f010341e24cfda94d7f7647
 [commit 18219f2]: https://github.com/worm2fed/pandora/commit/18219f241a74e64bcd8610662c7daebbbe60c40e
 [commit 1f54e8e]: https://github.com/worm2fed/pandora/commit/1f54e8e81a4715b1504f872302183bc51632da2e

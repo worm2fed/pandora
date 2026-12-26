@@ -1125,6 +1125,100 @@ class TestObservedVerifyRunText(unittest.TestCase):
                       rule8)
 
 
+class TestParallelFormText(unittest.TestCase):
+    """#173 (FR-001 to FR-009, ADR 0033's amendment of 2026-12-26): the one exception to the
+    run-alone rule. `test_parallel_form.py` runs the form itself."""
+
+    FORM = "one & a=$!; two & b=$!; s=0; wait $a || s=1; wait $b || s=1; exit $s"
+    RUN_ALONE = ("- Run each proving command alone and unpiped, in its own Bash call. This holds "
+                 "also where other instructions say to batch commands into one call: it is the "
+                 "exception to them. A batched call ends with the exit code of its last command, "
+                 "so the run log holds no exit code for a gate inside it. A pipe also ends with "
+                 "the exit code of its last command: `pytest | tail -5` exits 0 when the tests "
+                 "fail. - One exception:")
+
+    def record(self):
+        return section((SHIPGATE / "skills/verify/SKILL.md").read_text(),
+                       "## Record the evidence (journaled projects)")
+
+    def bullet(self):
+        return between(self.record(), "- One exception:", "- Copy `cmd` character for character")
+
+    def test_each_sentence_of_the_exception(self):
+        bullet = flat(self.bullet())
+        for sentence in (
+            "One exception: independent commands (no shared file, port or test database) may run "
+            "at the same time in one foreground call of exactly this form.",
+            "Use it too when another instruction asks you to run commands at the same time:",
+            "A third command adds `three & c=$!;` and `wait $c || s=1;`.",
+            "Put one command in each place: a `;`, a `||` or a pipe inside it hides a failure.",
+            "In some shells a `cd <dir> && `, or any other `&&` step, before the form reaches "
+            "only the first command: write `(cd <dir> && one)` in each place.",
+            "Wait for each id once, and end the call with `exit $s`: it exits 1 when any command "
+            "failed.",
+            "A bare `wait`, or one `wait` for several ids, can exit 0 when a command failed: "
+            "never cite such a call.",
+            "Cite the whole call as one `cmd`, with its one exit code.",
+            "The outputs mix, so a command may write to its own file, which you read in the next "
+            "call.",
+            "Parts of a suite prove it only when together they run every test.",
+            "Split a call that does not fit in the 1 KB payload into two calls, not into a "
+            "script: the log's hash covers a script's name, not its text.",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, bullet)
+
+    def test_the_form_is_one_line_of_a_bash_block(self):
+        self.assertIn(f"\n  ```bash\n  {self.FORM}\n  ```\n", self.record())
+
+    def test_the_exception_follows_the_unchanged_run_alone_rule(self):
+        """FR-008: the rule stays word for word, and nothing stands between the two."""
+        record = flat(self.record())
+        self.assertIn(self.RUN_ALONE, record)
+        self.assertLess(record.index("- One exception:"),
+                        record.index("- Copy `cmd` character for character"))
+
+    def test_no_exclamation_mark_stands_before_a_backtick(self):
+        """An exclamation mark right before a backtick looks like an inline command."""
+        self.assertNotIn("!`", self.bullet())
+
+    def test_the_readme_names_a_bare_wait(self):
+        """FR-009: what `observed: true` does not prove."""
+        self.assertIn("what its exit code means (`pytest | tail` exits with the code of `tail`, "
+                      "and a bare `wait` exits 0 when a background command failed), or that the "
+                      "run came after the last edit.", flat((SHIPGATE / "README.md").read_text()))
+
+
+class TestRideAlongTexts(unittest.TestCase):
+    """#173 (FR-012, FR-013, FR-015): three small fixes in the reference files."""
+
+    def read(self, rel):
+        return flat((SHIPGATE / rel).read_text())
+
+    def test_record_returns_the_stream_to_review_after_a_late_verify_run(self):
+        self.assertIn(
+            "(`SKILL.md`, **Standing rules**). A passing `verify-run` that you append after a "
+            "`ready` verdict moves the stream back to implement. When no `task-done` follows it, "
+            "append `phase-entered` with `{\"phase\":\"review\"}` right after it: else the "
+            "position says implement, and `capture-done` records the review as skipped. After a "
+            "failed `verify-run` or a `not-ready` verdict this does not apply: the fix is "
+            "implement work.",
+            self.read(REVIEW_RECORD))
+
+    def test_a_briefed_session_runs_the_explorer_fan(self):
+        self.assertTrue(self.read("skills/flow/references/explore-workflow.md").endswith(
+            "`kind: workflow-fallback`. A session that a lead's brief started cannot get the "
+            "user's opt-in for the `Workflow` tool itself: it runs the explorer fan and records "
+            "the same `workflow-fallback` deviation, unless its brief says the user opted in."))
+
+    def test_publish_states_the_form_of_its_question(self):
+        self.assertIn(
+            "*before* the push and the MR/PR. When no publish go is in force, record a go "
+            "request, print the digest, then ask with the header `Publish` and `Publish` as the "
+            "first option. See "
+            "**The user's go**", self.read(REVIEW_PUBLISH))
+
+
 # #28 (FR-022, decision D2): no eval grades a phase skill's journal event any more, so the
 # record step of each phase skill is pinned here. The callout names the event owed, and
 # every append example of that event in the skill is a payload the journal accepts.

@@ -878,6 +878,9 @@ class TestGateMrOpenedUnderTheBriefedPassHold(JournalTestCase):
                                  {"url": "https://host.invalid/1"}, rc=GATE)
         self.assertIn("mr-opened in stream 'feature/x' needs, recorded after the last "
                       "task-done, either the newest review-verdict", proc.stderr)
+        # #173 (FR-014): the recorder reads the first option's name word for word.
+        self.assertIn("ask one confirming question with the header `Publish` and `Publish` as "
+                      "the first option.", proc.stderr)
         self.assertNotIn("briefed security pass", proc.stderr)
         self.go()
         self.assertAccepted()
