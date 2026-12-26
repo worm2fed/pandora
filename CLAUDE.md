@@ -37,11 +37,16 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `-p 'test_[a-g]*.py'` and `-p 'test_[h-i]*.py'`. The second (the j-part) takes about 660 s,
   so run it as three slices from the start: `-p 'test_journal_[a-h]*.py'`,
   `-p 'test_journal_[i-z]*.py'` and `-p 'test_journal.py'`. The slices of a part take every
-  file of it once, so their counts add up to the part's. The main session runs the first two
-  parts itself, with that timeout: a subagent's Bash call that runs past 180 s moves to the
-  background, and the journal then does not observe the run. A main-session run moves to the
-  background too when a message arrives while it runs: run that part again in the foreground
-  before you cite it. A run of one module takes seconds and is not limited by this.
+  file of it once, so their counts add up to the part's. On a machine with 8 or more cores, up
+  to three parts or slices can run at the same time in one call, in the form that shipgate's
+  `verify` skill gives. On a 10-core machine the whole suite took 592 s in two such calls (the
+  first three slices, then the other three, in file order), and 1,238 s one by one. When a
+  part fails there, run that part again alone before you judge it: some tests have time
+  bounds. The main session runs the first two parts itself, with that timeout: a subagent's
+  Bash call that runs past 180 s moves to the background, and the journal then does not
+  observe the run. A main-session run moves to the background too when a message arrives while
+  it runs: run that part again in the foreground before you cite it. A run of one module takes
+  seconds and is not limited by this.
   shipgate's scripts stay Python 3.9 compatible (no `match`, no runtime `X | Y`).
 - astrolabe's tests run with `python3 -m unittest discover -s astrolabe/tests` from the
   repo root. They pin rule headings, each rule's anchor phrase and the pointers between

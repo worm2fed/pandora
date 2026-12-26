@@ -572,6 +572,14 @@ class TestBriefedPassHoldTables(unittest.TestCase):
                 self.assertEqual(set(getattr(self.journal, name)), holds)
                 self.assertEqual(len(getattr(self.journal, name)), len(holds))
 
+    def test_each_printed_hold_line_fits_the_brief(self):
+        """#173 (FR-016): `handoff` clips the whole line, so a longer value would cut
+        ``SECURITY_HOLD_NEVER``."""
+        for reason in self.journal.SECURITY_HOLD_LINE:
+            with self.subTest(hold=reason):
+                line = "publish " + self.journal.security_hold_text(reason)
+                self.assertLessEqual(len(line), self.journal.BRIEF_LINE_CHARS)
+
     def test_a_kind_outside_the_vocabulary_is_no_kind(self):
         def kind(value):
             return self.journal._security_kind(self.journal.Event(

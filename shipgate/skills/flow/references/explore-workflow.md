@@ -39,3 +39,7 @@ read those files yourself**. The workflow locates; you build the understanding. 
 that reads another ref follows the fetch-first rule in `explore-fan.md`. If `Workflow` is unavailable or
 the user refuses the call, run the explorer fan of `SKILL.md` and record a `deviation` with
 `kind: workflow-fallback`.
+
+A session that a lead's brief started cannot get the user's opt-in for the `Workflow` tool
+itself: it runs the explorer fan and records the same `workflow-fallback` deviation, unless its
+brief says the user opted in.

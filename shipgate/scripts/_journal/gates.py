@@ -345,7 +345,8 @@ MR_OPENED_REFUSAL = (
     "Record the review's outcome, or record a go-requested{request} and ask the user. "
     "{digest} "
     "When the user's reply was no exact go, record a new go-requested the same way and "
-    "ask one confirming question with the header `Publish`. --force does not waive this."
+    "ask one confirming question with the header `Publish` and `Publish` as the first "
+    "option. --force does not waive this."
 )
 
 
@@ -394,9 +395,9 @@ _SECURITY_HOLD_SENTENCE: Dict[PublishHoldReason, str] = {
         "This stream's newest verdict is also not-ready: the push waits for the fix "
         "round; no waiver applies."),
 }
-# The one-line way forward of each hold, for `position` and `handoff` (FR-012). Each
-# value stays within `BRIEF_LINE_CHARS`; the printed line adds its prefix, as other
-# open-gate lines do.
+# The one-line way forward of each hold, for `position` and `handoff` (FR-012). `handoff`
+# clips the whole line, `publish ` and `security_hold_text`, to `BRIEF_LINE_CHARS`: a longer
+# value would cut `SECURITY_HOLD_NEVER`.
 SECURITY_HOLD_LINE: Dict[PublishHoldReason, str] = {
     "security-review": "a built-in /security-review on the commit, or the user's waiver",
     "builtin-finding": "a ready built-in /security-review on the fix commit; no waiver",

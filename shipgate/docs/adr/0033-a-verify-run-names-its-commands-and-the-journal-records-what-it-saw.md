@@ -2,7 +2,7 @@
 type: adr
 title: "0033. A verify-run names its commands, and the journal records what it saw"
 created: 2026-11-25
-updated: 2026-12-04
+updated: 2026-12-26
 tags:
   - adr
   - shipgate
@@ -10,12 +10,13 @@ tags:
   - verify
 status: accepted
 date: 2026-11-25
-issue: "#27 (shipgate), child of #37; amended by #81 and #104"
+issue: "#27 (shipgate), child of #37; amended by #81, #104 and #173"
 related:
   - "../prd/observed-verify-run.md"
   - "../prd/observed-verify-run.worklog.md"
   - "../prd/observed-run-match.worklog.md"
   - "../prd/unobserved-cause.worklog.md"
+  - "../prd/verify-parallel-form.md"
   - "./0032-the-bash-hooks-log-each-observed-run-by-session.md"
   - "./0031-a-ui-task-is-done-with-screenshots-on-disk.md"
   - "./0020-the-stop-gate-binds-a-worklog-the-way-position-does.md"
@@ -313,3 +314,51 @@ run log (ADR 0032), the other three notice lines, and the gates: no gate reads `
   row that stores `no-log` for a session that ran its commands in the foreground, or
   `unmatched` for a Bash call cited exactly as typed. A split after a `/clear` would show as
   `unmatched`, because the old id's log exists.
+
+## Amendment (2026-12-26, #173): the journal does not judge a parallel call
+
+**Context.** A Bash call can start several commands with `&` and wait for them. The run log stores
+one exit code for each call. A call that ends with a bare `wait`, or with one `wait` for several ids,
+can exit 0 when one of its commands failed. The journal then stores `observed: true`. This is the
+known defect of a compound cited call in another form: `pytest | tail` exits with the code of `tail`.
+
+In this repository's journal, 6 of 1,409 cited commands start a background command. 4 come from one
+real build. They have 4 different forms, and none is a wrong pass. The other 2 come from a probe, and
+one of them is unsafe on purpose.
+
+The user decided on 2026-12-26, relayed by the lead: text only.
+
+**Decision.** The `verify` skill gives one exact form for commands that run at the same time, and it
+names the two wrong forms. The journal does not look at the form of a cited call. `observed`,
+`contradicted` and `unobserved` keep their meaning: `observed: true` says that this session ran this
+text with this exit code. It does not say what the exit code means.
+
+**The trigger that brings a check back to the user:** one `verify-run` row of a real flow that cites a
+call in an unsafe form. The retro counts such rows with the query in
+`../prd/verify-parallel-form.md`.
+
+**Alternatives considered.**
+
+- **A check at append.** A call with a background `&` is `observed` only in the exact form. It tells
+  the session about a weak call at the moment of the claim, which no text can do. Rejected for now:
+  - No gate reads `observed`, so the check changes one printed line and a count.
+  - It would have marked the 4 real calls, and each of them was safe. A session that believes the
+    line runs several minutes of tests again for nothing.
+  - It would judge `&` and leave the pipe, so `observed` would mean two things.
+
+  If the trigger fires, the check has two tests, and neither can give a false pass. The first test
+  takes every `&` in the raw text that is not part of `&&`, `|&`, `>&`, `<&` or `&>`. It skips no
+  quotes, because a skip can hide a real one. The second test matches the whole call against a closed
+  list of characters. A call that it cannot judge gets `observed: false`. A background command inside
+  a script stays invisible.
+- **The same as a notice only.** Rejected: the line and the stored row would disagree.
+- **A refusal at append.** Rejected: it is a new gate, and the user rejected a refusal in the base
+  decision (Q2).
+- **A helper script that runs its arguments in parallel.** No shell form could be wrong then.
+  Rejected: the command gate reads the command line, and it would not see a commit or a push inside
+  the helper's arguments. A permission rule for the helper would also allow every command.
+
+**Consequences.**
+
+- An unsafe call is still stored as an observed pass. The skill, the README and this amendment say so.
+- No code of the observation changes, and no row is rewritten.

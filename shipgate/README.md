@@ -696,9 +696,9 @@ commands, and the journal checks them against the runs the hooks saw.
 
 A row with `observed: true` proves that this session ran that exact command with that exit
 code. It does not prove where the command ran, what its exit code means (`pytest | tail`
-exits with the code of `tail`), or that the run came after the last edit. The model can
-write the log with its shell like any other file; that buys a false count in `stats` and
-nothing else.
+exits with the code of `tail`, and a bare `wait` exits 0 when a background command failed), or
+that the run came after the last edit. The model can write the log with its shell like any other
+file; that buys a false count in `stats` and nothing else.
 
 **The retro's counts (#35, ADR 0048 to ADR 0050).** `journal.py retro` prints counts and no
 proposal. The `retro` skill turns them into proposals when you run `/shipgate:retro`. The

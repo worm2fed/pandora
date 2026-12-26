@@ -76,6 +76,12 @@ The built-in run on the commit is a second `review-verdict`. It carries
 `task-done` since the last `verify-run`, it needs no new verify. It counts as a round for
 the `round` numbering, not for the two-round cap (`SKILL.md`, **Standing rules**).
 
+A passing `verify-run` that you append after a `ready` verdict moves the stream back to
+implement. When no `task-done` follows it, append `phase-entered` with `{"phase":"review"}`
+right after it: else the position says implement, and `capture-done` records the review as
+skipped. After a failed `verify-run` or a `not-ready` verdict this does not apply: the fix is
+implement work.
+
 The verdict comes at the end of a round. Between verdicts, record each decision as it is
 made with `review-disposition`. Send one key or a few keys at a time, with the same keys as
 the verdict. `round` is the review round the decision belongs to: 1 for the first round.
