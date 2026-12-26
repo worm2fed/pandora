@@ -28,8 +28,8 @@ This section is complete on its own. A session with none of the design context s
 **Where you are.** Issue #28 with #49 folded in, a child of the epic #37. The branch and the
 journal stream are both `feat/28-eval-measurement`, in the worktree of that name. Run
 `journal.py handoff --stream feat/28-eval-measurement` first. You are a teammate of the epic's
-lead. Report to the lead with `hc send t2p "<text>"`, never to the user in your pane. When
-`hc send` exits 9, the lead's pane shows a dialog: wait and retry, never `--force`.
+lead. Report to the lead with `hc send <lead-terminal> "<text>"`, never to the user in your
+pane. When `hc send` exits 9, the lead's pane shows a dialog: wait and retry, never `--force`.
 
 **Read, in this order.**
 

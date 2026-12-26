@@ -452,6 +452,12 @@ between them. Before the text rule the share was 57% (55 of 96). The first step 
 is the append of a `go-requested`, and that append reads no go. So the ask always succeeds,
 whatever the text says.
 
+Correction (2026-12-26) to the note above: its two shares use different units. The 57% is 55 of
+96 commit gos, and the 59% is 17 of 29 pairs. On pairs the share was 72% (55 of 76) before the
+text rule and 59% after it, and chance can explain the fall (one-sided Fisher p 0.13). The data
+neither shows "no change" nor proves an effect. The decision stands on its own trigger: 3
+streams with 3 or more commit gos, against a bar of 2.
+
 Note (2026-12-24, the third part): decision 1 also ends a go too late. A publish go covers one
 publish, but only a `task-done` ends it, so it can outlive its merged PR. It opens commits
 too. The stream of #106 held such a go for 17 days. In this repo, 107 past branch commits were
