@@ -119,6 +119,11 @@ pattern and its paths; treat a hit as a blocker, not a nit.
   `shipgate/tests/test_hooks.py`). A test that asserts no write under a relative `HOME`
   runs the process with `PYTHONDONTWRITEBYTECODE=1`. `PYTHONPYCACHEPREFIX` gives every
   Python a prefix, so such a test can fail on any Python, not only on Apple's (#144).
+- A test of a shell line that a skill gives runs the line in `sh`, `bash` and `zsh`: they
+  differ. In `cd d && one & two`, bash and dash run the `cd` in the background with `one`, so
+  `two` stays in the old directory; zsh moves both. `sh` can be bash, dash or zsh, so a test of
+  one shell's behaviour names that shell, never `sh` (`shipgate/tests/test_parallel_form.py`,
+  #173).
 - A pinned text that changes in the same step as its code is still seen red: extract the base
   commit with `git archive <base> | tar -x -C <scratch dir>`, copy the new test modules into
   it, and run them there. Extract the whole repo: a test that reads a file outside its plugin
