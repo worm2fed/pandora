@@ -125,13 +125,14 @@ per run.
    (`echo ===` fails with "== not found").
 6. **An installed plugin shadows the one under test (#49) — now a guard.** When the paying
    config dir has a plugin of the same name (`shipgate@<marketplace>`), both arms and a
-   `claude --plugin-dir` session load that copy, not the tree under test; in one run the
-   without arm loaded it too. A plugin that the machine's managed settings enable loads
-   the same way in every config dir. `config-check` refuses both before any spend, and
-   `post-run` marks a run whose init record shows another copy as shadowed in
-   `shadow.json`; `compare.py` refuses a shadowed results dir. For an install, use a
-   config dir without the plugin. For a managed enable, a fresh config dir does not help:
-   disable the plugin in the managed file for the length of the runs (admin rights).
+   `claude --plugin-dir` session load that copy, not the tree under test (seen on
+   2026-11-20; not checked on 2.1.358 with both copies on); in one run the without arm
+   loaded it too. A plugin that the machine's managed settings enable loads the same way in
+   every config dir. `config-check` refuses both before any spend, and `post-run` marks a
+   run whose init record shows another copy as shadowed in `shadow.json`; `compare.py`
+   refuses a shadowed results dir. For an install, use a config dir without the plugin. For
+   a managed enable, a fresh config dir does not help: disable the plugin in the managed
+   file for the length of the runs (admin rights).
    Eval sessions also have no `AskUserQuestion` tool, so a flow that asks the user
    cannot be judged in the harness; `shipgate/evals/two-turn/` drives one interactive
    session instead, after the merge, against the installed copy.
@@ -260,7 +261,12 @@ numbers in sum (28 cases, with arm), but 2.11 times for case 51.
 `compare.py --record` writes each row from one results dir per case and model: the newest
 one, or the newest bare dir paired with the newest none dir. It never adds the runs of one
 dir to another's, and `--min-runs 3` ignores a dir with fewer than 3 runs. So an extra
-single run never completes an earlier batch's row. To get a row, run a full batch of 3.
+single run never completes an earlier batch's row. To get a row, run a full batch of 3. Pass
+`--record` only the results dirs of the new batches, never the `results/` root: it writes a
+row for every case and model that it finds there and does not refuse. A dry run on the root
+on 2026-12-27 changed 12 older rows. One of them, the pair of Fable case 47, became a half
+row, because its none dir is void. For a `bare+none` row pass both dirs: one of them alone
+also replaces the pair by a half row. Try the call first with `--baseline <a copy>`.
 
 ## Testing an older plugin version
 

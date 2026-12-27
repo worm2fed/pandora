@@ -400,6 +400,10 @@ Writing graders for a *behaviour* (a lens applied, a stance taken, rather than a
 - Never grade sentence *order* ("states the case against before agreeing"). Answers that open
   "I agree" and then build and answer the opposing case are correct; grade presence and
   engagement.
+- A rubric that fails an invented finding lists the smaller true issues of its fixture, as case
+  45 does. Case 46 lists none. Two that its answers raise are the log level that hides the
+  export's INFO line, and `money.fmt` on negative amounts. The judge split on the answers that
+  raise both ("Case 46" above), and the runs do not show the cause.
 - Any edit to a grader's text — rubric or regex — invalidates the recorded run: re-run the
   case and `compare.py --record` before committing, so `baseline.json` always describes the
   graders on disk.

@@ -9,10 +9,20 @@ interactive session under a pty instead, on the fixture in `fixture.sh`.
 
 ## When it runs
 
-After the merge of the release and before its tag. An installed `shipgate` plugin is loaded
-over a `--plugin-dir` copy of the same name, so the check runs against the installed copy:
-fast-forward the checkout that the installed plugin reads to the merged `main` first, and
-check that `claude plugin list` shows the new version. A failure gets a fix PR before any tag.
+After the merge of the release and before its tag. The check runs against the installed
+copy, because `two_turn.py` turns no installed copy off: fast-forward the checkout that the
+installed plugin reads to the merged `main` first, and check that `claude plugin list` shows
+the new version. A failure gets a fix PR before any tag.
+
+Prove which copy the session loaded, and never assume it. On 2026-11-20 an installed
+`shipgate` was loaded over a `--plugin-dir` copy of the same name. On Claude Code 2.1.358
+the `--plugin-dir` copy was seen to load in the live sessions of the project skill
+`release-check`, which turn the installed copies of this marketplace off first. Their debug
+log held the line `Plugin "shipgate" from --plugin-dir overrides installed version`. But the
+installed copies were off, so neither fact shows which copy loads when both are on.
+`two_turn.py` does not check it: look in `<out>/hooks.jsonl` for the path of
+`scripts/journal.py` in the Bash commands. `other_copy` in
+`.claude/skills/release-check/scripts/live.py` reads the debug log too.
 
 ## How to run it
 

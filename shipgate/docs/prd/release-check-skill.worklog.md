@@ -196,7 +196,9 @@ these last fixes alone, with a test for each and a new run of the defects: the r
 
 ## Known limits
 
-- The live half ran once for real, before the fixes of the two rounds. The changed proofs (the copy, the
-  model) hold on the evidence of that run. The rest of the changes is tested with a fake `claude` only.
+- The live half ran twice for real on 0.64.0. The first run was before the fixes of the two rounds: 5 of
+  5 sessions pass, 1.86 USD. The second ran from the PR head: L1 to L4 on `claude-opus-5-6`, 4 of 4
+  sessions pass, 1.32 USD, no void session. Not run for real: L2 to L4 on Fable, a failed case with its
+  control, and a void session. The tests cover the last two with a fake `claude`.
 - A defect that no fixed part finds: a Bash call no longer claims the files that it wrote. A release that
   touches it needs a case of its own.
