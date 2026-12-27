@@ -8,3 +8,6 @@ __pycache__/
 
 # claude plugin eval output (per-run reports, traces)
 shipgate/evals/results/
+
+# release-check result files (.claude/skills/release-check)
+.claude/release-checks/

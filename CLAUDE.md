@@ -149,6 +149,9 @@ before `git add`.
   in words) is `.claude/shipgate.md`; the journal is `.claude/shipgate.db` (local, gitignored).
 - A behaviour change to a plugin bumps its version in `<plugin>/.claude-plugin/plugin.json`
   and the matching entry in `.claude-plugin/marketplace.json`, in the same change.
+- A PR that changes a shipgate hook, skill or script gets the release check before its merge
+  question: the project skill `.claude/skills/release-check/`. It holds the script, the live
+  cases with their cost, and the case file that each release replaces with its own.
 - Every shipgate release gets a git tag `shipgate--v<version>` on the PR's merge commit on
   `main`: run `claude plugin tag --push` in `shipgate/` once that commit is on `main`. The
   tags up to v0.38.0, and v0.39.0, sit on their bump commits.
