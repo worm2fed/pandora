@@ -32,6 +32,9 @@ the repo, but they are synthetic, not product code.
   A version bump belongs in the same PR as the change that earns it — both
   `<plugin>/.claude-plugin/plugin.json` and the matching entry in
   `.claude-plugin/marketplace.json`, kept in lockstep.
+- Release check: the project skill `release-check` runs it on the PR head before
+  the merge question, and on each installed copy after the tag. A change under `shipgate/hooks/`
+  or `shipgate/skills/` owes its live half, which costs money. Only the user waives that half.
 
 ## Close-out
 
