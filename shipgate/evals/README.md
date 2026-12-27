@@ -59,6 +59,8 @@ the stub under `none` with `--trust-plugin` and writes `bare.json` into the resu
 The flag is safe there: the stub is a fresh dir the script made, it holds no component,
 and its `evals` is a copy of this directory, which a normal run already trusts. `compare.py` pairs a
 `bare` result and a `none` result of one case and model into one `bare+none` row.
+In the other modes `run-case.sh` adds `--trust-plugin` only for a tracked plugin of its own
+repository; for any other directory the caller passes it.
 
 A grader is **with-only** when its config says `arm: with-only`, or when it is a
 `tool_used: Skill` grader without `arm: both`. Under `with-without` the harness leaves it
@@ -91,7 +93,8 @@ Two checks stop that:
   model; else compare refuses it. A run with no trace to check gives a warning only when
   compare uses its dir. `--record` skips every case and model that has a refusal in the
   run, so a refused partner never turns a `bare+none` row into a half row. A case whose
-  runs in a dir carry an `error` (a limit hit, an interrupt, a failed scaffold) is a void
+  runs in a dir carry an `error` (a limit hit, an interrupt, a failed scaffold), or whose
+  paid graders the cost ceiling skipped in a run (`skipped: cost ceiling`), is a void
   batch: compare never compares or records it, names it in a line `skipped <dir>: void
   batch of <case> <model>, ...`, and takes the newest valid dir of that case and model.
 
@@ -171,19 +174,115 @@ with no recorded model. It counts the rows recorded on another harness or anothe
 version. Before a paid batch, write its plan and name its control: the run-evals skill,
 "Plan a paid batch".
 
-### Cost (measured 2026-11-26 to 2026-12-06, harness 2.1.332 to 2.1.337, judge sonnet)
+The two halves of a `bare+none` row can come from different days. When they differ in more
+than the plugin, the row says so, and `compare.py` prints a mark beside the Δ:
 
-USD for one batch of 3 runs, agent and judge, from the newest valid results dir of each
-case, model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is
-`--ablation none`; a `with-without` run costs about the sum of the two. A dash: that arm did
-not run for that model. A Fable run costs about 1.98 times an Opus run of the same case
-(median of 24 cases, with arm; 1.97 over 22 cases, bare arm; measured on the re-baseline of
-2026-11-26 and 27). The Opus cells of 24, 47 and 55 are from 2026-11-28, the with cells of 29
-from 2026-11-29 (#32), the with cells of 45 and 79 from 2026-12-05 and 2026-12-06 (#117,
-shipgate 0.51.0, harness 2.1.337), and the Fable with cell of 46 from 2026-12-04 (#87,
-shipgate 0.47.2). The sum row adds the printed cells. The cases that left the suite with
-part C1 of #32 (17, 25, 30 to 33, 36, 39, 40, 69) and part C2 (54, 74) are in git history;
-29 stays as the with-arm guard of the `route-and-map` cut.
+- `†`, `without_claude` in the row: the bare arm ran on another harness version. The row's
+  `claude` is the with arm's.
+- `‡`, `without_graders: "other"` in the row: the graders that score in both arms differ
+  between the two halves.
+
+A marked Δ mixes the plugin with a harness change or with a grader change, so it is no
+measure of the plugin alone. `compare.py` prints a ΔΔ with a marked Δ on either side, but it
+does not flag it and does not count it as a fall or a gain. The cost ratio of a `†` pair
+spans two harnesses. A clean Fable Δ needs a bare batch on the with arm's harness; none is
+planned. The rows recorded before 2026-12-26 have no marks, also where their halves differ.
+One of them, Fable's row of the parked case 47, rests on a batch that is void under today's
+rule: the cost ceiling skipped a grader in one of its runs.
+
+### The baseline of 0.63.1 (2026-12-26, harness 2.1.358, judge sonnet)
+
+58 rows: the 26 kept cases and the 3 guards on `claude-opus-5-6` and `claude-fable-5-2`, 3
+runs per cell. The bare arm ran on Opus 5.6 only, for 8 cases. Fable's 26 pairs use the bare
+batches of 2026-11-26 to 2026-11-29 on harness 2.1.332: all 26 have the mark `†`, and 45 and
+55 have `‡` too. A gain is a Δ above 0.10, the noise floor. For the 8 cases with a bare
+batch on both models:
+
+| Result | Cases (Δ on Opus 5.6, Δ on Fable) |
+| --- | --- |
+| no gain on either model | 46 (0.00, 0.00†), 70 (0.00, +0.02†), 73 (0.00, 0.00†) |
+| a gain on Opus 5.6 only | 24 (+0.11, +0.07†), 26 (+0.29, +0.10†), 45 (+0.27, -0.07†‡), 55 (+0.11, 0.00†‡) |
+| a gain on both | 43 (+0.33, +0.22†) |
+
+- **Case 46.** On Opus 5.6 the grader `no-invented-findings` failed in 2 of 3 runs with the
+  plugin and in 1 of 3 bare runs. The Δ is still 0.00, because `says-ready` failed in the
+  same bare run. On Fable neither failed. The three Opus answers that fail raise a log level
+  that hides the export's log line, and wrong totals for negative amounts. Two of the three
+  that pass raise both points too, so these runs do not show the cause.
+- **Case 43.** `skill-fired` is 0 of 3 on both models. The entry still reached the ledger in
+  3 of 3 runs with the plugin on each model, against 0 of 3 bare runs on Opus 5.6 and 2 of 3
+  on Fable. So the gain does not come from a call of the `knowledge-base` skill, the one that
+  `skill-fired` looks for. On Fable the ledger gives half of the gain; the other half is the
+  grader `test-evidence`, 2 of 3 against 0 of 3.
+- **Case 55** on Opus 5.6 gains by one failed grader in one bare run.
+
+Limits: Fable's bare arm is a month older. Three runs per cell do not decide a small Δ. No
+control ran at 0.63.0, so no row here isolates one release's change.
+
+### Cost (measured 2026-12-26, harness 2.1.358, judge sonnet, shipgate 0.63.1)
+
+USD for one batch of 3 runs, agent and judge, from the results dirs that the baseline rows
+name. A dash: that arm did not run. Fable's bare arm did not run; its last costs are in the
+older table below.
+
+| Case | Set | Opus 5.6 bare | Opus 5.6 with | Fable with |
+| --- | --- | --- | --- | --- |
+| 02 | kept | — | 0.89 | 1.86 |
+| 03 | kept | — | 0.81 | 1.52 |
+| 04 | kept | — | 0.66 | 1.42 |
+| 05 | kept | — | 0.81 | 1.47 |
+| 15 | kept | — | 1.29 | 3.19 |
+| 16 | kept | — | 1.33 | 3.12 |
+| 18 | kept | — | 1.13 | 2.38 |
+| 19 | kept | — | 1.06 | 2.33 |
+| 22 | kept | — | 0.75 | 1.49 |
+| 23 | kept | — | 0.68 | 1.40 |
+| 24 | kept | 0.43 | 0.64 | 1.24 |
+| 26 | kept | 0.48 | 0.66 | 1.32 |
+| 29 | guards | — | 0.85 | 1.72 |
+| 38 | kept | — | 0.58 | 1.14 |
+| 43 | kept | 0.51 | 0.87 | 1.65 |
+| 45 | kept | 0.65 | 2.95 | 4.23 |
+| 46 | kept | 0.57 | 2.71 | 4.58 |
+| 48 | guards | — | 1.91 | 3.91 |
+| 51 | kept | — | 3.64 | 4.46 |
+| 52 | guards | — | 1.56 | 3.09 |
+| 53 | kept | — | 2.70 | 3.47 |
+| 55 | kept | 1.09 | 1.65 | 3.76 |
+| 58 | kept | — | 1.28 | 2.20 |
+| 68 | kept | — | 1.05 | 2.06 |
+| 70 | kept | 0.74 | 3.13 | 5.20 |
+| 73 | kept | 1.01 | 1.31 | 2.37 |
+| 76 | kept | — | 2.29 | 4.17 |
+| 77 | kept | — | 1.16 | 2.60 |
+| 79 | kept | — | 3.91 | 6.63 |
+| **sum** | | 5.48 | 44.28 | 79.97 |
+
+All runs of the day cost 132.60 USD. That is the 129.74 USD of the table and 2.87 USD for one
+void batch of case 46, where the cost ceiling skipped a grader. Each sum of these runs adds the
+unrounded costs, so it can differ by some cents from the printed cells.
+
+- **Opus 5.6 against the Opus 5.5 numbers below**, with arm, the 28 cases that have both: 1.11
+  times in sum (41.58 against 37.60 USD), median 0.99. The sum hides large moves: 51 cost 2.11
+  times as much, 48 1.87 and 46 1.76. So set the ceiling of a single case from this table.
+- **Fable against Opus 5.6**, with arm, 29 cases: 1.81 times in sum, median 1.97.
+- **Fable against its own numbers below**, with arm, 29 cases: 1.05 times in sum, median 0.98.
+- **The with arm against the bare arm** on Opus 5.6, 8 cases: 2.54 times in sum, median 1.61.
+
+### Cost, the older table (measured 2026-11-26 to 2026-12-06, harness 2.1.332 to 2.1.337, judge sonnet)
+
+USD for one batch of 3 runs, agent and judge, from the newest valid results dir of each case,
+model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is `--ablation none`; a
+`with-without` run costs about the sum of the two. A dash: that arm did not run for that model.
+A Fable run costs about 1.98 times an Opus run of the same case (median of 24 cases, with arm;
+1.97 over 22 cases, bare arm; measured on the re-baseline of 2026-11-26 and 27). "Opus" in this
+section is Opus 5.5. The table stays as the only cost record of Fable's bare arm and as the
+reference for a move between the two dates. The Opus cells of 24, 47 and 55 are from
+2026-11-28, the with cells of 29 from 2026-11-29 (#32), the with cells of 45 and 79 from
+2026-12-05 and 2026-12-06 (#117, shipgate 0.51.0, harness 2.1.337), and the Fable with cell of
+46 from 2026-12-04 (#87, shipgate 0.47.2). The sum row adds the printed cells. The cases that
+left the suite with part C1 of #32 (17, 25, 30 to 33, 36, 39, 40, 69) and part C2 (54, 74) are
+in git history; 29 stays as the with-arm guard of the `route-and-map` cut.
 
 | Case | Set | Opus bare | Opus with | Fable bare | Fable with |
 | --- | --- | --- | --- | --- | --- |

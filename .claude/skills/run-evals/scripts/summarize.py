@@ -16,6 +16,9 @@ Skill firing is read from the run's `tool_used: Skill` grader when the case decl
 one (a grader with `max: 0` is a not-fired check and is inverted); otherwise from the
 run's trace.jsonl when it still exists (--keep-temp); otherwise n/a.
 
+A run whose paid graders the cost ceiling skipped has no score. Its turns read "cut", its
+arm's score and the delta read n/a, and the row ends in "unscored=N (cost ceiling)".
+
 Under each case row: the mean agent cost and time per run of each arm and the case's
 judge cost total; the shadow mark from shadow.json ("SHADOWED 1/3 with, 2/3 without",
 "shadow: clean", or "shadow: unchecked" with no shadow.json); and the pass rate of each
@@ -148,10 +151,17 @@ def fmt_score(v):
     return "  n/a" if v is None else f"{v:5.2f}"
 
 
+def cut_by_ceiling(run):
+    """The harness skipped a paid grader of the run: a scored fail, or "scored": false. compare.py voids
+    its batch by the same rule (void_reason): change both."""
+    return bool(run.get("skippedPaidGraders")) or any(
+        str(g.get("explanation") or "").startswith("skipped: cost ceiling") for g in run.get("graders") or [])
+
+
 def fmt_turns(runs):
     if not runs:
         return "-"
-    return ",".join("err" if r.get("error") else str(r.get("turns", "?")) for r in runs)
+    return ",".join("err" if r.get("error") else "cut" if cut_by_ceiling(r) else str(r.get("turns", "?")) for r in runs)
 
 
 def summarize(path):
@@ -186,11 +196,15 @@ def summarize(path):
                 known += 1
                 fired += int(v)
         fired_s = f"{fired}/{known}" if known else "n/a"
-        delta = agg.get("delta")
+        cut = [sum(1 for r in runs if cut_by_ceiling(r)) for runs in (with_runs, without_runs)]
+        score = None if cut[0] else agg.get("score")
+        score_without = None if cut[1] else agg.get("scoreWithout")
+        delta = None if any(cut) else agg.get("delta")
         delta_s = "   n/a" if delta is None else f"{delta:+6.2f}"
         errs = sum(1 for r in with_runs + without_runs if r.get("error"))
         err_s = f"  errors={errs}" if errs else ""
-        print(f"  {case.get('name', '?'):<34} {fmt_score(agg.get('score'))} {fmt_score(agg.get('scoreWithout'))} {delta_s}"
+        err_s += f"  unscored={sum(cut)} (cost ceiling)" if any(cut) else ""
+        print(f"  {case.get('name', '?'):<34} {fmt_score(score)} {fmt_score(score_without)} {delta_s}"
               f"  {fmt_turns(with_runs):<14} {fmt_turns(without_runs):<14} {fired_s}{err_s}")
         name = case.get("name", "?")
         costs = [fmt_arm_cost(first, with_runs)]

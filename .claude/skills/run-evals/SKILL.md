@@ -52,7 +52,7 @@ of `run-set.sh` are `--config-dir`, `--sets`, `--shard`, `--max-cost-usd`, the m
 ```
 claude plugin eval <plugin-dir | bare stub> --runs 3 --ablation <with-without|none> --scaffold \
   --judge-model sonnet --no-publish --allow-tools Bash Edit Write --model <M> --keep-temp \
-  --output-dir <plugin-dir>/evals/results/<stamp>-<pid> \
+  [--trust-plugin, see gotcha 7] --output-dir <plugin-dir>/evals/results/<stamp>-<pid> \
   --case 'NN-*' [extra flags]       # or --case <full case dir name>
 ```
 
@@ -137,11 +137,16 @@ per run.
    session instead, after the merge, against the installed copy.
 7. **An untrusted plugin directory.** The harness (seen on 2.1.358) refuses a
    non-interactive run on a plugin directory that the paying config dir does not trust. No
-   agent runs, so it costs 0 USD. Pass `--trust-plugin` among the extra flags, and only for a
-   tree that you would run yourself: the CLI help compares the flag to
-   `--dangerously-skip-permissions`. `run-case.sh` adds it for `--bare` only, where the target
-   is an empty stub that the script made. In the other modes the script takes any plugin
-   directory, so the caller states the trust.
+   agent runs, so it costs 0 USD. `run-case.sh` adds `--trust-plugin` itself in two cases:
+   for `--bare`, where the target is an empty stub that the script made, and for a tracked
+   plugin of the repository that holds the script, which is our own code. For any other
+   directory (another worktree, an untracked copy, a nested repository) the script prints a
+   note, and you pass `--trust-plugin` among the extra flags. Do so only for a tree that you
+   would run yourself: the CLI help compares the flag to `--dangerously-skip-permissions`.
+   Your flag beside the script's own rule is no problem: the harness gets it once. The
+   script's rule reads what git tracks, not the content: it also trusts a tracked plugin with
+   local changes, with untracked files in it, or on a foreign branch that you checked out. So
+   read such a tree before you run it.
 8. **More than 20,000 entries in the eval directory.** The harness (seen on 2.1.358) refuses
    such a directory, and `<plugin>/evals/results/` sits inside it. `find <plugin>/evals | wc -l`
    counts the entries. Move old results dirs out of the plugin with `mv`, and keep them: a
@@ -160,14 +165,17 @@ only), `judgeCostUsd`, `durationSeconds`, `tracePath`, `error`, `graders[]`) and
 `tool_used: Skill` grader without `arm: both`; under `with-without` the harness leaves it
 out of the score, under `none` it counts it.
 
-- `summarize.py` prints the model, the mode, and per case: the harness score per arm, Δ,
-  per-run turns, `skill-fired k/n`, the mean cost and time per run per arm, the judge
-  cost, the shadow mark and the script-grader pass rates.
+- `summarize.py` prints the model, the mode, and per case: the harness score per arm, Δ (both
+  `n/a` when the cost ceiling cut a run), per-run turns, `skill-fired k/n`, the mean cost
+  and time per run per arm, the judge cost, the shadow mark and the script-grader pass
+  rates.
 - `compare.py` prints one row per case and model against `baseline.json` (ADR 0034): the
   scores under the both-arm rule, ΔΔ (◀ above 0.10), `~` for a row from another harness
   or judge, a `version:` line that counts the rows from another plugin version, and `$` for
   an efficiency regression (with arm above 1.5 times the bare arm's cost per run at
-  |Δ| ≤ 0.10). The row score leaves out the with-only graders, so a `none`
+  |Δ| ≤ 0.10). A `†` or `‡` beside a Δ marks a pair whose bare arm ran on another harness or
+  under other graders: such a Δ is no measure of the plugin alone, and its ΔΔ is not counted
+  (the evals README, "Baseline"). The row score leaves out the with-only graders, so a `none`
   row can read below the harness score (case 79 on Opus at 0.51.0: 0.96 in the harness,
   0.94 in its row): read a success criterion against the row. It refuses (exit 3) a
   compare across models (`--against`), modes or rules, a result with no recorded model,
@@ -207,8 +215,9 @@ report to the user). It is a table with one row per case:
   batch for each case and model that falls. On 2026-11-29 a batch of 45.42 USD needed a
   control of 11.26 USD for the 3 cells in doubt.
 - **The runs that do not count**: a run with an `error`, a run with cost 0, and a run with a
-  grader `skipped: cost ceiling`. One such run voids its case's batch. `compare.py` finds only
-  the `error`, so look for the other two in the results yourself.
+  grader `skipped: cost ceiling`. One such run voids its case's batch. `compare.py` finds the
+  `error` and the skipped grader, and names the batch. Look for a run with cost 0 in the
+  results yourself.
 - **When 3 runs do not decide**: say in the plan what happens then. Either one more batch of 3
   runs on both versions, with its cost, or the result is "not decided" and the plan names who
   decides what ships. Do not add runs until the wanted result appears.
@@ -219,15 +228,19 @@ another harness and of another version, and it refuses a compare across models.
 
 ## Cost
 
-Measured costs per case, model and arm (2026-11-26 to 2026-12-06, harness 2.1.332 to
-2.1.337) are the cost table of
-[shipgate/evals/README.md](../../../shipgate/evals/README.md) ("Cost (measured ...)").
-In sum, 3 runs per case: the kept set's bare arm 16.07 USD on Opus and 33.98 on Fable,
-its with arm 34.19 and 68.90 (26 cases since #87 added 79; the Opus sums leave out 53,
-which has no Opus run, and the bare sums leave out 79, which has no bare run), the
-guards' with arm 3.41 and 7.11 (48, 52 and, since 0.42.0, 29), the 19 probes of 2026-11-27 8.51 and 17.50 (23 since 0.39.0). A Fable run costs about 1.98 times an Opus run. About 0.70 USD of eval spend moves
-the account's 5-hour window by one percent, so a full set on both models side by side can
-fill it: count the window before you start a set.
+Measured costs per case, model and arm are the two cost tables of
+[shipgate/evals/README.md](../../../shipgate/evals/README.md): 2026-12-26 on harness 2.1.358
+(Opus 5.6 and Fable), and the older one (Opus 5.5 and Fable, 2026-11-26 to 2026-12-06). In
+sum, 3 runs per case, on 2026-12-26: the kept set's with arm (26 cases) 39.96 USD on Opus 5.6
+and 71.27 on Fable, and the guards' with arm (29, 48, 52) 4.32 and 8.71. The bare arm of 8
+cases (24, 26, 43, 45, 46, 55, 70, 73) cost 5.48 on Opus 5.6. The older table has the only sums
+for a whole bare arm of the kept set: 16.07 on Opus 5.5 (no 53, no 79) and 33.98 on Fable (no
+79). The 19 probes of 2026-11-27 cost 8.51 on Opus 5.5 and 17.50 on Fable (23 probes since
+0.39.0). A Fable run costs about 1.97 times an Opus 5.6 run of the same case (median; 1.81
+times in sum).
+
+About 0.70 USD of eval spend moves the account's 5-hour window by one percent, so a full set
+on both models side by side can fill it: count the window before you start a set.
 Set `--max-cost-usd` on every run. A batch run in the background (a set run outlasts the Bash
 time limit; one case's batch of 3 rarely does) stores its `verify-run` as `observed: false`,
 because no hook sees a background exit code. Never rerun a paid batch only to get it
@@ -240,8 +253,9 @@ of "ceiling minus one run" therefore leaves the last run unjudged in the common 
 the cap at the ceiling: then only a last run that passes the ceiling goes unjudged, and it
 passes it by at most one run's cost. Treat a run with `skipped: cost ceiling` as unscored.
 A set ceiling below the real cost does the same to the last case that runs: its batch is void
-and runs again. So scale the README's table to the model first. On Opus 5.6 the with arm cost
-about 1.19 times the table's Opus 5.5 numbers (2026-12-26, 42.40 USD for 27 cases).
+and runs again. So take the case's cost from the README's table for the same
+model. The older table is a poor guide for one case: Opus 5.6 cost 1.11 times the Opus 5.5
+numbers in sum (28 cases, with arm), but 2.11 times for case 51.
 
 `compare.py --record` writes each row from one results dir per case and model: the newest
 one, or the newest bare dir paired with the newest none dir. It never adds the runs of one
@@ -285,7 +299,8 @@ one afternoon; every run after that returns `score 0.00 $0.00 error: You've hit 
 session limit`, exit 1; 3 at once fit a full pass in one window), and the weekly limit
 (gotcha 3).
 
-A run that a limit cuts carries an `error`, so its batch is void: `compare.py` skips it,
+A run that a limit cuts carries an `error`, and a run that the cost ceiling cuts carries a
+skipped grader. Both make the batch void: `compare.py` skips it,
 names the dir, and takes the newest valid results dir of that case and model. Re-run
 those cases; a clean re-run then counts.
 

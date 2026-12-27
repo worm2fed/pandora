@@ -2,7 +2,7 @@
 type: adr
 title: "0034. A baseline row is per case and model, and names its mode and scoring rule"
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-26
 tags:
   - adr
   - shipgate
@@ -54,7 +54,13 @@ Executive decision (the `autonomy` setting is `executive`). The user can veto it
 - Compare refuses a compare across models, modes or rules. It refuses `--record` for a run
   with no model and for a shadowed run (ADR 0036).
 - Compare pairs a `bare` result and a `none` result of one case and one model into one row,
-  both under the both-arm rule, with `mode: bare+none`.
+  both under the both-arm rule, with `mode: bare+none`. (Amended 2026-12-26: such a row also
+  records `without_claude` when the bare half ran on another harness than the with half, and
+  `without_graders: "other"` when the graders that score in both arms differ between the
+  halves. Compare marks the Δ of such a pair with `†` or `‡`. A marked Δ mixes the plugin
+  with a harness change or a grader change, so it is no measure of the plugin alone, and a ΔΔ
+  with a marked side is not counted as a fall or a gain. A clean Fable Δ needs a bare batch on
+  the same harness; none is planned.)
 - Compare flags an efficiency regression: the with-arm cost above 1.5 times the bare-arm
   cost per run, at |Δ| within the noise floor of 0.10.
 

@@ -22,6 +22,22 @@ evalrun_of() {
   printf '%s\n' "$f"
 }
 
+# True when plugin dir $2 is a tracked plugin of the git repository that holds script dir $1:
+# the same top level, and its .claude-plugin/plugin.json in the index. A nested repository,
+# an untracked dir and a dir outside are not. It reads the index, not the content: a local
+# change, an untracked file inside the plugin and a checked-out foreign branch all pass.
+# The GIT_* variables of the caller's shell never name the repository.
+own_plugin() {
+  local git=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git)
+  local top dir
+  top=$("${git[@]}" -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
+  dir=$(cd "$2" && pwd -P) || return 1
+  [ "$("${git[@]}" -C "$dir" rev-parse --show-toplevel 2>/dev/null)" = "$top" ] || return 1
+  case "$dir" in "$top"/*) ;; *) return 1 ;; esac
+  "${git[@]}" --literal-pathspecs -C "$top" ls-files --error-unmatch -- \
+    "${dir#"$top"/}/.claude-plugin/plugin.json" >/dev/null 2>&1
+}
+
 # Print the Claude config dir to bill eval runs to. Resolution order:
 #   1. --config-dir DIR (passed in as $1)
 #   2. $EVAL_CONFIG_DIR   — set this in your shell profile to the account that should pay
