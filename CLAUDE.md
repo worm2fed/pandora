@@ -100,7 +100,11 @@ before `git add`.
   when the open or its first read fails (`_open_ro` in `shipgate/scripts/_codegraph.py`,
   `open_read_only` in `_journal/store.py`). With no `-wal` and `-shm` file, `mode=ro`
   fails on the SQLite that macOS ships with `/usr/bin/python3`, and leaves both files
-  behind on other builds. Run its test on `/usr/bin/python3` too.
+  behind on other builds. Run its test on `/usr/bin/python3` too. The SQLite of
+  `/usr/bin/python3` also keeps both files after the last close, and with them a journal in a
+  read-only directory opens and takes a row. So a test of a journal that cannot be opened runs
+  `PRAGMA wal_checkpoint(TRUNCATE)` and removes both files first
+  (`TestLeadContextLineOnABrokenJournal` in `shipgate/tests/test_hooks.py`, #167).
 - A path that comes from a settings file (a checkout writes it) resolves inside
   `except (OSError, RuntimeError, ValueError)`. `Path.resolve()` raises ValueError on a NUL,
   and RuntimeError on a symlink loop before Python 3.13 (`journal_path` and `_display_path`
@@ -111,7 +115,10 @@ before `git add`.
   raises, and has a test through the real hook with slow and broken inputs, not only with
   raised errors (`TestNoFileReadTurnsAHoldIntoAPass` in `shipgate/tests/test_hooks.py`). In
   #106 one setting read through `project_settings` also parsed every `shipgate.md`, and a
-  heading with 1,500 inner spaces took more than 5 seconds.
+  heading with 1,500 inner spaces took more than 5 seconds. Each hook path that reads a
+  setting through `project_settings` pays for that parse. So a new one reads the setting only
+  after its cheap checks: the newest row, its session and the stream (`lead_advice` in
+  `shipgate/scripts/_journal/handoff.py`, #167).
 - A text line that a model may reuse as a path (a script's output, a skill's example) ends
   in that path, or in words with no `/` and no `.`. A path that is not one plain word goes
   in `--json` only. In #164 a session gave `sqlite3` the last word of `config db`, the
@@ -122,6 +129,13 @@ before `git add`.
   `shipgate/tests/test_hooks.py`). A test that asserts no write under a relative `HOME`
   runs the process with `PYTHONDONTWRITEBYTECODE=1`. `PYTHONPYCACHEPREFIX` gives every
   Python a prefix, so such a test can fail on any Python, not only on Apple's (#144).
+  `audit_driver` writes its list in a `finally`, because a hook can end with `sys.exit`. An
+  empty list also comes from a driver that did not report, so a new audit test needs a control
+  that sees a file or a process (#167).
+- A test that takes a snapshot of a scratch repository sets `maintenance.auto` to `false` and
+  `gc.auto` to 0 before its first commit: `git commit` starts maintenance in the background,
+  and its lock file comes and goes in the snapshot (`make_repository` in
+  `.claude/skills/release-check/scripts/_lib.py`).
 - A test of a shell line that a skill gives runs the line in `sh`, `bash` and `zsh`: they
   differ. In `cd d && one & two`, bash and dash run the `cd` in the background with `one`, so
   `two` stays in the old directory; zsh moves both. `sh` can be bash, dash or zsh, so a test of
@@ -131,6 +145,18 @@ before `git add`.
   commit with `git archive <base> | tar -x -C <scratch dir>`, copy the new test modules into
   it, and run them there. Extract the whole repo: a test that reads a file outside its plugin
   fails in a copy of the plugin alone. Never revert the worktree to see red.
+- A sample in `shipgate/tests/test_private_forms.py` is invented, and joined from parts so
+  that the file holds no form itself. A real value that the test found never goes into a
+  sample, also not behind a character that hides it from the pattern (#177).
+- A check that compares two versions also asserts that its base works: two versions that are
+  broken in the same way print the same text. Trust a new fixed part of `release-check` only
+  after a planted defect made it fail: in its review round 1, 24 of 36 planted defects passed
+  while its own tests were green (`shipgate/docs/prd/release-check-skill.worklog.md`).
+- A before-and-after count uses one unit on both sides and shows the trend before the change.
+  Take it from `journal.py retro` when it has the count: it reads both windows the same way.
+  #106 compared 57% of all commit gos with 59% of pairs of gos; on pairs it was 72% and 59%. A
+  habit can also stop before the change: 0 of the last 30 deviations before the refusal had no
+  `kind` (`shipgate/docs/research/2026-12-26-pstack-review.md`, section 6).
 - A move of skill text into `references/` keeps every word: compare word counts against
   `main` after each move. Only cross-references may change; the worklog names each one.
 - A cut to fit a skill's size budget keeps every glossary term (`shipgate/docs/glossary.md`)
@@ -146,7 +172,11 @@ before `git add`.
 - Plugins are independent: read the plugin's own `README.md` / `CHANGELOG.md` before
   editing it; do not assume one plugin's conventions apply to another.
 - shipgate's settings for this repo are in `.claude/shipgate.json`, and its config (behaviour
-  in words) is `.claude/shipgate.md`; the journal is `.claude/shipgate.db` (local, gitignored).
+  in words) is `.claude/shipgate.md`; the journal is `.claude/shipgate.db` (local,
+  gitignored). shipgate reads each `- <Label>: <action>` bullet under "Close-out" in
+  `.claude/shipgate.md` as a step and asks it at every close-out, so a rule that is no step
+  goes in another section (`TestThisRepoConfig` in `shipgate/tests/test_closeout.py` pins the
+  two steps).
 - A behaviour change to a plugin bumps its version in `<plugin>/.claude-plugin/plugin.json`
   and the matching entry in `.claude-plugin/marketplace.json`, in the same change.
 - A PR that changes a shipgate hook, skill or script gets the release check before its merge
