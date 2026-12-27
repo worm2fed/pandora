@@ -28,6 +28,15 @@ Modes. A with-without result takes its scores from the harness aggregates. An
 bare.json is mode "bare": the harness's with arm is the bare arm (ADR 0035). A bare
 result and a none result of one case and one model make one row of mode "bare+none".
 
+Marked pairs. The two halves of a bare+none row can differ in more than the plugin. A `†`
+beside a Δ or a base Δ says that the bare half ran on another harness; the row names that harness as
+"without_claude", and its "claude" is the with half's. A `‡` says that the graders that
+score in both arms differ between the halves; the row holds "without_graders": "other". A
+marked Δ mixes the plugin with a harness or a grader change, so it is no measure of the
+plugin alone. A ΔΔ with a marked Δ on either side is printed, but it gets no ◀ and is not
+counted as a fall or a gain; one line names those cases. The cost ratio of a `†` pair spans
+two harnesses, so read its `$` the same way.
+
 Scoring rule. Every score uses the both-arm rule. It leaves out a with-only grader: a
 grader with config arm "with-only", a tool_used grader for Skill without arm "both", or
 a run grader flagged withOnly. A with-without result is already scored by this rule.
@@ -35,12 +44,13 @@ Compare scores a none or bare run again from its per-run grader results. A run w
 scoring grader scores 0.
 
 Void batches. A run with an error (a usage limit, an interrupt, a scaffold failure) makes
-its case's batch in that results dir void; the dir's other cases still count. A void batch
-is never compared and never recorded. In a dir with a recorded model it is never a
-refusal; a dir with no recorded model is refused as before. Each one is named in a
-"skipped <dir>: void batch of <case> <model>" line with the first error; the line ends in
-"(no valid dir: no row)" when no valid dir of that case and model is left, and in
-"(valid dir refused: no row)" when the valid dir that is left is refused.
+its case's batch in that results dir void; the dir's other cases still count. So does a run
+that the cost ceiling cut: the harness skipped its paid graders, so its score means
+nothing. A void batch is never compared and never recorded. In a dir with a recorded model
+it is never a refusal; a dir with no recorded model is refused as before. Each one is named
+in a "skipped <dir>: void batch of <case> <model>" line with the first error or the skipped
+graders; the line ends in "(no valid dir: no row)" when no valid dir of that case and model
+is left, and in "(valid dir refused: no row)" when the valid dir that is left is refused.
 
 Refusals (exit 3). Compare never crosses a model, a mode or a rule:
 - without --against, a result compares only with the row of its own model;
@@ -84,6 +94,7 @@ COST_RATIO = 1.5
 RULE = "both-arm"
 UNRECORDED = "unrecorded"
 REFUSED = 3
+CEILING = "skipped: cost ceiling"
 
 
 def migrate(baseline):
@@ -113,6 +124,29 @@ def both_arm_score(run, graders):
         total += weight
         got += weight if g.get("passed") else 0.0
     return got / total if total else 0.0
+
+
+def both_arm_graders(graders):
+    """{name: (type, weight, config)} of the graders that score in both arms."""
+    return {g.get("name"): (g.get("type"), g.get("weight"), g.get("config")) for g in graders or [] if not is_with_only(g)}
+
+
+def void_reason(runs):
+    """Why the runs make a void batch: the first error, else the graders that the cost ceiling skipped; else None.
+
+    The harness writes a skipped grader as a scored fail, or with "scored": false. The run-evals
+    skill's summarize.py holds the same rule (cut_by_ceiling): change both."""
+    error = next((str(r["error"]) for r in runs if r.get("error")), None)
+    if error:
+        return "a run has an error: " + " ".join(error.split())[:100]
+    names, cut = [], False
+    for r in runs:
+        skipped = [g.get("name") or "?" for g in r.get("graders") or [] if str(g.get("explanation") or "").startswith(CEILING)]
+        cut = cut or bool(skipped) or bool(r.get("skippedPaidGraders"))
+        names += [n for n in skipped if n not in names]
+    if not cut:
+        return None
+    return "the cost ceiling skipped a grader of a run" + (": " + ", ".join(names) if names else "")
 
 
 def mean(values):
@@ -163,7 +197,8 @@ def load_results(paths, min_runs=1):
     An entry of a dir with no shadow.json or a shadowed run lists (dir, reason) in "flaws".
     An entry of a dir with a run that has no trace to check lists its warning in "notes".
     no_model holds (case, dir) for a dir with no recorded model. void holds (case, model,
-    dir, error) for a case whose batch in a dir has a run with an error: it is no entry.
+    dir, reason) for a case whose batch in a dir has a run with an error or a run that the
+    cost ceiling cut: it is no entry.
     choose() decides which of them are reported."""
     entries, no_model, void = [], [], []
     for f in result_files(paths):
@@ -193,9 +228,9 @@ def load_results(paths, min_runs=1):
             if not model:
                 no_model.append((cname, name))
                 continue
-            error = next((str(r["error"]) for r in with_runs + without_runs if r.get("error")), None)
-            if error:
-                void.append((cname, model, name, " ".join(error.split())[:100]))
+            reason = void_reason(with_runs + without_runs)
+            if reason:
+                void.append((cname, model, name, reason))
                 continue
             graders = case.get("graders") or []
             if bare:
@@ -221,7 +256,7 @@ def load_results(paths, min_runs=1):
                 "cost": {arm: mean([float(r.get("costUsd") or 0) for r in runs]) for arm, runs in logical.items() if runs},
                 "seconds": {arm: mean([float(r.get("durationSeconds") or 0) for r in runs]) for arm, runs in logical.items() if runs},
                 "judge_costs": [float(r.get("judgeCostUsd") or 0) for runs in logical.values() for r in runs],
-                "scripts": script_rates(scripts, cname),
+                "scripts": script_rates(scripts, cname), "graders": both_arm_graders(graders),
                 "flaws": [(name, SHADOWED)] if shadowed else [] if checked else [(name, UNCHECKED)],
                 "notes": notes,
             })
@@ -235,13 +270,18 @@ def pair(bare, none):
         for grader, arms in src["scripts"].items():
             if arm in arms:
                 scripts.setdefault(grader, {})[arm] = arms[arm]
+    marks = {}
+    if bare["claude"] != none["claude"]:
+        marks["without_claude"] = bare["claude"] or "?"
+    if bare["graders"] != none["graders"]:
+        marks["without_graders"] = "other"
     return dict(
         none, mode="bare+none", without=bare["without"], delta=none["with"] - bare["without"],
         runs=min(none["runs"], bare["runs"]), dir=f"{bare['dir']}+{none['dir']}",
         newest=max(bare["newest"], none["newest"]),
         cost=dict(bare["cost"], **none["cost"]), seconds=dict(bare["seconds"], **none["seconds"]),
         judge_costs=none["judge_costs"] + bare["judge_costs"], scripts=scripts,
-        flaws=bare["flaws"] + none["flaws"], notes=bare["notes"] + none["notes"],
+        flaws=bare["flaws"] + none["flaws"], notes=bare["notes"] + none["notes"], **marks,
     )
 
 
@@ -286,10 +326,10 @@ def choose(entries, no_model, void, record):
         if not any(k[0] == case and e["newest"] > d for k, e in picked.items()):
             refusals.append((case, None, NO_MODEL, d))
     skipped -= {d for e in picked.values() for d, _ in e["flaws"]} | {r[3] for r in refusals}
-    voided = [f"skipped {d}: void batch of {case} {model}, a run has an error: {error}"
+    voided = [f"skipped {d}: void batch of {case} {model}, {reason}"
               + ("" if (case, model) in current else " (valid dir refused: no row)"
                  if (case, model) in picked else " (no valid dir: no row)")
-              for case, model, d, error in sorted(void, key=lambda v: (v[2], v[0]))]
+              for case, model, d, reason in sorted(void, key=lambda v: (v[2], v[0]))]
     return current, refusals, list(warnings), len(skipped), voided
 
 
@@ -309,6 +349,12 @@ def version_of(row):
     """The plugin version of a result or baseline row; None when it is not recorded."""
     version = row.get("version")
     return None if version == "?" else version
+
+
+def pair_marks(row):
+    """'†' for a bare half of another harness, '‡' for one with other graders; '' for an unmixed row or no row."""
+    row = row or {}
+    return ("†" if row.get("without_claude") else "") + ("‡" if row.get("without_graders") else "")
 
 
 def score_key(mode):
@@ -337,7 +383,7 @@ def row_of(cur):
            "cost": {arm: round(v, 4) for arm, v in cur["cost"].items()},
            "seconds": {arm: round(v, 1) for arm, v in cur["seconds"].items()},
            "judge_cost": round(mean(cur["judge_costs"]) or 0.0, 4)}
-    for key in ("claude", "judge"):
+    for key in ("claude", "judge", "without_claude", "without_graders"):
         if cur.get(key):
             row[key] = cur[key]
     if cur["scripts"]:
@@ -401,14 +447,16 @@ def main():
     baseline = load_baseline(args.baseline)
     cases = baseline.setdefault("cases", {})
 
-    print(f"{'case':34s} {'model':18s} {'mode':12s} {'with':>5s} {'w/out':>5s} {'Δ':>6s} │ "
-          f"{'base Δ':>6s} {'ΔΔ':>6s}  recorded")
+    print(f"{'case':34s} {'model':18s} {'mode':12s} {'with':>5s} {'w/out':>5s} {'Δ':>6s}  │ "
+          f"{'base Δ':>6s}   {'ΔΔ':>6s}  recorded")
     flagged = moved = expensive = falls = 0
     refusals = []
     replaced = {}
     recordable = {}
     base_harnesses = {}
     other_versions = {}
+    marked = {"†": [], "‡": []}
+    uncounted = []
     versioned = 0
     for key in sorted(current):
         name, model = key
@@ -434,7 +482,15 @@ def main():
         cur_value = cur[sk]
         base_value = base.get(sk) if base else None
         dd = None if base_value is None or cur_value is None else round(round(cur_value, 2) - base_value, 2)
-        flag = " ◀" if dd is not None and abs(dd) > args.noise else ""
+        marks, base_marks = pair_marks(cur), pair_marks(base)
+        for mark in marked:
+            if mark in marks + base_marks:
+                marked[mark].append(name)
+        above = dd is not None and abs(dd) > args.noise
+        if above and (marks or base_marks):
+            uncounted.append(name)
+            above = False
+        flag = " ◀" if above else ""
         flagged += bool(flag)
         cost_mark = " $" if costly(cur, args.noise) else ""
         expensive += bool(cost_mark)
@@ -451,8 +507,8 @@ def main():
         else:
             others = sorted(m for m in rows if m != model)
             recorded = f"— (rows for: {', '.join(others)})" if others else "—"
-        print(f"{lead} {cell(r2(cur['with']), 5)} {cell(r2(cur['without']), 5)} {cell(r2(cur['delta']), 6, True)} │ "
-              f"{cell(base_value, 6, sk == 'delta')} {cell(dd, 6, True)}  {recorded}{drift}{cost_mark}{flag}")
+        print(f"{lead} {cell(r2(cur['with']), 5)} {cell(r2(cur['without']), 5)} {cell(r2(cur['delta']), 6, True)}{marks:2s}│ "
+              f"{cell(base_value, 6, sk == 'delta')}{base_marks:2s} {cell(dd, 6, True)}  {recorded}{drift}{cost_mark}{flag}")
         lines, fell = script_lines(cur, base, args.noise)
         falls += fell
         for line in lines:
@@ -467,6 +523,15 @@ def main():
         print(refusals[-1])
 
     print(f"\n{len(recordable)} case(s); {flagged} with |ΔΔ| > {args.noise:.2f}")
+    if marked["†"]:
+        print(f"† {len(marked['†'])} pair(s) whose bare arm ran on another harness: Δ mixes the plugin with a "
+              f"harness change, and the cost ratio spans two harnesses: {', '.join(marked['†'])}")
+    if marked["‡"]:
+        print(f"‡ {len(marked['‡'])} pair(s) whose two arms had different graders: Δ mixes the plugin with a grader "
+              f"change: {', '.join(marked['‡'])}")
+    if uncounted:
+        print(f"not counted as a fall or a gain: {len(uncounted)} ΔΔ above {args.noise:.2f} with a marked Δ on one side: "
+              f"{', '.join(uncounted)}")
     if expensive:
         print(f"$ {expensive} case(s) with the with-arm cost > {COST_RATIO}x the bare arm at |Δ| <= {args.noise:.2f}")
     if falls:

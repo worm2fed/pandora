@@ -396,16 +396,91 @@ class TestRunCaseArgv(StubEnv):
         for t in self.temp_root_traces("--keep-temp"):
             self.assertTrue(os.path.exists(t), t)
 
-    def test_only_a_bare_run_trusts_its_target(self):
-        """The stub is a fresh dir with no component, so --bare passes --trust-plugin; no other mode does."""
-        for mode, trusted in ((("--bare",), True), (("--ablation", "with-without"), False), (("--ablation", "none"), False)):
+    def trust_run(self, *args, script=RUN_CASE):
+        """(count of --trust-plugin in the harness argv, the script's stderr) of one run."""
+        if self.argv_file.exists():
+            self.argv_file.unlink()
+        r = self.run_script(script, *args)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        (argv,) = self.argvs()
+        return argv.count("--trust-plugin"), r.stderr
+
+    def test_a_plugin_outside_the_repository_is_trusted_by_the_caller_only(self):
+        """The stub of --bare is a fresh dir with no component, so the script trusts it in every place."""
+        for mode in (("--ablation", "with-without"), ("--ablation", "none")):
             with self.subTest(mode=mode):
-                if self.argv_file.exists():
-                    self.argv_file.unlink()
-                r = self.run_script(RUN_CASE, *mode, "--model", MODEL, self.plug, "05")
-                self.assertEqual(r.returncode, 0, r.stderr)
-                (argv,) = self.argvs()
-                self.assertEqual("--trust-plugin" in argv, trusted, argv)
+                n, err = self.trust_run(*mode, "--model", MODEL, self.plug, "05")
+                self.assertEqual(n, 0)
+                self.assertIn("pass --trust-plugin", err)
+                self.assertIn("not a tracked plugin of this script's repository", err)
+                n, err = self.trust_run(*mode, "--model", MODEL, self.plug, "05", "--trust-plugin")
+                self.assertEqual(n, 1)
+                self.assertNotIn("pass --trust-plugin", err)
+        for extra in ((), ("--trust-plugin",)):
+            with self.subTest(mode="--bare", extra=extra):
+                n, err = self.trust_run("--bare", "--model", MODEL, self.plug, "05", *extra)
+                self.assertEqual(n, 1)
+                self.assertNotIn("pass --trust-plugin", err)
+
+    def git(self, *args, cwd):
+        subprocess.run(["git", *args], cwd=cwd, env=self.env, check=True, capture_output=True, timeout=60)
+
+    def repository(self, name="a repo"):
+        """(repository, its run-case.sh, its tracked plugin): a copy of the scripts beside a plugin."""
+        repo = self.tmp / name
+        scripts = repo / ".claude" / "skills" / "run-evals" / "scripts"
+        shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+        plug = make_plugin(repo)
+        self.git("init", "-q", ".", cwd=repo)
+        self.git("add", "--", "plug/.claude-plugin/plugin.json", cwd=repo)
+        return repo, scripts / "run-case.sh", plug
+
+    def test_a_tracked_plugin_of_the_repository_is_trusted_by_the_script(self):
+        repo, script, plug = self.repository()
+        link = self.tmp / "link"
+        link.symlink_to(plug)
+        for target in (plug, link):
+            for extra in ((), ("--trust-plugin",)):
+                for mode in (("--ablation", "with-without"), ("--ablation", "none"), ("--bare",)):
+                    with self.subTest(target=target.name, extra=extra, mode=mode):
+                        n, err = self.trust_run(*mode, "--model", MODEL, target, "05", *extra, script=script)
+                        self.assertEqual(n, 1)
+                        self.assertNotIn("pass --trust-plugin", err)
+                        self.assertEqual("--trust-plugin added" in err, not extra and mode != ("--bare",), err)
+
+    def test_a_dir_in_the_repository_that_it_does_not_track_is_not_trusted(self):
+        repo, script, _ = self.repository()
+        untracked = make_plugin(repo / "drop")
+        nested = make_plugin(repo / "nested")
+        self.git("init", "-q", ".", cwd=repo / "nested")
+        self.git("add", "--", "plug/.claude-plugin/plugin.json", cwd=repo / "nested")
+        sibling = make_plugin(self.tmp / "a repo-2")
+        # A repository of its own, unpacked over a path that the outer one tracks.
+        over = make_plugin(repo / "over")
+        self.git("add", "--", "over/plug/.claude-plugin/plugin.json", cwd=repo)
+        self.git("init", "-q", ".", cwd=over)
+        for plug in (untracked, nested, sibling, over):
+            with self.subTest(plug=plug.parent.name):
+                n, err = self.trust_run("--ablation", "none", "--model", MODEL, plug, "05", script=script)
+                self.assertEqual(n, 0)
+                self.assertIn("pass --trust-plugin", err)
+
+    def test_a_git_environment_variable_trusts_no_other_repository(self):
+        repo, script, _ = self.repository()
+        other = make_plugin(self.tmp / "other")
+        self.git("init", "-q", ".", cwd=self.tmp / "other")
+        self.git("add", "--", "plug/.claude-plugin/plugin.json", cwd=self.tmp / "other")
+        self.env.update(GIT_DIR=str(self.tmp / "other" / ".git"), GIT_WORK_TREE=str(self.tmp / "other"))
+        n, _ = self.trust_run("--ablation", "none", "--model", MODEL, other, "05", script=script)
+        self.assertEqual(n, 0)
+
+    def test_scripts_outside_a_repository_trust_nothing(self):
+        scripts = self.tmp / "loose" / "scripts"
+        shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+        plug = make_plugin(self.tmp / "loose")
+        n, err = self.trust_run("--ablation", "none", "--model", MODEL, plug, "05", script=scripts / "run-case.sh")
+        self.assertEqual(n, 0)
+        self.assertIn("pass --trust-plugin", err)
 
     def test_bare_run_goes_through_the_stub(self):
         r = self.run_script(RUN_CASE, "--bare", "--model", MODEL, self.plug, "05")

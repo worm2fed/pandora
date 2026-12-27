@@ -682,6 +682,161 @@ class VoidBatchTest(CompareBase):
                          ("bare+none", 0.56, 0.33, "2026-11-20T10-00-00-000Z+2026-11-25T11-00-00-000Z"))
 
 
+class CostCeilingTest(CompareBase):
+    """A run whose paid graders the cost ceiling skipped has no score: it voids its batch, as an error does."""
+
+    # The harness's shape: the skipped grader reads as a scored fail, and the run carries the key.
+    SCORED = {"explanation": "skipped: cost ceiling"}
+    # The other shape: the skipped grader is not scored, so the run's score would read 1.00.
+    UNSCORED = {"explanation": "skipped: cost ceiling", "scored": False}
+
+    def cut_case(self, shape, *, flag=True, name="01-case"):
+        cut = run(0.75, graders=[dict(grade("answer", False), **shape), grade("file", True, weight=0.5)])
+        if flag:
+            cut["skippedPaidGraders"] = True
+        whole = dict(run(graders=[grade("answer", True), grade("file", True, weight=0.5)]), skippedPaidGraders=False)
+        return one_arm_case([whole, whole, cut], graders=GRADERS, name=name)
+
+    def whole_dir(self, name, **kw):
+        runs = [dict(run(0.67, graders=[grade("answer", True), grade("file", False, weight=0.5)]), skippedPaidGraders=False)]
+        return write_result(self.tmp, name, [one_arm_case(runs * 3, graders=GRADERS)], ablation="none", **kw)
+
+    def assert_void_alone(self, case):
+        d = write_result(self.tmp, "2026-11-25T10-00-00-000Z", [case], ablation="none")
+        proc = self.run_compare("--record", d)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("skipped 2026-11-25T10-00-00-000Z: void batch of 01-case "
+                      f"{MODEL}, the cost ceiling skipped a grader of a run: answer (no valid dir: no row)", proc.stdout)
+        self.assertFalse(self.baseline.exists())
+
+    def test_a_skipped_grader_that_reads_as_a_scored_fail_voids_the_batch(self):
+        self.assert_void_alone(self.cut_case(self.SCORED))
+
+    def test_a_skipped_grader_that_is_not_scored_voids_the_batch(self):
+        self.assert_void_alone(self.cut_case(self.UNSCORED))
+
+    def test_a_skipped_grader_voids_the_batch_when_the_run_has_no_key(self):
+        self.assert_void_alone(self.cut_case(self.SCORED, flag=False))
+
+    def test_the_key_alone_voids_the_batch(self):
+        case = self.cut_case({"explanation": "no reason given"})
+        d = write_result(self.tmp, "2026-11-25T10-00-00-000Z", [case], ablation="none")
+        proc = self.run_compare(d)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("the cost ceiling skipped a grader of a run (no valid dir: no row)", proc.stdout)
+
+    def test_a_skipped_grader_in_the_without_arm_voids_the_batch(self):
+        cut = self.cut_case(self.SCORED)["arms"]["with"]
+        d = write_result(self.tmp, "2026-11-25T10-00-00-000Z", [ww_case([run()] * 3, cut)])
+        self.assertEqual(self.run_compare(d).returncode, 1)
+
+    def test_a_not_scored_grader_with_another_reason_voids_nothing(self):
+        """Under with-without the harness marks every with-only grader as not scored."""
+        runs = [run(graders=[grade("answer", True), dict(grade("skill-fired", False, scored=False, with_only=True),
+                                                         explanation="Skill called 0x")])] * 3
+        d = write_result(self.tmp, "2026-11-25T10-00-00-000Z", [ww_case(runs, runs, graders=GRADERS)])
+        self.assertNotIn("void", self.compare("--record", d))
+        self.assertIn(MODEL, self.rows()["01-case"])
+
+    def test_a_newer_valid_batch_wins_over_a_cut_batch(self):
+        write_result(self.tmp, "2026-11-25T10-00-00-000Z", [self.cut_case(self.SCORED)], ablation="none")
+        self.whole_dir("2026-11-25T11-00-00-000Z")
+        out = self.compare("--record", self.tmp)
+        self.assertIn("skipped 2026-11-25T10-00-00-000Z: void batch of 01-case", out)
+        self.assertNotIn("no row", out)
+        rec = self.rows()["01-case"][MODEL]
+        self.assertEqual((rec["results"], rec["with"]), ("2026-11-25T11-00-00-000Z", 0.67))
+
+    def test_a_newer_cut_batch_never_masks_an_older_valid_one(self):
+        self.whole_dir("2026-11-25T10-00-00-000Z")
+        write_result(self.tmp, "2026-11-25T11-00-00-000Z", [self.cut_case(self.UNSCORED)], ablation="none")
+        out = self.compare("--record", self.tmp)
+        self.assertIn("skipped 2026-11-25T11-00-00-000Z: void batch of 01-case", out)
+        self.assertEqual(self.rows()["01-case"][MODEL]["results"], "2026-11-25T10-00-00-000Z")
+
+
+class MixedPairTest(CompareBase):
+    """A bare+none pair names what differs between its halves; a marked Δ is no measure of the plugin alone."""
+
+    def pair(self, *, bare_claude="2.1.332", none_claude="2.1.332", bare_graders=GRADERS, without=0.5, day="25"):
+        bare = [run(graders=[grade("answer", without > 0), grade("file", True, weight=0.5)])] * 3
+        none = [run(graders=[grade("answer", True), grade("file", True, weight=0.5), grade("skill-fired", True)])] * 3
+        return (write_result(self.tmp, f"2026-11-{day}T10-00-00-000Z", [one_arm_case(bare, graders=bare_graders)],
+                             ablation="none", bare=True, claude=bare_claude),
+                write_result(self.tmp, f"2026-11-{day}T11-00-00-000Z", [one_arm_case(none, graders=GRADERS)],
+                             ablation="none", claude=none_claude))
+
+    def other_graders(self, name, **config):
+        return [dict(g, config=dict(g["config"], **config)) if g["name"] == name else g for g in GRADERS]
+
+    def recorded(self, **kw):
+        out = self.compare("--record", *self.pair(**kw))
+        row = self.rows()["01-case"][MODEL]
+        return out, {k: v for k, v in row.items() if k in ("claude", "without_claude", "without_graders")}
+
+    def test_a_pair_of_one_harness_and_one_grader_set_has_no_mark(self):
+        out, marks = self.recorded()
+        self.assertEqual(marks, {"claude": "2.1.332"})
+        self.assertNotIn("†", out)
+        self.assertNotIn("‡", out)
+
+    def test_a_bare_half_of_another_harness_is_marked(self):
+        out, marks = self.recorded(none_claude="2.1.358")
+        self.assertEqual(marks, {"claude": "2.1.358", "without_claude": "2.1.332"})
+        self.assertIn("+0.00† │", out)
+        self.assertNotIn("‡", out)
+        self.assertIn("† 1 pair(s) whose bare arm ran on another harness: Δ mixes the plugin with a harness change, "
+                      "and the cost ratio spans two harnesses: 01-case", out)
+
+    def test_a_bare_half_with_another_both_arm_grader_is_marked(self):
+        for day, graders in enumerate((self.other_graders("answer", criteria="y"), GRADERS[1:],
+                                       [dict(GRADERS[0], weight=2)] + GRADERS[1:]), 10):
+            with self.subTest(graders=graders):
+                out, marks = self.recorded(bare_graders=graders, day=day)
+                self.assertEqual(marks, {"claude": "2.1.332", "without_graders": "other"})
+                self.assertIn("+0.00‡ │", out)
+                self.assertNotIn("†", out)
+                self.assertIn("‡ 1 pair(s) whose two arms had different graders", out)
+
+    def test_a_with_only_grader_that_differs_gives_no_mark(self):
+        _, marks = self.recorded(bare_graders=self.other_graders("skill-fired", input_match="y"))
+        self.assertEqual(marks, {"claude": "2.1.332"})
+
+    def test_a_marked_result_is_not_counted_as_a_move(self):
+        self.compare("--record", *self.pair(without=0.5))
+        out = self.compare(*self.pair(without=0, none_claude="2.1.358", day="26"))
+        *_, dd, row = self.row_cells(out)
+        self.assertEqual(dd, "+0.67", row)
+        self.assertNotIn("◀", out)
+        self.assertIn("1 case(s); 0 with |ΔΔ| > 0.10", out)
+        self.assertIn("not counted as a fall or a gain: 1 ΔΔ above 0.10 with a marked Δ on one side: 01-case", out)
+
+    def test_a_marked_baseline_row_is_not_counted_as_a_move(self):
+        self.compare("--record", *self.pair(without=0, none_claude="2.1.358"))
+        out = self.compare(*self.pair(without=0.5, bare_claude="2.1.358", none_claude="2.1.358", day="26"))
+        self.assertIn("+0.67†", out)
+        self.assertNotIn("◀", out)
+        self.assertIn("1 case(s); 0 with |ΔΔ| > 0.10", out)
+        self.assertIn("not counted as a fall or a gain: 1 ΔΔ", out)
+        self.assertIn("† 1 pair(s) whose bare arm ran on another harness", out)
+
+    def test_a_mark_on_the_baseline_side_alone_is_named_once(self):
+        self.compare("--record", *self.pair(none_claude="2.1.358"))
+        for day, bare_claude in ((26, "2.1.358"), (27, "2.1.332")):
+            with self.subTest(bare_claude=bare_claude):
+                out = self.compare(*self.pair(bare_claude=bare_claude, none_claude="2.1.358", day=day))
+                self.assertNotIn("not counted", out)
+                self.assertIn("† 1 pair(s) whose bare arm ran on another harness: Δ mixes the plugin with a harness "
+                              "change, and the cost ratio spans two harnesses: 01-case\n", out)
+
+    def test_an_unmarked_move_still_counts(self):
+        self.compare("--record", *self.pair(without=0.5))
+        out = self.compare(*self.pair(without=0, day="26"))
+        self.assertIn("◀", out)
+        self.assertIn("1 case(s); 1 with |ΔΔ| > 0.10", out)
+        self.assertNotIn("not counted", out)
+
+
 class EfficiencyTest(CompareBase):
     """SC-003: flag a with arm above 1.5x the bare-arm cost when |Δ| is within the noise floor."""
 

@@ -147,6 +147,30 @@ class TestSummarize(unittest.TestCase):
         self.assertIn("shadow: clean", out)
         self.assertIn("script graders: no-edit bare 2/3", out)
 
+    def test_a_run_that_the_cost_ceiling_cut_shows_no_score(self):
+        """The harness counts a skipped grader as a fail or leaves it out: both give a score that means nothing."""
+        for shape in ({}, {"scored": False}):
+            for key in (True, None):
+                with self.subTest(shape=shape, key=key):
+                    data = json.loads(json.dumps(WITH_WITHOUT))
+                    cut = data["cases"][0]["arms"]["with"][2]
+                    cut["graders"][0].update({"passed": False, "explanation": "skipped: cost ceiling"}, **shape)
+                    if key:
+                        cut["skippedPaidGraders"] = key
+                    d = self.results_dir("r%s%s" % (len(shape), key), data)
+                    out = self.summarize(d)
+                    row = next(line for line in out.splitlines() if "02-selective-bug" in line)
+                    self.assertRegex(row, r"02-selective-bug\s+n/a\s+0\.50\s+n/a\s+5,6,cut\s+4,4,5\s+2/3")
+                    self.assertIn("unscored=1 (cost ceiling)", row)
+                    self.assertIn("with $0.30/run 50s/run", out)
+
+    def test_a_cut_without_run_leaves_the_with_score(self):
+        data = json.loads(json.dumps(WITH_WITHOUT))
+        data["cases"][0]["arms"]["without"][1]["skippedPaidGraders"] = True
+        out = self.summarize(self.results_dir("r", data))
+        row = next(line for line in out.splitlines() if "02-selective-bug" in line)
+        self.assertRegex(row, r"02-selective-bug\s+1\.00\s+n/a\s+n/a\s+5,6,7\s+4,cut,5")
+
     def test_results_root_summarizes_every_dir(self):
         self.results_dir("a", WITH_WITHOUT)
         self.results_dir("b", BARE, bare={"arm": "bare", "plugin": "shipgate",

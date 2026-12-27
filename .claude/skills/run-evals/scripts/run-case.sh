@@ -30,6 +30,10 @@
 # a new dir under <plugin-dir>/evals/results, passed as --output-dir, so it refuses a
 # caller's --output-dir among the extras (exit 64). A run that leaves no
 # aggregate-result.json there has no result, and no post-run step runs.
+# Trust: the harness refuses a plugin dir that the config dir does not trust. The script
+# passes --trust-plugin itself for --bare (its own empty stub) and for a tracked plugin of
+# the repository that holds this script, whatever its local changes are. For any other dir,
+# pass --trust-plugin among the extras, and only for a tree that you would run yourself.
 # Exit status is the harness's: 1 means some case scored below --threshold (default 1.0,
 # so 1 is normal), 2 means --max-cost-usd was hit. 64 is a usage error; 1 before the run
 # is a refusal.
@@ -63,10 +67,12 @@ done
 [ -n "$model" ] || usage_exit "$0" "no model: pass --model M"
 [ $# -ge 2 ] || usage_exit "$0"
 keep_asked=""
+trust_asked=""
 for a in "${@:3}"; do
   case "$a" in
     --ablation|--ablation=*|--bare|--model|--model=*) usage_exit "$0" "$a goes before <plugin-dir>, not among the extra eval flags" ;;
     --keep-temp) keep_asked=1 ;;
+    --trust-plugin) trust_asked=1 ;;
     --output-dir|--output-dir=*) usage_exit "$0" "$a: run-case.sh sets the results dir itself, a new dir under <plugin-dir>/evals/results" ;;
   esac
 done
@@ -122,8 +128,18 @@ eval_args=(plugin eval "$target" --runs 3 --ablation "$ablation" --scaffold --ju
   --allow-tools Bash Edit Write --model "$model")
 [ -n "$keep_asked" ] || eval_args+=(--keep-temp)
 # The stub is a fresh dir this script made, with no component; its evals dir is a copy
-# of the plugin's own. A new dir is untrusted, and a non-interactive run cannot ask.
-[ "$mode" != bare ] || eval_args+=(--trust-plugin)
+# of the plugin's own. A new dir is untrusted, and a non-interactive run cannot ask. A
+# tracked plugin of this script's repository is our own code. The caller's flag is enough.
+if [ -z "$trust_asked" ]; then
+  if [ "$mode" = bare ]; then
+    eval_args+=(--trust-plugin)
+  elif own_plugin "$here" "$plugin"; then
+    eval_args+=(--trust-plugin)
+    printf "run-evals: --trust-plugin added: %s is a tracked plugin of this script's repository\n" "$plugin" >&2
+  else
+    printf "run-evals: %s is not a tracked plugin of this script's repository: if the harness refuses it as untrusted, pass --trust-plugin among the extra flags, only for a tree that you would run yourself\n" "$plugin" >&2
+  fi
+fi
 eval_args+=(--output-dir "$out" --case "$glob")
 
 printf 'run-evals: plugin=%s case=%s mode=%s model=%s config-dir=%s\n' "$plugin" "$glob" "$mode" "$model" "$cfg" >&2
