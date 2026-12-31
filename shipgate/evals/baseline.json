@@ -2074,30 +2074,30 @@
       "claude-fable-5-2": {
         "claude": "2.1.358",
         "cost": {
-          "with": 1.5084,
-          "without": 0.3406
+          "with": 1.5845,
+          "without": 0.3501
         },
         "delta": 0.0,
         "judge": "sonnet",
-        "judge_cost": 0.0126,
+        "judge_cost": 0.0229,
         "mode": "bare+none",
         "model": "claude-fable-5-2",
-        "results": "2026-11-29T21-38-29-457Z-36136+2026-12-26T22-21-55-386Z-69518",
+        "results": "2026-12-30T22-52-43-812Z-25226+2026-12-30T22-51-14-118Z-22288",
         "rule": "both-arm",
         "runs": 3,
         "scripts": {
           "reviewer-dispatched": {
-            "with": 1.0
+            "with": 1.0,
+            "without": 0.0
           }
         },
         "seconds": {
-          "with": 138.3,
-          "without": 31.0
+          "with": 145.3,
+          "without": 32.7
         },
-        "version": "0.63.1",
+        "version": "0.64.0",
         "with": 1.0,
-        "without": 1.0,
-        "without_claude": "2.1.332"
+        "without": 1.0
       },
       "claude-opus-5-5": {
         "claude": "2.1.332",
@@ -2124,30 +2124,30 @@
       "claude-opus-5-6": {
         "claude": "2.1.358",
         "cost": {
-          "with": 0.8816,
-          "without": 0.1747
+          "with": 0.9555,
+          "without": 0.1735
         },
-        "delta": -0.0,
+        "delta": 0.0,
         "judge": "sonnet",
-        "judge_cost": 0.0183,
+        "judge_cost": 0.0206,
         "mode": "bare+none",
         "model": "claude-opus-5-6",
-        "results": "2026-12-26T22-44-27-824Z-43894+2026-12-26T21-11-14-996Z-46101",
+        "results": "2026-12-30T22-51-14-193Z-22253+2026-12-30T22-51-14-009Z-22248",
         "rule": "both-arm",
         "runs": 3,
         "scripts": {
           "reviewer-dispatched": {
-            "with": 0.67,
+            "with": 1.0,
             "without": 0.0
           }
         },
         "seconds": {
-          "with": 113.3,
-          "without": 28.3
+          "with": 124.3,
+          "without": 25.7
         },
-        "version": "0.63.1",
-        "with": 0.78,
-        "without": 0.78
+        "version": "0.64.0",
+        "with": 1.0,
+        "without": 1.0
       },
       "unrecorded": {
         "claude": "2.1.296",
@@ -2958,22 +2958,24 @@
       "claude-opus-5-6": {
         "claude": "2.1.358",
         "cost": {
-          "with": 0.3279
+          "with": 0.3279,
+          "without": 0.2578
         },
-        "delta": null,
+        "delta": 0.07,
         "judge": "sonnet",
-        "judge_cost": 0.0234,
-        "mode": "none",
+        "judge_cost": 0.0238,
+        "mode": "bare+none",
         "model": "claude-opus-5-6",
-        "results": "2026-12-26T20-42-13-302Z-87524",
+        "results": "2026-12-30T22-43-19-181Z-2813+2026-12-26T20-42-13-302Z-87524",
         "rule": "both-arm",
         "runs": 3,
         "seconds": {
-          "with": 51.7
+          "with": 51.7,
+          "without": 56.7
         },
         "version": "0.63.1",
         "with": 0.67,
-        "without": null
+        "without": 0.59
       },
       "unrecorded": {
         "claude": "2.1.296",
@@ -3556,5 +3558,5 @@
     }
   },
   "note": "Rows are cases[<case>][<model>] (ADR 0034). The rows under 'unrecorded' predate the model record: each is the latest full (3-run) result of its case, and its 'version' is the plugin version at record time, not necessarily the version the run tested. A row under a model key names the version the run tested.",
-  "updated": "2026-12-26"
+  "updated": "2026-12-30"
 }

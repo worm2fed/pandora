@@ -231,14 +231,14 @@ another harness and of another version, and it refuses a compare across models.
 
 Measured costs per case, model and arm are the two cost tables of
 [shipgate/evals/README.md](../../../shipgate/evals/README.md): 2026-12-26 on harness 2.1.358
-(Opus 5.6 and Fable), and the older one (Opus 5.5 and Fable, 2026-11-26 to 2026-12-06). In
-sum, 3 runs per case, on 2026-12-26: the kept set's with arm (26 cases) 39.96 USD on Opus 5.6
-and 71.27 on Fable, and the guards' with arm (29, 48, 52) 4.32 and 8.71. The bare arm of 8
-cases (24, 26, 43, 45, 46, 55, 70, 73) cost 5.48 on Opus 5.6. The older table has the only sums
-for a whole bare arm of the kept set: 16.07 on Opus 5.5 (no 53, no 79) and 33.98 on Fable (no
-79). The 19 probes of 2026-11-27 cost 8.51 on Opus 5.5 and 17.50 on Fable (23 probes since
-0.39.0). A Fable run costs about 1.97 times an Opus 5.6 run of the same case (median; 1.81
-times in sum).
+(Opus 5.6 and Fable), and the older one (Opus 5.5 and Fable, 2026-11-26 to 2026-12-06). In sum,
+3 runs per case, on 2026-12-26 (46 and the bare arm of 68 on 2026-12-30): the kept set's with
+arm (26 cases) 40.19 USD on Opus 5.6 and 71.52 on Fable, and the guards' with arm (29, 48, 52)
+4.32 and 8.71. The bare arm of 9 cases (24, 26, 43, 45, 46, 55, 68, 70, 73) cost 6.32 on Opus
+5.6. The older table has the only sums for a whole bare arm of the kept set: 16.07 on Opus 5.5
+(no 53, no 79) and 33.98 on Fable (no 79). The 19 probes of 2026-11-27 cost 8.51 on Opus 5.5
+and 17.50 on Fable (23 probes since 0.39.0). A Fable run costs about 1.97 times an Opus 5.6 run
+of the same case (median; 1.80 times in sum).
 
 About 0.70 USD of eval spend moves the account's 5-hour window by one percent, so a full set
 on both models side by side can fill it: count the window before you start a set.
