@@ -4,6 +4,18 @@ What changed in the **shipgate** plugin, newest first. Each entry links its issu
 decision, its ADR: the story of the change is there. The long form of the entries up to 0.63.0 is in
 [the changelog as of 0.63.0][old].
 
+## 0.64.1 — 2026-12-31
+
+A `shipgate.md` with odd lines no longer slows a session start or stops it. [#182]
+
+**Fixed**
+- A `shipgate.md` line with hundreds of spaces, or many `<!--` with no close, made the session start
+  take seconds or lose its status brief. The parser now needs time in proportion to the file size.
+  A file or a `Fix pattern` of some hundred KB can still take seconds.
+- A `Fix pattern` with a huge repeat count, very deep nesting or two flags that clash made the
+  session start say that the journal cannot be read. It is now a bad value, as any other bad regex.
+- After a phase boundary, the hook reads the `handoff` setting only when a line can follow.
+
 ## 0.64.0 — 2026-12-26
 
 A lead session gets one advice line when its context passes the `handoff` threshold. [#167],
@@ -1775,6 +1787,7 @@ you. Includes 0.3.0, 0.4.0, 0.4.1, 0.5.0 and 0.6.0, which have no tag. [commit b
 [#164]: https://github.com/worm2fed/pandora/issues/164
 [#167]: https://github.com/worm2fed/pandora/issues/167
 [#173]: https://github.com/worm2fed/pandora/issues/173
+[#182]: https://github.com/worm2fed/pandora/issues/182
 [commit 0046787]: https://github.com/worm2fed/pandora/commit/0046787eccbe54ae3f010341e24cfda94d7f7647
 [commit 18219f2]: https://github.com/worm2fed/pandora/commit/18219f241a74e64bcd8610662c7daebbbe60c40e
 [commit 1f54e8e]: https://github.com/worm2fed/pandora/commit/1f54e8e81a4715b1504f872302183bc51632da2e

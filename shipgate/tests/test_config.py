@@ -12,9 +12,14 @@ the user file patches ``CLAUDE_CONFIG_DIR`` or ``HOME``.
 from __future__ import annotations
 import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 
+import ast
 import importlib.util
+import itertools
 import os
+import random
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -108,6 +113,254 @@ class TestConstants(unittest.TestCase):
         self.assertEqual(cfg.BACKTICK_RE.findall("`a` b `c`"), ["a", "c"])
         self.assertEqual((cfg.ROLE_PROJECT, cfg.ROLE_UMBRELLA, cfg.ROLE_USER),
                          ("project", "umbrella", "user"))
+
+
+# The patterns that `_config.py` read a line with until #182, kept word for word. Their
+# time grows faster than the line, so they read short lines only.
+OLD_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+OLD_BULLET = re.compile(r"^\s*[-*+]\s+([^:]+?)\s*:\s*(.*)$")
+OLD_KEY_VALUE = re.compile(r"^([^:]+?)\s*:\s*(.*)$")
+OLD_GAP = re.compile(r"^\s*(?:[—–\-|,]\s*)?(?:[A-Za-z][\w-]*(?: [\w-]+){0,3}:\s)?\s*$")
+OLD_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+OLD_FENCE_OPEN = re.compile(r"^(\s*)(`{3,}(?!.*`)|~{3,})")
+
+
+def old_heading(line):
+    match = OLD_HEADING.match(line)
+    return (len(match.group(1)), match.group(2)) if match else None
+
+
+def old_bullet(line):
+    match = OLD_BULLET.match(line)
+    return (match.group(1).strip(), match.group(2)) if match else None
+
+
+def old_placeholder_item(item):
+    if cfg.is_placeholder_value(item):
+        return True
+    match = OLD_KEY_VALUE.match(item)
+    if match is None or not match.group(2).strip():
+        return False
+    return not cfg._value_present(match.group(2))
+
+
+def old_gap(gap):
+    return bool(re.search(r"\s", gap) and OLD_GAP.match(gap))
+
+
+def groups(pattern):
+    """A reader that gives the groups of PATTERN's match at the start of a line."""
+    def read(line):
+        match = pattern.match(line)
+        return match.groups() if match else None
+    return read
+
+
+class TestTheReadersMatchTheOldPatterns(unittest.TestCase):
+    """#182 T001 (FR-002, SC-003): each linear reader gives what the old pattern gave, on
+    every line of up to 5 tokens of its alphabet and on longer random lines."""
+
+    # Per reader: the old rule, the new one, the tokens, and what the old rule gives for a line
+    # that does not match. The spaces include some that only Unicode counts: `\s` and
+    # `str.isspace` must agree on them.
+    READERS = {
+        "heading": (old_heading, lambda line: cfg._heading(line),
+                    ("#", " ", "\t", "a", ":", "\xa0", "\x1f"), lambda line: None),
+        "bullet": (old_bullet, lambda line: cfg._bullet(line),
+                   ("-", "*", "+", " ", "\t", "a", ":", "\u3000"), lambda line: None),
+        "key and value": (old_placeholder_item, lambda item: cfg._placeholder_item(item),
+                          ("<", ">", ":", " ", "a", "`", "\t"), lambda line: False),
+        "gap": (old_gap, lambda gap: cfg._gap(gap),
+                ("—", "-", ",", " ", "a", ":", "\n"), lambda line: False),
+        "comment": (lambda text: OLD_COMMENT.sub("", text),
+                    lambda text: cfg._without_comments(text),
+                    ("<!--", "-->", "<!", "-", ">", "a", "\n"), lambda line: line),
+        "fence open": (groups(OLD_FENCE_OPEN), lambda line: groups(cfg._FENCE_OPEN_RE)(line),
+                       ("```", "`", "~", "~~~", " ", "\t", "a"), lambda line: None),
+    }
+
+    def assertSame(self, name, lines):
+        old, new, _tokens, nothing = self.READERS[name]
+        matched = 0
+        for line in lines:
+            was = old(line)
+            self.assertEqual(new(line), was, f"{name}: {line!r}")
+            matched += was != nothing(line)
+        self.assertGreater(matched, 40, f"{name}: the alphabet matches too little")
+
+    def test_every_short_line(self):
+        for name, (_old, _new, tokens, _nothing) in self.READERS.items():
+            with self.subTest(reader=name):
+                self.assertSame(name, ("".join(line) for size in range(6)
+                                       for line in itertools.product(tokens, repeat=size)))
+
+    def test_random_longer_lines(self):
+        """More spaces and letters than the short lines have: without them, a long line
+        matches almost never."""
+        rng = random.Random(182)
+        for name, (_old, _new, tokens, _nothing) in self.READERS.items():
+            with self.subTest(reader=name):
+                pool = tokens + (" ",) * 8 + ("a",) * 2
+                self.assertSame(name, ["".join(rng.choices(pool, k=rng.randint(8, 24)))
+                                       for _ in range(5000)])
+
+    def test_the_heading_forms(self):
+        forms = {
+            "## a ##": (2, "a"), "## a##": (2, "a"), "##\ta \t## ": (2, "a"),
+            "## a # #": (2, "a #"), "## a #b": (2, "a #b"),
+            "## ": (2, ""), "## ##": (2, ""), "## ## ": (2, ""), "###### a": (6, "a"),
+            "##": None, "##a": None, "####### a": None, " ## a": None, "": None,
+        }
+        for line, expected in forms.items():
+            with self.subTest(line=line):
+                self.assertEqual(old_heading(line), expected)
+                self.assertEqual(cfg._heading(line), expected)
+
+    def test_each_separator_and_a_label_of_four_words(self):
+        """The short lines hold three of the five separators and a label of two words."""
+        for gap, expected in ((" — ", True), (" – ", True), (" - ", True), (" | ", True),
+                              (", ", True), (" ; ", False), (" a b c d: ", True),
+                              (" — a-b c d e: ", True), (" a b c d e: ", False)):
+            with self.subTest(gap=gap):
+                self.assertEqual(old_gap(gap), expected)
+                self.assertEqual(cfg._gap(gap), expected)
+
+    def test_a_wrapped_line_joins_its_bullet_with_one_space(self):
+        for marker in "-*+":
+            with self.subTest(marker=marker):
+                text = f"{marker} Inherit:\n    none  \n\tx\n"
+                self.assertEqual(cfg.title_bullets(text), [("inherit", " none x")])
+                self.assertEqual(cfg.section_bullets("## s\n" + text, "s"),
+                                 [("inherit", " none x")])
+                self.assertEqual(cfg.inherit_mode(text), cfg.INHERIT_NONE)
+
+    def test_the_two_odd_bullets(self):
+        """Two spaces before the colon give a bullet with an empty key; one gives none."""
+        for line, expected in (("-  : x", ("", "x")), ("- : x", None)):
+            with self.subTest(line=line):
+                self.assertEqual(old_bullet(line), expected)
+                self.assertEqual(cfg._bullet(line), expected)
+                self.assertEqual(cfg.section_bullets(f"## s\n{line}\n", "s"),
+                                 [expected] if expected else [])
+
+
+# What a child process runs before a case: the module under test as `cfg`.
+CHILD = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("shipgate_config", sys.argv[1])
+cfg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cfg)
+"""
+
+
+class TestTheReadersAreLinear(unittest.TestCase):
+    """#182 T002 (FR-001, SC-001): each input takes under a second in linear time, and far
+    more than the limit in the time of the old patterns. The wide limit holds on a busy
+    machine, and a process of its own ends a run that would take days."""
+
+    LIMIT = 20  # seconds
+
+    # Per case: the call, and the value it gives.
+    CASES = {
+        "a heading with 100,000 spaces": (
+            "cfg.title_bullets('a: b\\n## a' + ' ' * 100_000 + 'b\\nc: d\\n')",
+            [("a", "b")]),
+        "a heading with 100,000 marks": (
+            "cfg.title_bullets('a: b\\n## a' + '#' * 100_000 + 'b\\nc: d\\n')",
+            [("a", "b")]),
+        "a bullet with 100,000 spaces": (
+            "cfg.section_bullets('## s\\n-' + ' ' * 100_000 + 'b\\n- c: d\\n', 's')",
+            [("c", "d")]),
+        "a key and 200,000 spaces": (
+            "len(cfg.section_lines('## s\\na' + ' ' * 200_000 + 'b\\n', 's')[0])",
+            200_002),
+        "100,000 comments with no close": (
+            "cfg.section_bullets('<!--' * 100_000 + '\\n## s\\n- c: d\\n', 's')",
+            [("c", "d")]),
+        "400,000 closed comments": (
+            "cfg.section_bullets('<!---->' * 400_000 + '\\n## s\\n- c: d\\n', 's')",
+            [("c", "d")]),
+        "800,000 backticks, a letter and a backtick": (
+            "cfg.section_bullets('## s\\n' + '`' * 800_000 + 'x`\\n- c: d\\n', 's')",
+            [("c", "d")]),
+        "a placeholder gap of 100,000 spaces": (
+            "cfg.is_placeholder_value("
+            "'<a>' + ' ' * 100_000 + '-' + ' ' * 100_000 + '/' + '<b>')",
+            False),
+        "1,000,000 wrapped lines of a title": (
+            "len(cfg.title_bullets('- c: d' + '\\n e' * 1_000_000)[0][1])",
+            2_000_001),
+        "1,000,000 wrapped lines": (
+            "len(cfg.section_bullets('## s\\n- c: d' + '\\n e' * 1_000_000, 's')[0][1])",
+            2_000_001),
+        "1,000,000 times ./ in a PRD home": (
+            "cfg.legacy_home('prd', '`' + './' * 1_000_000 + 'docs/`')",
+            "docs/*.md"),
+        # Python 3.11 and later refuse this number at once.
+        "a Window of 4,000,000 digits": (
+            "len(cfg.code_signals_lines("
+            "'## Code signals\\n- Window: `' + '1' * 4_000_000 + '`\\n')[1])",
+            1),
+    }
+
+    # Per pattern that the file writes: its worst known input, and the call that takes it.
+    PATTERNS = {
+        cfg._BARE_RE.pattern: "cfg._BARE_RE.match('a' + ' ' * 200_000 + 'b')",
+        cfg.BACKTICK_RE.pattern: "cfg.BACKTICK_RE.findall('`' + 'a' * 200_000)",
+        cfg._FENCE_OPEN_RE.pattern:
+            "cfg._FENCE_OPEN_RE.match(' ' * 200_000 + '`' * 200_000 + 'x`')",
+        cfg._FENCE_CLOSE_RE.pattern:
+            "cfg._FENCE_CLOSE_RE.match('`' * 200_000 + ' ' * 200_000 + 'x')",
+        cfg._GAP_RE.pattern:
+            "cfg._GAP_RE.fullmatch('-' + ' ' * 200_000 + 'a' * 200_000 + ' a' * 4 + '/')",
+        cfg._URI_RE.pattern: "cfg._URI_RE.match('a' * 200_000)",
+        cfg._LIST_MARKER_RE.pattern: "cfg._LIST_MARKER_RE.match(' ' * 200_000 + '-x')",
+        cfg._WORD_RE.pattern: "cfg._WORD_RE.search('-' * 200_000)",
+        cfg._BESIDE_RE.pattern: "cfg._BESIDE_RE.search('beside the ' * 20_000)",
+        cfg._HOME_PART_RE.pattern: "cfg._HOME_PART_RE.sub('*', '<a' * 100_000)",
+        cfg._HOME_CHARS_RE.pattern: "cfg._HOME_CHARS_RE.fullmatch('a' * 200_000 + '<')",
+        # Inline ones, each through the function that holds it.
+        r"\s*([a-z]*)": "cfg.inherit_mode('Inherit: ' + '` ' * 200_000)",
+        r"[`*_]": "cfg._legacy_word('*' * 200_000 + 'a')",
+        r"CLI:\s*`?([A-Za-z]+)": "cfg.forge_cli('CLI:' + (' ' * 1000 + 'CLI:') * 200)",
+        r"^(?:\./)+": "cfg.legacy_home('prd', '`' + './' * 200_000 + '`')",
+        r"[\w.-]+": "cfg._bad_value('p', 'a' * 200_000 + ' ', 1, {})",
+    }
+
+    def run_child(self, call):
+        """What CALL prints as `repr` in a process of its own, or None past the limit."""
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c", f"{CHILD}\nprint(repr({call}))", str(CONFIG)],
+                capture_output=True, text=True, timeout=self.LIMIT)
+        except subprocess.TimeoutExpired:
+            return None
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def test_each_input_ends_in_time(self):
+        for name, (call, expected) in self.CASES.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.run_child(call), repr(expected),
+                                 f"None is no answer in {self.LIMIT} s")
+
+    def test_each_pattern_of_the_file_has_a_worst_input(self):
+        """A new pattern fails here until PATTERNS names an input that would show a time
+        that grows faster than the line. A pattern in the source is the first argument of a
+        `re` call; `_compiles` and `_matches` get theirs from a file."""
+        calls = [node for node in ast.walk(ast.parse(CONFIG.read_text(encoding="utf-8")))
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                 and isinstance(node.func.value, ast.Name) and node.func.value.id == "re"]
+        written = [node.args[0].value for node in calls
+                   if isinstance(node.args[0], ast.Constant)]
+        self.assertEqual([ast.dump(node.args[0]) for node in calls
+                          if not isinstance(node.args[0], ast.Constant)],
+                         [ast.dump(ast.Name("pattern", ast.Load()))] * 2)
+        self.assertEqual(set(written), set(self.PATTERNS))
+        for pattern, call in self.PATTERNS.items():
+            with self.subTest(pattern=pattern):
+                self.assertEqual(self.run_child(f"({call}, True)[1]"), "True",
+                                 f"None is no answer in {self.LIMIT} s")
 
 
 class TestSectionBullets(unittest.TestCase):

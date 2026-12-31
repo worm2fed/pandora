@@ -81,14 +81,16 @@ def hook_env(extra: dict | None = None) -> dict:
 
 
 def audit_driver(events) -> str:
-    """The `-c` source of a Python that runs the hook named by argv[1] under an audit hook.
-    It writes to stderr each path that an audit event in EVENTS names, except the hook
+    """The `-c` source of a Python that runs the script named by argv[1], a hook or
+    `journal.py`, under an audit hook. The script gets the arguments after its own path. It
+    writes to stderr each path that an audit event in EVENTS names, except the script
     and the files of the standard library. With a bytecode cache prefix, the standard
     library's cache files lie in its mirror under the prefix (#144); a cache file of any
     other module there is still a stray."""
     return (
         "import os, runpy, sys, sysconfig\n"
         "hook = sys.argv[1]\n"
+        "sys.argv = sys.argv[1:]\n"  # `run_path` sets argv[0] only
         "stdlib = {sysconfig.get_paths()[k] for k in ('stdlib', 'platstdlib')}\n"
         "roots = {os.path.realpath(p) for p in stdlib}\n"
         "if sys.pycache_prefix:\n"
@@ -7048,7 +7050,9 @@ class TestNoFileReadTurnsAHoldIntoAPass(CommitGoCase):
     The hook and `find_sidecar` read the project's settings file before that, as in 0.62.0:
     `test_the_projects_settings_file` names the forms that they cannot read."""
 
-    # More than 5 s in a parse of the config's headings.
+    # More than 5 s in a parse of the config's headings before #182. The parse is linear
+    # since then, so this form no longer shows a read of the config: the proof is the audit
+    # of the opened files (`TestWhichCallsOpenAConfigFile`).
     HEADING = "## a" + " " * 1500 + "x\n"
 
     def setUp(self) -> None:
@@ -7197,6 +7201,144 @@ class TestTheCommandGateRunsNoJournalUnderBuild(StubJournalMixin, CommitGoCase):
             with self.subTest(command=command):
                 self.assertPassed(command)
                 self.assertFalse(self.log.exists(), "the hook started journal.py")
+
+
+class TestASlowConfigThroughTheRealHooks(CommitGoCase):
+    """#182 T004 (SC-002, FR-006): a config whose lines took the old patterns more than the
+    hook's 15 seconds costs no session its brief or its nudge. The tests read the output,
+    not a clock: the journal call has a limit of its own."""
+
+    CONFIG = ("# p\n\n## Session\n\n- Handoff: 300k\n\n"
+              "## a" + " " * 1500 + "b\n\n-" + " " * 1500 + "b\n"
+              "- Mode: <a>" + " " * 20_000 + "/<b>\n\n" + "<!--" * 12_000 + "\n")
+
+    def write_config(self) -> None:
+        # After each `append`: one of `design-committed` parses the config too.
+        (self.root / ".claude" / "shipgate.md").write_text(self.CONFIG, encoding="utf-8")
+
+    def test_the_session_start_prints_the_brief(self):
+        self.write_config()
+        result = self.hook("session_start", SESSION, source="startup")
+        context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertNotIn("reading it failed", context)
+        self.assertIn(self.BRANCH, context)
+        self.assertIn("settings: ", context)
+
+    def test_a_design_commit_brings_the_line_with_the_threshold_of_the_file(self):
+        appended = self.append(self.BRANCH, "design-committed", {"worklog": "w.md"})
+        self.assertEqual(appended.returncode, 0, appended.stderr)
+        self.write_config()
+        transcript = self.root / "transcript.jsonl"
+        transcript.write_text(json.dumps(usage_record(400_000)) + "\n", encoding="utf-8")
+        result = self.hook(
+            "post_tool_use", SESSION, hook_event_name="PostToolUse", tool_name="Bash",
+            tool_input={"command": "python3 journal.py append ..."},
+            tool_response={"stdout": appended.stdout, "stderr": "", "interrupted": False},
+            transcript_path=str(transcript))
+        self.assertTrue(result.stdout, "no line")
+        line = json.loads(result.stdout)["systemMessage"]
+        self.assertIn("about 400k tokens, past the handoff threshold (300k)", line)
+
+    def test_a_commit_and_a_push_with_no_go_are_held(self):
+        """Pin: `authorize` opens no config file, so these held before #182 too."""
+        self.write_config()
+        self.held("git commit -m x", "commit")
+        self.held("git push", "publish")
+
+
+class TestABadRegexThroughTheRealHook(CommitGoCase):
+    """#182 T005 (FR-003): a `Fix pattern` that `re.compile` refuses with an OverflowError
+    is a bad value. The session start prints its brief, not a traceback."""
+
+    REGEX = "a{99999999999}"
+
+    def assertBrief(self) -> None:
+        result = self.hook("session_start", SESSION, source="startup")
+        context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertNotIn("reading it failed", context)
+        self.assertNotIn("Traceback", context)
+        self.assertIn(self.BRANCH, context)
+        self.assertIn("settings: ", context)
+
+    def test_in_a_legacy_line(self):
+        (self.root / ".claude" / "shipgate.md").write_text(
+            f"## Code signals\n\n- Fix pattern: `{self.REGEX}`\n", encoding="utf-8")
+        self.assertBrief()
+
+    def test_in_the_settings_file(self):
+        self.configure(code_signals={"fix_pattern": self.REGEX})
+        self.assertBrief()
+
+
+class TestWhichCallsOpenAConfigFile(CommitGoCase):
+    """#182 T006 (FR-005, FR-006): an audit of the files that `journal.py` opens. A call that
+    brings no line opens no `shipgate.md`, and `authorize` never opens one. A slow config
+    no longer shows this: the parse is linear."""
+
+    LEAD = "chore/lead"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add(self.LEAD, "flow-started", {"request": "lead", "kind": "lead"})
+        self.old_design = self.add(self.BRANCH, "design-committed", {"worklog": "w.md"})
+        self.design = self.add(self.BRANCH, "design-committed", {"worklog": "w.md"})
+        self.add(self.BRANCH, *TASK_DONE_ROWS[0])
+        self.verdict = self.add(self.BRANCH, "review-verdict", {"verdict": "ready"})
+        self.step = self.add(self.LEAD, "next-step", {"note": "go on"})
+        # One file per layer: the nested repository, the umbrella and the user.
+        (self.repo / ".claude").mkdir()
+        self.env = hook_env()
+        self.configs = [self.repo / ".claude" / "shipgate.md",
+                        self.root / ".claude" / "shipgate.md",
+                        Path(self.env["CLAUDE_CONFIG_DIR"]).resolve() / "shipgate.md"]
+        for config in self.configs:
+            config.write_text("# c\n\n## Session\n\n- Handoff: 300k\n", encoding="utf-8")
+
+    def opened(self, *args: str) -> list:
+        """The config files that `journal.py` with ARGS opens."""
+        result = subprocess.run(
+            [sys.executable, "-c", audit_driver(("open",)), str(JOURNAL), "--db",
+             str(self.db), *args],
+            capture_output=True, text=True, cwd=str(self.repo), env=self.env, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.stdout = result.stdout
+        seen = result.stderr.splitlines()
+        self.assertTrue(seen, "the audit reported nothing")
+        return [str(path) for path in self.configs if str(path) in seen]
+
+    def nudge(self, stream: str, event: str, seq: int, *args: str) -> list:
+        return self.opened("nudge", f"--stream={stream}", f"--event={event}",
+                           "--tokens=900000", f"--seq={seq}", f"--start={self.repo}", *args)
+
+    def test_authorize_opens_none(self):
+        for gate in ("commit", "publish"):
+            with self.subTest(gate=gate):
+                self.assertEqual(self.opened("authorize", "--gate", gate, "--branch",
+                                             self.BRANCH, "--json"), [])
+                self.assertEqual(json.loads(self.stdout)["verdict"], "hold")
+
+    def test_a_nudge_that_brings_no_line_opens_none(self):
+        calls = {
+            "an old row": (self.BRANCH, "design-committed", self.old_design),
+            "a ready verdict": (self.BRANCH, "review-verdict", self.verdict),
+            "a lead's step in another session": (self.LEAD, "next-step", self.step,
+                                                 "--session=other"),
+        }
+        for name, call in calls.items():
+            with self.subTest(call=name):
+                self.assertEqual(self.nudge(*call), [])
+                self.assertEqual(self.stdout, "")
+
+    def test_the_audit_sees_a_call_that_reads_the_config(self):
+        """The control: the same audit names each layer's file. `status` starts at the
+        project root, so it does not read the nested repository's file."""
+        everything = [str(path) for path in self.configs]
+        self.assertEqual(self.opened("status"), everything[1:])
+        self.assertEqual(self.nudge(self.BRANCH, "design-committed", self.design), everything)
+        self.assertIn("(300k)", self.stdout)
+        self.assertEqual(self.nudge(self.LEAD, "next-step", self.step,
+                                    f"--session={SESSION}"), everything)
+        self.assertIn("(300k)", self.stdout)
 
 
 class TestAnUngatedCommandReadsNoFileUnderBuild(CommitGoCase):
@@ -7874,8 +8016,10 @@ class TestLeadContextLineOnABrokenJournal(LeadLineHookCase):
         self.assertLess(self.fastest(lambda: self.post(stdout, 612_000)), 3)
 
     def test_a_slow_config_file_costs_a_session_that_is_no_lead_nothing(self):
-        """A heading with 800 inner spaces takes `config_sections` about 14 seconds. The
-        journal checks the row, the session and the lead mark before it reads a setting."""
+        """A heading with 800 inner spaces took about 14 seconds before #182. The journal
+        checks the row, the session and the lead mark before it reads a setting. The parse
+        is linear now, so the proof of that order is the audit of the opened files
+        (`TestWhichCallsOpenAConfigFile`)."""
         stdout = self.step()
         (self.repo / ".claude").mkdir()
         (self.repo / ".claude" / "shipgate.md").write_text(

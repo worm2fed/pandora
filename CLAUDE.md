@@ -117,8 +117,12 @@ before `git add`.
   #106 one setting read through `project_settings` also parsed every `shipgate.md`, and a
   heading with 1,500 inner spaces took more than 5 seconds. Each hook path that reads a
   setting through `project_settings` pays for that parse. So a new one reads the setting only
-  after its cheap checks: the newest row, its session and the stream (`lead_advice` in
-  `shipgate/scripts/_journal/handoff.py`, #167).
+  after its cheap checks: the newest row, its session and the stream (`lead_advice` and
+  `nudge_line` in `shipgate/scripts/_journal/handoff.py`, #167, #182). Since #182 the parse
+  takes time in proportion to the file, and 1 MB of empty lines still takes 4 to 6 seconds. The
+  compile of a `Fix pattern` is not linear: one of some hundred KB can take seconds. A slow heading no
+  longer shows which path parses a config, so a test audits the files that `journal.py` opens
+  (`TestWhichCallsOpenAConfigFile` in `shipgate/tests/test_hooks.py`).
 - A text line that a model may reuse as a path (a script's output, a skill's example) ends
   in that path, or in words with no `/` and no `.`. A path that is not one plain word goes
   in `--json` only. In #164 a session gave `sqlite3` the last word of `config db`, the

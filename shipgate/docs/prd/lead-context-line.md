@@ -169,9 +169,10 @@ Evidence from this repository's journal, as counts only (2026-12-26):
 - **A journal that nobody can read.** With an exclusive lock on the whole file, the nudge waits about
   1 second and brings no line. When the call also claims an artifact, that claim waits up to 5
   seconds of its own, as before.
-- **A slow config file.** A heading of a `shipgate.md` with hundreds of inner spaces takes seconds to
-  parse. A lead then waits for it on each `next-step`, up to the hook's limit of 10 seconds. The
-  session start pays the same today. A session that is no lead does not pay it.
+- **A slow config file.** #182 removed this limit for a `shipgate.md` of normal size: the parse
+  takes time in proportion to the file. A file or a `Fix pattern` of some hundred KB can still take
+  seconds. A lead then waits for it on each `next-step`, up to the hook's limit of 10 seconds. The
+  session start waits too, up to its limit of 15 seconds. A session that is no lead does not pay it.
 - No eval has shown how the two session models act on the line. The brief allows no paid eval.
   SC-008 measures it in use.
 
