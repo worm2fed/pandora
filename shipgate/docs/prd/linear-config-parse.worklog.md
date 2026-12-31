@@ -8,7 +8,7 @@ tags:
   - shipgate
   - config
   - hooks
-status: in-review
+status: done
 issue: "#182 (https://github.com/worm2fed/pandora/issues/182)"
 related:
   - "../adr/0018-config-layers-resolve-per-section-nearest-first.md"

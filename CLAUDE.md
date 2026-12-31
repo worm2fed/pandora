@@ -119,10 +119,30 @@ before `git add`.
   setting through `project_settings` pays for that parse. So a new one reads the setting only
   after its cheap checks: the newest row, its session and the stream (`lead_advice` and
   `nudge_line` in `shipgate/scripts/_journal/handoff.py`, #167, #182). Since #182 the parse
-  takes time in proportion to the file, and 1 MB of empty lines still takes 4 to 6 seconds. The
-  compile of a `Fix pattern` is not linear: one of some hundred KB can take seconds. A slow heading no
-  longer shows which path parses a config, so a test audits the files that `journal.py` opens
-  (`TestWhichCallsOpenAConfigFile` in `shipgate/tests/test_hooks.py`).
+  takes time in proportion to the file, but for the compile of a `Fix pattern` (next bullet), and
+  1 MB of empty lines still takes 4 to 6 seconds. A slow heading no longer shows which path parses
+  a config, so a test audits the files that `journal.py` opens (`TestWhichCallsOpenAConfigFile` in
+  `shipgate/tests/test_hooks.py`).
+- `re.compile` on a text from a file raises more than `re.error`: OverflowError or ValueError (a
+  huge repeat count), RecursionError (deep nesting), ValueError (`(?a)(?u)x`) and, on 3.9.6,
+  RuntimeError (`(?(2))`). So a read that must not raise uses `_compiles` in
+  `shipgate/scripts/_config.py` (#182). The compile is not linear: two alternatives with one long
+  common prefix take 0.5 to 0.9 s at 100 KB and more than 20 s at 1 MB.
+- A test that a parser takes linear time runs each input in a process of its own with a wide limit
+  (20 s), which also ends a red run. The input is so large that the slow form runs past the limit:
+  see it red first. It never takes a ratio of two short times: in #182 three false ratios of 7 to
+  12 under load were 2.0 alone. A new pattern in `_config.py` needs a worst input in `PATTERNS` of
+  `TestTheReadersAreLinear` (`shipgate/tests/test_config.py`), and a new loop needs one in `CASES`:
+  the guard sees `re` calls only. A text that states a worst time takes it from the slowest input
+  that any probe found, empty lines included: the design of #182 had not measured them, and its
+  time for 1 MB was too low.
+- A rewrite of a pattern that must keep its result keeps the old pattern in the test as the
+  reference (`TestTheReadersMatchTheOldPatterns` in `shipgate/tests/test_config.py`). Each literal
+  of the pattern is in the generated lines or in a named case. Each upper count, and each function
+  that uses the reader, has a named case. In #182 the first tests compared every line of up to 5
+  tokens and 5,000 random longer ones for each reader, and still missed 7 of 55 planted defects.
+  Among the gaps: the `+` marker, the `–` separator, a label of four words and the wrapped lines of
+  `title_bullets`.
 - A text line that a model may reuse as a path (a script's output, a skill's example) ends
   in that path, or in words with no `/` and no `.`. A path that is not one plain word goes
   in `--json` only. In #164 a session gave `sqlite3` the last word of `config db`, the

@@ -30,6 +30,9 @@ Run every command from the repository root. `S=.claude/skills/release-check/scri
    others. The file is public, so the "Public repo" section of the root `CLAUDE.md` binds it. Write
    it with the Write tool: shipgate's hook refuses a Bash heredoc that names the recorder script.
    A release with no behaviour of its own takes `--no-cases "<why>"`.
+   `run(rc)` returns only projects that the old version can read: the check runs the read commands
+   with that version on each one, with a limit of 60 s a command. A project that makes one of them
+   fail or run past the limit, as the input of the fixed defect can, stays out.
 2. **On the PR head, with a clean tree:**
 
    ```bash
