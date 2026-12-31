@@ -39,25 +39,75 @@ ROLE_USER = "user"
 INHERIT_UMBRELLA = "umbrella"
 INHERIT_NONE = "none"
 
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_BULLET_RE = re.compile(r"^\s*[-*+]\s+([^:]+?)\s*:\s*(.*)$")
+# Every reader here takes time in proportion to its input (#182): a checkout writes the
+# file, and the session start waits for the read. A pattern with two open repeats side by
+# side (`(.*?)\s*#*\s*$`) does not, so string methods read the headings, the bullets and
+# the comments. `test_config.py` holds a worst input for each pattern in this file. The one
+# exception is the compile of a `Fix pattern` (`_compiles`), which the file itself writes.
+
 # A title-level `Key: value` line without a bullet marker; it starts at column 0 so
 # that an indented line stays a continuation of the bullet above it.
 _BARE_RE = re.compile(r"^([A-Za-z][\w-]*(?: [\w-]+){0,3})\s*:\s*(.*)$")
 BACKTICK_RE = re.compile(r"`([^`]*)`")
 _BACKTICK_RE = BACKTICK_RE
-_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 # CommonMark: a backtick fence's info string holds no backtick (else it is inline
 # code); a closing fence is the bare marker. Indentation is checked by the caller.
-_FENCE_OPEN_RE = re.compile(r"^(\s*)(`{3,}(?!.*`)|~{3,})")
+_FENCE_OPEN_RE = re.compile(r"^(\s*)(`{3,}(?![^`]*`)|~{3,})")
 _FENCE_CLOSE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*$")
+
+
+def _heading(line: str) -> Optional[Tuple[int, str]]:
+    """The level and the text of an ATX heading, its closing marks removed; None for any
+    other line."""
+    if not line.startswith("#"):
+        return None
+    rest = line.lstrip("#")
+    level = len(line) - len(rest)
+    if level > 6 or not rest[:1].isspace():
+        return None
+    return level, rest.strip().rstrip("#").rstrip()
+
+
+def _bullet(line: str) -> Optional[Tuple[str, str]]:
+    """The key and the value of a `- Key: value` line; None for any other line."""
+    item = line.lstrip()
+    if item[:1] not in ("-", "*", "+"):
+        return None
+    key, colon, value = item[1:].partition(":")
+    # One space after the marker, and one character more before the colon.
+    if not colon or len(key) < 2 or not key[0].isspace():
+        return None
+    return key.strip(), value.lstrip()
+
+
+def _without_comments(text: str) -> str:
+    """TEXT with each `<!-- … -->` removed; an opening with no close stays."""
+    kept: List[str] = []
+    at = 0
+    while True:
+        start = text.find("<!--", at)
+        end = text.find("-->", start + 4) if start >= 0 else -1
+        if end < 0:
+            return "".join(kept) + text[at:]
+        kept.append(text[at:start])
+        at = end + 3
 
 
 # The text between two top-level `<…>` groups of one placeholder: whitespace, with an
 # optional separator and an optional `Label:` of one to four words
-# (`<GitHub | GitLab | …> — CLI: <gh | glab | …>`).
-_GAP_RE = re.compile(r"^\s*(?:[—–\-|,]\s*)?(?:[A-Za-z][\w-]*(?: [\w-]+){0,3}:\s)?\s*$")
+# (`<GitHub | GitLab | …> — CLI: <gh | glab | …>`). `_gap` checks the whitespace around it.
+_GAP_RE = re.compile(r"(?:[—–\-|,]\s*)?(?:[A-Za-z][\w-]*(?: [\w-]+){0,3}:)?")
 _URI_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://|mailto:)", re.IGNORECASE)
+
+
+def _gap(gap: str) -> bool:
+    """True for the text between two groups of one placeholder. It holds whitespace at one
+    end at least, and after a `Label:`."""
+    middle = gap.strip()
+    if middle == gap:
+        return False
+    return _GAP_RE.fullmatch(middle) is not None and (
+        not middle.endswith(":") or gap[-1].isspace())
 
 
 def _angle_groups(value: str) -> Optional[List[Tuple[int, int]]]:
@@ -100,8 +150,7 @@ def is_placeholder_value(value: str) -> bool:
         if _URI_RE.match(inner) or "@" in inner:
             return False
     for (_, end), (start, _) in zip(groups, groups[1:]):
-        gap = value[end + 1:start]
-        if not re.search(r"\s", gap) or not _GAP_RE.match(gap):
+        if not _gap(value[end + 1:start]):
             return False
     return True
 
@@ -125,7 +174,7 @@ def _walk_section(text: str, section: str) -> Iterator[Tuple[str, bool]]:
     heading of its level or higher; a deeper heading comes back as a line, except one
     that repeats the section's name, which narrows the section to itself.
     """
-    text = _COMMENT_RE.sub("", text)
+    text = _without_comments(text)
     in_section = False
     section_level = 0
     fence: Optional[str] = None  # the open fence's marker
@@ -145,12 +194,12 @@ def _walk_section(text: str, section: str) -> Iterator[Tuple[str, bool]]:
             if in_section:
                 yield raw, True
             continue
-        heading = _HEADING_RE.match(raw)
+        heading = _heading(raw)
         if heading:
-            level = len(heading.group(1))
+            level, title = heading
             if in_section and level <= section_level:
                 return
-            if heading.group(2).strip().lower() == section:
+            if title.lower() == section:
                 # A deeper heading that repeats the name narrows the section to it.
                 in_section = True
                 section_level = level
@@ -168,22 +217,20 @@ def section_bullets(text: str, section: str,
     Keys come back lower-cased, or as written with `keep_case`; a wrapped continuation
     line joins its bullet. HTML comments and fenced code are inert (`_walk_section`).
     """
-    bullets: List[Tuple[str, str]] = []
+    bullets: List[Tuple[str, List[str]]] = []  # each key, with the lines of its value
     for raw, fenced in _walk_section(text, section):
         if fenced:
             continue
-        bullet = _BULLET_RE.match(raw)
+        bullet = _bullet(raw)
         if bullet:
-            key = bullet.group(1).strip()
-            bullets.append((key if keep_case else key.lower(), bullet.group(2)))
+            key, value = bullet
+            bullets.append((key if keep_case else key.lower(), [value]))
         elif bullets and raw[:1].isspace() and raw.strip():
-            key, value = bullets[-1]
-            bullets[-1] = (key, value + " " + raw.strip())  # wrapped continuation
-    return bullets
+            bullets[-1][1].append(raw.strip())  # wrapped continuation
+    return [(key, " ".join(lines)) for key, lines in bullets]
 
 
 _LIST_MARKER_RE = re.compile(r"^\s*[-*+]\s+")
-_KEY_VALUE_RE = re.compile(r"^([^:]+?)\s*:\s*(.*)$")
 
 
 def _placeholder_item(item: str) -> bool:
@@ -192,10 +239,10 @@ def _placeholder_item(item: str) -> bool:
     text (a lead-in to the bullets under it), not a placeholder."""
     if is_placeholder_value(item):
         return True
-    key_value = _KEY_VALUE_RE.match(item)
-    if key_value is None or not key_value.group(2).strip():
+    key, _colon, value = item.partition(":")
+    if not key or not value.strip():
         return False
-    return not _value_present(key_value.group(2))
+    return not _value_present(value)
 
 
 def section_lines(text: str, section: str) -> List[str]:
@@ -247,8 +294,8 @@ def title_bullets(text: str) -> List[Tuple[str, str]]:
     comments and fenced code (at any indent) are inert; a wrapped continuation line
     joins its bullet.
     """
-    text = _COMMENT_RE.sub("", text)
-    bullets: List[Tuple[str, str]] = []
+    text = _without_comments(text)
+    bullets: List[Tuple[str, List[str]]] = []  # each key, with the lines of its value
     fence: Optional[str] = None
     for raw in text.splitlines():
         if fence is not None:
@@ -260,18 +307,20 @@ def title_bullets(text: str) -> List[Tuple[str, str]]:
         if opening:
             fence = opening.group(2)
             continue
-        heading = _HEADING_RE.match(raw)
+        heading = _heading(raw)
         if heading:
-            if len(heading.group(1)) >= 2:
+            if heading[0] >= 2:
                 break
             continue
-        line = _BULLET_RE.match(raw) or _BARE_RE.match(raw)
+        line = _bullet(raw)
+        if line is None:
+            bare = _BARE_RE.match(raw)
+            line = (bare.group(1), bare.group(2)) if bare else None
         if line:
-            bullets.append((line.group(1).strip().lower(), line.group(2)))
+            bullets.append((line[0].lower(), [line[1]]))
         elif bullets and raw[:1].isspace() and raw.strip():
-            key, value = bullets[-1]
-            bullets[-1] = (key, value + " " + raw.strip())
-    return bullets
+            bullets[-1][1].append(raw.strip())
+    return [(key, " ".join(lines)) for key, lines in bullets]
 
 
 def inherit_mode(text: str) -> str:
@@ -647,15 +696,24 @@ def _valid(value: Any, node: Dict[str, Any]) -> bool:
         if "pattern" in node and not _matches(node["pattern"], value):
             return False
         if node.get("x-format") == "regex":
-            try:
-                re.compile(value)
-            except re.error:
+            if not _compiles(value):
                 return False
     if isinstance(value, list):
         if len(value) < node.get("minItems", 0):
             return False
         if "items" in node:
             return all(_valid(item, node["items"]) for item in value)
+    return True
+
+
+def _compiles(pattern: str) -> bool:
+    """True when `re` takes PATTERN. Not each refusal is a `re.error`: a huge repeat count
+    is an OverflowError or a ValueError, very deep nesting a RecursionError, two flags that
+    clash a ValueError, and Python 3.9 has a RuntimeError of its own."""
+    try:
+        re.compile(pattern)
+    except Exception:  # the text comes from a checkout, and a read of it never raises
+        return False
     return True
 
 
@@ -893,6 +951,11 @@ CODE_SIGNALS_KEYS = {"window": "window_months", "fix pattern": "fix_pattern",
                      "exclude": "exclude", "ranking exclude": "ranking_exclude"}
 
 
+# Newer Pythons refuse an integer of more digits; an older one reads it in a time that grows
+# faster than its length.
+_INT_CHARS = 4300
+
+
 def code_signals_lines(text: str, max_window: int = 1200
                        ) -> Tuple[Dict[str, Any], List[Tuple[str, str, str]]]:
     """The `## Code signals` section: `(values, bad)`. Only backticked values count.
@@ -918,18 +981,15 @@ def code_signals_lines(text: str, max_window: int = 1200
             continue
         if name == "window_months":
             try:
-                months = int(spans[0])
+                months = int(spans[0]) if len(spans[0]) <= _INT_CHARS else None
             except ValueError:
-                bad.append((name, key, value))
-                continue
-            if 1 <= months <= max_window:
+                months = None
+            if months is not None and 1 <= months <= max_window:
                 out[name] = months
             else:
                 bad.append((name, key, value))
         elif name == "fix_pattern":
-            try:
-                re.compile(spans[0])
-            except re.error:
+            if not _compiles(spans[0]):
                 bad.append((name, key, value))
                 continue
             out[name] = spans[0]
@@ -1114,8 +1174,7 @@ def legacy_home(kind: str, raw: str) -> Optional[str]:
         value = words[0]
         if value.endswith(_TRAILING):
             value = value[:-1]
-    while value.startswith("./"):
-        value = value[2:]
+    value = re.sub(r"^(?:\./)+", "", value)
     value = _HOME_PART_RE.sub("*", value)
     if (not _HOME_CHARS_RE.fullmatch(value) or value.startswith("/")
             or ".." in value.split("/")):

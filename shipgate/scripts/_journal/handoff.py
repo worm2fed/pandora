@@ -674,14 +674,14 @@ def nudge_line(conn: sqlite3.Connection, stream: str, event_type: str, tokens: i
                seq: int, project_dir: Path, start: Optional[Path] = None) -> Optional[str]:
     """The nudge, or None. It speaks only when the stream's newest ``event_type`` is the
     row ``seq`` (so a quoted old append line says nothing), a verdict says ``not-ready``,
-    and ``tokens`` reaches the threshold."""
-    threshold = handoff_threshold(project_dir, start)
-    if threshold is None or tokens < threshold:
-        return None
+    and ``tokens`` reaches the threshold. The settings come last, as in ``lead_advice``."""
     events = [e for e in read_events(conn, stream=stream) if e.type == event_type]
     if not events or events[-1].seq != seq:
         return None
     if event_type == "review-verdict" and events[-1].data.get("verdict") != "not-ready":
+        return None
+    threshold = handoff_threshold(project_dir, start)
+    if threshold is None or tokens < threshold:
         return None
     return _one_line(
         f"shipgate: this session's context is about {_tokens_label(tokens)} tokens, past "
@@ -722,9 +722,8 @@ def lead_advice(conn: sqlite3.Connection, stream: str, tokens: int, seq: int, se
     start: only a compaction makes one, and its row can be missing or older than a line
     with the old number. The caller writes the row.
 
-    The settings come after the row, the session and the lead mark: a checkout's
-    ``shipgate.md`` can take seconds to parse, and a session that only prints a lead's
-    append line must not pay for it."""
+    The settings come after the row, the session and the lead mark: a session that only
+    prints a lead's append line does not pay for the read of the config files."""
     steps = read_events(conn, stream=stream, types=(LEAD_NUDGE_EVENT,))
     if not steps or steps[-1].seq != seq or event_session(steps[-1]) != session:
         return None

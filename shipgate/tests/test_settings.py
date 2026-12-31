@@ -17,8 +17,10 @@ import _sandbox  # noqa: F401  (first statement: see _sandbox.py)
 import importlib.util
 import json
 import os
+import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date
@@ -1053,6 +1055,70 @@ class TestStatusSettingsLine(StatusSettingsCase):
         self.assertEqual(entry["problem"], {"kind": "bad-value", "key": "autonomy",
                                             "path": ".claude/shipgate.json",
                                             "value": "exec"})
+
+
+class TestARegexThatCompileRefuses(StatusSettingsCase):
+    """#182 T003 (FR-003, FR-004): `re.compile` refuses these with an error that is no
+    `re.error`. Each is a bad value, as any other bad regex, and the read does not raise."""
+
+    REGEXES = {
+        "OverflowError": "a{99999999999}",
+        "RecursionError": "(" * 3000 + "a" + ")" * 3000,
+        "ValueError": "(?a)(?u)x",
+    }
+    KEY = "code_signals.fix_pattern"
+
+    def assertDefault(self, kind):
+        resolved = self.resolve()
+        self.assertEqual(self.kinds(resolved), [(kind, self.KEY)])
+        self.assertEqual(resolved.get(self.KEY).source, "default")
+        self.assertEqual(resolved.value(self.KEY), flat_defaults(self.schema)[self.KEY])
+        self.assertEqual(resolved.require("autonomy"), "ask")
+
+    def assertStatusRuns(self):
+        """The command of the session start: exit 0 and a brief."""
+        db = self.base / "shipgate.db"
+        script = str(PLUGIN / "scripts" / "journal.py")
+        for command in ("init", "status"):
+            result = subprocess.run(
+                [sys.executable, script, "--db", str(db), command], capture_output=True,
+                text=True, cwd=str(self.root), timeout=60)
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn("settings: ", result.stdout)
+
+    def test_each_pattern_raises_the_error_of_its_name(self):
+        """The control: a Python that takes one of them needs another value here."""
+        for name, regex in self.REGEXES.items():
+            with self.subTest(error=name):
+                with self.assertRaises(Exception) as raised:
+                    re.compile(regex)
+                self.assertEqual(type(raised.exception).__name__, name)
+
+    def test_from_a_legacy_line(self):
+        for name, regex in self.REGEXES.items():
+            with self.subTest(error=name):
+                self.project_md(f"## Code signals\n\n- Fix pattern: `{regex}`\n")
+                self.assertDefault("bad-legacy")
+                self.assertStatusRuns()
+
+    def test_from_a_settings_file(self):
+        for name, regex in self.REGEXES.items():
+            with self.subTest(error=name):
+                self.project_json({"code_signals": {"fix_pattern": regex}})
+                self.assertDefault("bad-value")
+                self.assertStatusRuns()
+
+    def test_a_window_of_more_digits_than_int_takes(self):
+        """Newer Pythons refuse more than 4,300 digits; Python 3.9.6 reads them in a time
+        that grows faster than the value."""
+        key = "code_signals.window_months"
+        for digits in ("1" * 4301, "0" * 4299 + "18"):
+            with self.subTest(size=len(digits)):
+                self.project_md(f"## Code signals\n\n- Window: `{digits}`\n")
+                self.assertEqual(self.kinds(self.resolve()), [("bad-legacy", key)])
+        self.project_md("## Code signals\n\n- Window: `" + "0" * 4298 + "18`\n")
+        resolved = self.resolve()
+        self.assertEqual((resolved.problems, resolved.value(key)), ([], 18))
 
 
 class TestStatusEveryBadKey(StatusSettingsCase):
