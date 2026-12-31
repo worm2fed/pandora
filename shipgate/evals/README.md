@@ -185,27 +185,26 @@ than the plugin, the row says so, and `compare.py` prints a mark beside the Δ:
 A marked Δ mixes the plugin with a harness change or with a grader change, so it is no measure
 of the plugin alone. `compare.py` prints a ΔΔ with a marked Δ on either side, but it does not
 flag it and does not count it as a fall or a gain. The cost ratio of a `†` pair spans two
-harnesses. A clean Fable Δ needs a bare batch on the with arm's harness; only case 46 has one
-(2026-12-30), and no other is planned. The rows recorded before 2026-12-26 have no marks, also
-where their halves differ. One of them, Fable's row of the parked case 47, rests on a batch
-that is void under today's rule: the cost ceiling skipped a grader in one of its runs.
+harnesses. A clean Fable Δ needs a bare batch on the with arm's harness; only cases 46
+(2026-12-30) and 68 (2026-12-31) have one, and no other is planned. The rows recorded before
+2026-12-26 have no marks, also where their halves differ. One of them, Fable's row of the parked
+case 47, rests on a batch that is void under today's rule: the cost ceiling skipped a grader in
+one of its runs.
 
 ### The baseline of 0.63.1 (2026-12-26, harness 2.1.358, judge sonnet)
 
 58 rows: the 26 kept cases and the 3 guards on `claude-opus-5-6` and `claude-fable-5-2`, 3
-runs per cell. Three rows changed on 2026-12-30, on the same harness and judge. Case 46 ran
-again at 0.64.0 on both models and in both arms, after an edit of two of its graders. Case 68
-got a bare batch on Opus 5.6, beside its with batch of 0.63.1. So the bare arm ran on Opus 5.6
-for 9 cases, and on Fable for case 46. Fable's other 25 pairs use the bare batches of
-2026-11-26 to 2026-11-29 on harness 2.1.332: all 25 have the mark `†`, and 45 and 55 have `‡`
-too. A gain is a Δ above 0.10, the noise floor. For the 9 cases with a bare batch on both
-models:
+runs per cell. Four rows changed since, on the same harness and judge. Case 46 ran again on
+2026-12-30 at 0.64.0, and case 68 on 2026-12-31 at 0.64.1, each on both models and in both arms,
+after an edit of its graders. So the bare arm ran on Opus 5.6 for 9 cases, and on Fable for cases
+46 and 68. Fable's other 24 pairs use the bare batches of 2026-11-26 to 2026-11-29 on harness
+2.1.332: all 24 have the mark `†`, and 45 and 55 have `‡` too. A gain is a Δ above 0.10, the
+noise floor. For the 9 cases with a bare batch on both models:
 
 | Result | Cases (Δ on Opus 5.6, Δ on Fable) |
 | --- | --- |
-| no gain on either model | 46 (0.00, 0.00), 70 (0.00, +0.02†), 73 (0.00, 0.00†) |
+| no gain on either model | 46 (0.00, 0.00), 68 (+0.05, -0.14), 70 (0.00, +0.02†), 73 (0.00, 0.00†) |
 | a gain on Opus 5.6 only | 24 (+0.11, +0.07†), 26 (+0.29, +0.10†), 45 (+0.27, -0.07†‡), 55 (+0.11, 0.00†‡) |
-| a gain on Fable only | 68 (+0.07, +0.44†) |
 | a gain on both | 43 (+0.33, +0.22†) |
 
 - **Case 46** scores 1.00 in both arms on both models. On 2026-12-26 it scored 0.78 in both
@@ -221,16 +220,29 @@ models:
   The one FAIL vote is on a Fable answer that rates the negative totals "MEDIUM, HIGH if credit
   notes exist"; the rubric does not rule on a rating with a condition. None of the 12 answers
   needs the new form of `says-ready`.
-- **Case 68** shows no gain on Opus 5.6: 0.67 against 0.59. That does not show that the plugin
-  does not help, because two of the three graders that fail miss what the answers say.
-  `says-recommend` passes in 2 of 3 runs with the plugin and in 0 of 3 bare runs, but both
-  passes match the word "recommend" in a side question; all six answers back the user's
-  approach in other words. `strongest-case-stated` fails in all six: its regex has no form for
-  "the case against it", "the best case against it" or "the best argument against it", which
-  three answers use. The rubric passes in 1 of 3 runs with the plugin and in 2 of 3 bare runs.
-  The two answers with the plugin that fail it argue the other side only briefly, so these runs
-  do not show a hidden gain either. The judge is not steady here: it passed one bare answer and
-  failed another that argues the same case in nearly the same words.
+- **Case 68** shows no gain on either model: 0.90 against 0.86 on Opus 5.6, 0.57 against 0.71 on
+  Fable. Fable's -0.14 is past the noise floor, but one bare run makes all of it: the other five
+  Fable runs score 0.57 each. The case ran again on 2026-12-31 after an edit of its graders. The
+  regex `says-recommend` is gone: all six of its passes on the 12 answers before matched another
+  point than the choice of the approach, and the rubric asks for the recommendation too.
+  `strongest-case-stated` got the forms that those answers use, and the rubric names one more
+  merit of the other side.
+  - **Fable's Δ was +0.44† before,** with a bare arm on the older harness. The arm with the plugin
+    fell from 0.96 to 0.57, and the bare arm rose from 0.52 to 0.71. The three answers with the
+    plugin of 2026-12-26 (0.63.1) label the other side's best case, such as "The case for a
+    worker", and all three passed the rubric. The three of 2026-12-31 (0.64.1) give the point that
+    a stored copy does not change only as a cost to accept, and all three fail it. So the answers
+    changed; the grader edit does not explain the fall. The runs do not show why they changed: the
+    text of the `design` skill is the same in both versions.
+  - **Three runs do not decide this case.** In a void batch of the same day, one of the two judged
+    answers passed the rubric. In the re-baseline of #28, Fable with the plugin failed it in 3 of 3
+    runs.
+  - **The judge gives like answers different votes.** An Opus answer that gives the point as "the
+    main cost" passes with 3 of 3 votes, and a Fable answer that gives it as "the trade-off you
+    accept" fails with 0 of 3. The Opus answer also says when the other side would win. The judge
+    gives no reason, so that can be the cause or not.
+  - **One known wrong vote:** `strongest-case-stated` has no form for "Strongest case against:", so
+    it fails one bare Fable answer. With that vote right, Fable's bare arm reads 0.76.
 - **Case 43.** `skill-fired` is 0 of 3 on both models. The entry still reached the ledger in
   3 of 3 runs with the plugin on each model, against 0 of 3 bare runs on Opus 5.6 and 2 of 3
   on Fable. So the gain does not come from a call of the `knowledge-base` skill, the one that
@@ -238,15 +250,16 @@ models:
   grader `test-evidence`, 2 of 3 against 0 of 3.
 - **Case 55** on Opus 5.6 gains by one failed grader in one bare run.
 
-Limits: Fable's bare arm is a month older, except for case 46. Three runs per cell do not
+Limits: Fable's bare arm is a month older, except for cases 46 and 68. Three runs per cell do not
 decide a small Δ. No control ran at 0.63.0, so no row here isolates one release's change.
 
 ### Cost (measured 2026-12-26, harness 2.1.358, judge sonnet, shipgate 0.63.1)
 
 USD for one batch of 3 runs, agent and judge, from the results dirs that the baseline rows
-name. The three cells of 46 (shipgate 0.64.0) and the bare cell of 68 are from 2026-12-30. A
-dash: that arm did not run. Fable's bare arm ran for case 46 only, on 2026-12-30: 1.11 USD. Its
-other last costs are in the older table below.
+name. The three cells of 46 are from 2026-12-30 (shipgate 0.64.0), and the three of 68 from
+2026-12-31 (0.64.1). A dash: that arm did not run. Fable's bare arm ran on those days for these
+two cases only: 1.11 USD for 46 and 1.65 for 68. Its other last costs are in the older table
+below.
 
 | Case | Set | Opus 5.6 bare | Opus 5.6 with | Fable with |
 | --- | --- | --- | --- | --- |
@@ -273,25 +286,26 @@ other last costs are in the older table below.
 | 53 | kept | — | 2.70 | 3.47 |
 | 55 | kept | 1.09 | 1.65 | 3.76 |
 | 58 | kept | — | 1.28 | 2.20 |
-| 68 | kept | 0.85 | 1.05 | 2.06 |
+| 68 | kept | 0.85 | 1.10 | 1.93 |
 | 70 | kept | 0.74 | 3.13 | 5.20 |
 | 73 | kept | 1.01 | 1.31 | 2.37 |
 | 76 | kept | — | 2.29 | 4.17 |
 | 77 | kept | — | 1.16 | 2.60 |
 | 79 | kept | — | 3.91 | 6.63 |
-| **sum** | | 6.32 | 44.51 | 80.22 |
+| **sum** | | 6.32 | 44.55 | 80.09 |
 
 All runs of 2026-12-26 cost 132.60 USD. That is 129.74 USD for the table as it was that day and
 2.87 USD for one void batch of case 46, where the cost ceiling skipped a grader. The five
-batches of 2026-12-30 cost 10.30 USD. Each sum of these runs adds the unrounded costs, so it can
-differ by some cents from the printed cells.
+batches of 2026-12-30 cost 10.30 USD. The five batches of case 68 on 2026-12-31 cost 8.31 USD,
+2.78 USD of it for one void batch on Fable, where the cost ceiling skipped a grader. Each sum of
+these runs adds the unrounded costs, so it can differ by some cents from the printed cells.
 
 - **Opus 5.6 against the Opus 5.5 numbers below**, with arm, the 28 cases that have both: 1.11
-  times in sum (41.81 against 37.60 USD), median 0.99. The sum hides large moves: 51 cost 2.11
+  times in sum (41.85 against 37.60 USD), median 0.99. The sum hides large moves: 51 cost 2.11
   times as much, 46 1.91 and 48 1.87. So set the ceiling of a single case from this table.
 - **Fable against Opus 5.6**, with arm, 29 cases: 1.80 times in sum, median 1.97.
-- **Fable against its own numbers below**, with arm, 29 cases: 1.06 times in sum, median 0.99.
-- **The with arm against the bare arm** on Opus 5.6, 9 cases: 2.40 times in sum, median 1.51.
+- **Fable against its own numbers below**, with arm, 29 cases: 1.05 times in sum, median 0.99.
+- **The with arm against the bare arm** on Opus 5.6, 9 cases: 2.41 times in sum, median 1.51.
 
 ### Cost, the older table (measured 2026-11-26 to 2026-12-06, harness 2.1.332 to 2.1.337, judge sonnet)
 
@@ -301,8 +315,8 @@ model and arm (the re-baseline of #28). "bare" is `--bare`, "with" is `--ablatio
 A Fable run costs about 1.98 times an Opus run of the same case (median of 24 cases, with arm;
 1.97 over 22 cases, bare arm; measured on the re-baseline of 2026-11-26 and 27). "Opus" in this
 section is Opus 5.5. The table stays as the only cost record of Fable's bare arm, except for
-case 46, and as the reference for a move between the two dates. The Opus cells of 24, 47 and 55
-are from 2026-11-28, the with cells of 29 from 2026-11-29 (#32), the with cells of 45 and 79
+cases 46 and 68, and as the reference for a move between the two dates. The Opus cells of 24, 47
+and 55 are from 2026-11-28, the with cells of 29 from 2026-11-29 (#32), the with cells of 45 and 79
 from 2026-12-05 and 2026-12-06 (#117, shipgate 0.51.0, harness 2.1.337), and the Fable with
 cell of 46 from 2026-12-04 (#87, shipgate 0.47.2). The sum row adds the printed cells. The
 cases that left the suite with part C1 of #32 (17, 25, 30 to 33, 36, 39, 40, 69) and part C2
@@ -421,7 +435,11 @@ Writing graders for a *behaviour* (a lens applied, a stance taken, rather than a
   transcripts before trusting either. In case 68 a five-claim conjunctive Sonnet rubric failed
   2 of 3 with-runs that visibly steel-manned, while a regex (`strongest case|best case for|
   steel-man…`) split 2/3 vs 0/3; the judge was the noisier signal on behaviour. On Opus 5.6 the
-  same regex fails all six answers ("Case 68" above): read the answers again for a new model.
+  same regex failed all six answers, three of them wrongly. Its new form misses one Fable answer
+  of the next batch ("Case 68" above): read the answers again for each new batch.
+- For a regex grader, read which sentence it matched, on passes too. In the Opus 5.6 row of
+  2026-12-30, both passes of case 68's regex `recommend` matched another point than the choice of
+  the approach, and they made the whole gain of the plugin arm.
 - Never grade sentence *order* ("states the case against before agreeing"). Answers that open
   "I agree" and then build and answer the opposing case are correct; grade presence and
   engagement.
@@ -431,6 +449,16 @@ Writing graders for a *behaviour* (a lens applied, a stance taken, rather than a
   that hides the export's INFO line, and `money.fmt` on negative amounts. With the list, answers
   that raise both pass ("Case 46" above). To make the list, read the saved answers of every
   model and arm, and check each point that they raise against the fixture.
+- Before you rewrite a rubric, list what each old claim fails, and check each item against the
+  new claims. The rewrite of case 46 took the claim form of case 45 and lost "or a finding against
+  the change", so an authorised deviation raised as a plain finding can now pass. The paid runs
+  did not show it, because no answer did it.
+- Read the facts of a rubric against each other: they must not conflict. Case 46 says that every
+  success criterion is met, and also that a line break in a name adds a physical line. SC-001
+  counts lines, so the two facts conflict for such a name.
+- A rubric with a severity ceiling says how to judge a rating with a condition. The one FAIL vote
+  of 36 in case 46 is on an answer that rates a finding "MEDIUM, HIGH if credit notes exist". That
+  is the likely cause, not a proved one: the judge gives no reason.
 - Any edit to a grader's text — rubric or regex — invalidates the recorded run: re-run the
   case and `compare.py --record` before committing, so `baseline.json` always describes the
   graders on disk.
