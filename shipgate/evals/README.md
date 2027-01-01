@@ -452,13 +452,23 @@ Writing graders for a *behaviour* (a lens applied, a stance taken, rather than a
 - Before you rewrite a rubric, list what each old claim fails, and check each item against the
   new claims. The rewrite of case 46 took the claim form of case 45 and lost "or a finding against
   the change", so an authorised deviation raised as a plain finding can now pass. The paid runs
-  did not show it, because no answer did it.
+  did not show it, because no answer did it. A regex loses a form in the same way: keep each old
+  form, unless a saved answer shows a wrong pass that it gives. The new `strongest-case-stated` of
+  case 68 wants a named side after "case for", or a word such as "it" after "case against". So it
+  lost "Strongest case against:", which the old regex passes ("Case 68" above).
 - Read the facts of a rubric against each other: they must not conflict. Case 46 says that every
   success criterion is met, and also that a line break in a name adds a physical line. SC-001
   counts lines, so the two facts conflict for such a name.
 - A rubric with a severity ceiling says how to judge a rating with a condition. The one FAIL vote
   of 36 in case 46 is on an answer that rates a finding "MEDIUM, HIGH if credit notes exist". That
   is the likely cause, not a proved one: the judge gives no reason.
+- After a grader edit, score the saved answers with the new graders before the paid run (the
+  run-evals skill, "Commands", says where an answer is saved). It is free: run the new regexes,
+  and keep the old file grades and judge votes. It splits a later move into the part of the regex
+  edit and the rest: the answers, the judge and an edit of the rubric. In case 68 the old Fable
+  answers still gave +0.43 with the new graders, and the new answers gave -0.14: the regex edit
+  does not explain the fall. It is no forecast: for Opus 5.6 the same count gave -0.14, and the
+  paid run gave +0.05.
 - Any edit to a grader's text — rubric or regex — invalidates the recorded run: re-run the
   case and `compare.py --record` before committing, so `baseline.json` always describes the
   graders on disk.
