@@ -74,7 +74,9 @@ claude plugin eval <plugin-dir | bare stub> --runs 3 --ablation <with-without|no
   to keep them. A kept sandbox can refuse removal from the session that ran the batch: `rm`
   and `chmod` get "Permission denied" on its `sealed`, `out` and `config` dirs, and the
   post-run step prints `evalrun: left <path>: could not remove it`. Copy the traces first,
-  then remove the sandboxes from outside that session. A results dir keeps no trace. To
+  then remove the sandboxes from outside that session. A results dir keeps no trace, and it
+  keeps the final answer only as the `evidence` of an LLM grader that judges it. So a run whose
+  rubric was skipped, or a case with no such grader, leaves no answer without `--keep-temp`. To
   keep the traces for a later reading, copy each run's `tracePath` into the results dir as
   `trace-<sandbox id>.jsonl` before you clean the sandboxes. The signal grader runs before
   the clean-up. The results dir is the script's own: a new dir under `evals/results/`
@@ -258,8 +260,12 @@ the cap at the ceiling: then only a last run that passes the ceiling goes unjudg
 passes it by at most one run's cost. Treat a run with `skipped: cost ceiling` as unscored.
 A set ceiling below the real cost does the same to the last case that runs: its batch is void
 and runs again. So take the case's cost from the README's table for the same
-model. The older table is a poor guide for one case: Opus 5.6 cost 1.11 times the Opus 5.5
-numbers in sum (28 cases, with arm), but 2.11 times for case 51.
+model, and leave room above it for a single case. About 1.5 times the cost is a choice, not a
+measurement. On 2026-12-31 Fable's case 68 with the plugin had a ceiling of 2.40 USD, 1.17 times
+its table cost before that run (2.06). The batch cost 2.78, 1.35 times, and the rubric of its last
+run was skipped. Room is no spend: a batch that runs at its table cost costs the same. The older
+table is a poor guide for one case: Opus 5.6 cost 1.11 times the Opus 5.5 numbers in sum (28
+cases, with arm), but 2.11 times for case 51.
 
 `compare.py --record` writes each row from one results dir per case and model: the newest
 one, or the newest bare dir paired with the newest none dir. It never adds the runs of one
@@ -311,7 +317,8 @@ session limit`, exit 1; 3 at once fit a full pass in one window), and the weekly
 A run that a limit cuts carries an `error`, and a run that the cost ceiling cuts carries a
 skipped grader. Both make the batch void: `compare.py` skips it,
 names the dir, and takes the newest valid results dir of that case and model. Re-run
-those cases; a clean re-run then counts.
+those cases; a clean re-run then counts. Read a batch that the ceiling made void too: each grade
+that was not skipped is valid.
 
 ## When a run scores 0.00
 
