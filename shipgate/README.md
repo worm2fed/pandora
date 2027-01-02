@@ -214,7 +214,7 @@ What the sections configure:
 - `workspace` — the first phase: get onto the right branch (`<type>/<issue-id>-<slug>`) off a clean base before any work; never builds on the wrong checkout — and never on an umbrella repo.
 - `route-and-map` — recalls from the knowledge base, pulls the risk signals and emits an impact map whose primary home quotes the repo's CLAUDE.md rule. Also answers a standalone "what does this change affect?".
 - `clarify` — the Clarify gate: coverage scan, prioritized questions, writes the PRD (FR-###/SC-###).
-- `design` — parallel architects → recommendation → ADR(s) + worklog (Design + Build Plan).
+- `design` — parallel architects → recommendation → your answer (in `ask` mode) → ADR(s) + worklog (Design + Build Plan).
 - `implement` — reuse-first execution, breaking-change discipline, per-task `verify`.
 - `review` — parallel reviewers report everything scored (coverage over self-filtering); a separate orchestrator pass filters at ≥80 confidence. At least one reviewer runs at every size of diff. A canon lens loads the config's style skills when it names any. A shape lens reviews type design, ownership, placement, duplicates and abstractions when the diff has type surface, as its own reviewer. Plus CLAUDE.md compliance, acceptance-criteria check, final `verify`. Also answers a standalone "rank the changed files by risk", and the re-review after a round of fixes ("I've addressed F1 and F2 — good to push?"), scoped to the fix diff.
 - `verify` _(cross-cutting)_ — no "done" without fresh command evidence. A UI task (the `ui.globs` setting) also needs a registered screenshot at each width of `ui.widths`, read by the one who took it, or a recorded reason why none could be taken (ADR 0031).

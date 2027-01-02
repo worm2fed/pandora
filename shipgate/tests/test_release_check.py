@@ -884,7 +884,10 @@ class TestTheTexts(unittest.TestCase):
     def test_one_case_file_is_kept_and_it_loads(self):
         [path] = (SKILL / "cases").glob("*.py")
         self.assertRegex(path.name, r"^v\d+_\d+_\d+\.py$")
-        self.assertTrue(callable(load(SKILL / "scripts" / "_lib.py").load_cases(path).run))
+        scripts = SKILL / "scripts"
+        # As when a script runs: a case file with a live case imports `Case` from `live`.
+        with mock.patch.object(sys, "path", [str(scripts), *sys.path]):
+            self.assertTrue(callable(load(scripts / "_lib.py").load_cases(path).run))
 
 
 if __name__ == "__main__":

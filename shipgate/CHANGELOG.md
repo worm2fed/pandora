@@ -4,6 +4,22 @@ What changed in the **shipgate** plugin, newest first. Each entry links its issu
 decision, its ADR: the story of the change is there. The long form of the entries up to 0.63.0 is in
 [the changelog as of 0.63.0][old].
 
+## 0.64.2 — 2027-01-02
+
+In `ask` mode, the `design` skill writes no file before you answer its question. [#187]
+
+**Upgrade**
+- With no question tool, as in a `claude -p` run or a scheduled run, `design` in `ask` mode ends
+  with its question and leaves no worklog. For an unattended design, set `autonomy: executive`.
+
+**Changed**
+- An approach that you name in the request is not your answer, even when `design` agrees with it.
+  You get the question first. The ADRs and the worklog follow your answer.
+
+**Fixed**
+- `design` could write the worklog and an ADR before its question. The handoff then named the
+  build as the next step, for a design that you had not agreed.
+
 ## 0.64.1 — 2026-12-31
 
 A `shipgate.md` with odd lines no longer slows a session start or stops it. [#182]
@@ -1788,6 +1804,7 @@ you. Includes 0.3.0, 0.4.0, 0.4.1, 0.5.0 and 0.6.0, which have no tag. [commit b
 [#167]: https://github.com/worm2fed/pandora/issues/167
 [#173]: https://github.com/worm2fed/pandora/issues/173
 [#182]: https://github.com/worm2fed/pandora/issues/182
+[#187]: https://github.com/worm2fed/pandora/issues/187
 [commit 0046787]: https://github.com/worm2fed/pandora/commit/0046787eccbe54ae3f010341e24cfda94d7f7647
 [commit 18219f2]: https://github.com/worm2fed/pandora/commit/18219f241a74e64bcd8610662c7daebbbe60c40e
 [commit 1f54e8e]: https://github.com/worm2fed/pandora/commit/1f54e8e81a4715b1504f872302183bc51632da2e
