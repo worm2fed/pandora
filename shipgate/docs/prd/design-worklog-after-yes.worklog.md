@@ -468,6 +468,10 @@ Tests come first. Each proving run is one foreground call in the main session.
 - [x] T006 — The free proving runs — file(s): none — done when: the whole suite passes in the slices that the root `CLAUDE.md` gives; `test_prose.py`, `test_changelog.py` and `test_release_check.py` pass on `/usr/bin/python3` too; each planted defect makes a pin fail (drop E2, move E2 below **Executive mode**, drop "even when you agree with it", drop E3, drop the `ask` sentence of E4, restore the old callout); the grep of the diff for private names finds 0 hits. **Then stop: "ready for evals". Send the lead the worktree and the plan. No verdict yet, and no edit under `shipgate/` while the batches run**
 - [x] T007 — The paid batches, run by the lead — file(s): `shipgate/docs/prd/design-worklog-after-yes.worklog.md` — done when: `summarize.py` and `compare.py` (no `--record`) have read each results dir in this session, the table of counts, scores and costs is in this file, and each fall is handled as **On a fall** says
 
+## Fix
+
+- [x] T008 — The end of a live session has a limit — file(s): `.claude/skills/release-check/scripts/live.py`, `.claude/skills/release-check/cases/v0_64_2.py`, `shipgate/tests/test_release_check.py` — done when: a session that never stops printing, one that ignores SIGTERM and one that does both end in bounded time; a process that stays gives a void entry; the driver writes its result file after such a session and starts the next one; `test_release_check.py` passes on both Pythons
+
 L5 is no task. It runs on the PR head, after the verdict, and a `task-done` there would end the go.
 
 ## Traceability
@@ -523,6 +527,46 @@ L5 is no task. It runs on the PR head, after the verdict, and a `task-done` ther
   fake sessions. The orchestrator did the re-review of the fixes alone, because they touch one test class and
   one case file.
 
+- 2027-01-02 — T008: the first paid run of L5 did not finish. See **The live run that hung**.
+
+## The live run that hung
+
+**What happened.** The session on Opus 5.6 opened the dialog with the question about the approach, and had written
+nothing. Then the driver did not return for more than 7 hours. It wrote no result file, and the second
+session did not start.
+
+**The cause.** `Session.end()` in `live.py` sent SIGTERM, waited 5 s without a read of the terminal, sent
+SIGKILL, and then waited with no limit. A process that leaves output unread stays in its exit
+while another process holds the same terminal open. No signal ends it then. The code is as old as the
+release check (`996aa0b`). L1 to L4 end after a finished turn. L5 is the first case that ends a
+session at an open dialog: the session still prints.
+
+The real run shows the same signs: a driver in `waitpid`, and no child in `pgrep -P`. The state of its process
+was not captured.
+
+**The reproduction**, with fake children under a pty and no paid session:
+
+| The session | Output unread | A second process on the terminal | It is gone after SIGTERM or SIGKILL |
+| --- | --- | --- | --- |
+| one process, silent or printing | no | no | at once |
+| one process, 300 bytes or endless output | yes | no | after 0.6 s |
+| with a child that holds the terminal | no | yes | at once |
+| with a child that holds the terminal, also a silent one | yes | yes | not while that child lives: `ps` says `E`, and `pgrep -P` does not list it |
+
+In the last row, a read of the output ends it at once, and so does a close of the pty. In small trials it also
+ends when the child goes, 2.7 s later. In one run of the whole driver it did not: the child had
+tried to end and was in the same state, and both stayed for almost 7 minutes, until the driver was stopped.
+What decides between the two is not shown. The real `end()` was
+still blocked after 75 s on a session that ignores SIGTERM. Which process of the real session held the
+terminal is not shown.
+
+**The fix.** `end()` reads what the session still prints while it waits, closes the pty, and gives each of its
+three waits 5 s. It sends Ctrl-C only when the terminal takes input. When the process is still there, or when
+`end()` itself breaks off, the entry says so, and the run stops with its result file.
+L5 reads the journal at the dialog too, because a session can go on for some seconds after the driver closes the dialog.
+
+**Why it slipped through.** The fake session of the tests ended as soon as it got Ctrl-C, and it had no child.
+
 ## Follow-ups (not built, no issue filed)
 
 - When the session agrees with the named approach, it can ask the open questions only, and not ask for the
@@ -535,6 +579,7 @@ L5 is no task. It runs on the PR head, after the verdict, and a `task-done` ther
 - In epic mode, no text says that a design is queued only after the answer.
 - `alternatives-considered` of case 51 passes on the template's heading "Rejected findings".
 - `strongest-case-stated` of case 68 misses "strongest case against:", with a colon.
+- SIGTERM to the live driver writes no entry for the session that runs.
 
 ## Review round 1
 
@@ -560,3 +605,17 @@ runs tested it.
 - `skills/design/SKILL.md:32` (LOW 55): The callout has no `ask` condition of its own. Lines 80 and 208 hold the event back, and 0 of 15 runs wrote early.
 - `skills/design/SKILL.md:84` (LOW 35): "End the turn" stands before the lenses. The base had the same order, and the answers name the one-way door.
 - `shipgate/tests/test_release_check.py:889` (LOW 10): The test leaves three modules loaded. No test imports another module with one of these names.
+
+## Review round 3
+
+Round 2 was the built-in security review of the first commit, with no finding. This round is one reviewer on the
+fix of the live driver (T008). No BLOCKER, no HIGH, no MEDIUM, 8 LOW. Eight planted defects fail a test.
+
+- F13 LOW `release-check/scripts/live.py:209` — Ctrl-C could block when the session leaves about 1,000 bytes of input unread: fixed, `end()` looks first.
+- F14 LOW `release-check/scripts/live.py:448` — An error in `end()` lost the entry of a paid session: fixed, the entry says it.
+- F15 LOW `release-check/scripts/live.py:508` — SIGTERM to the driver writes no entry for the session that runs: deferred, a follow-up, and it was so before.
+- F16 LOW `skills/release-check/SKILL.md:123` — The list of void reasons did not name the new one: fixed.
+- F17 LOW `tests/test_release_check.py:748` — The test did not meet the hang: fixed, its session always leaves output unread.
+- F18 LOW `tests/test_release_check.py:795` — The third wait had no test: fixed.
+- F19 LOW `release-check/scripts/live.py:529` — A failed session whose process stays did not stop the run: fixed.
+- F20 LOW `prd/design-worklog-after-yes.worklog.md:?` — Two sentences on the cause said more than was shown: fixed.

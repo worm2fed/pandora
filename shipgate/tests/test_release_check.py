@@ -598,7 +598,7 @@ class TestTheResultLine(ReleaseCheckCase):
 FAKE_SESSION = r'''#!/usr/bin/env python3
 """A `claude` that costs nothing: the start dialog, one flow of shipgate with its real journal
 and recorder, and the dialog keys. FAKE_MODE picks what goes wrong."""
-import json, os, subprocess, sys, termios, tty
+import json, os, signal, subprocess, sys, termios, time, tty
 args, mode = sys.argv[1:], os.environ.get("FAKE_MODE", "good")
 if args[:2] == ["auth", "status"]:
     print(json.dumps({"loggedIn": mode != "logged-out"}))
@@ -700,8 +700,109 @@ elif mode != "silent":
         names = ["a.txt", "b.txt", "c.txt"] if os.path.exists("a.txt") else ["orders tests"]
         for name in names: bash(f"git add {name} && git commit -qm x")
 turn_end()
+if mode == "stays":
+    # It prints on, ignores SIGTERM, and a second process holds the terminal.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    subprocess.Popen([sys.executable, "-c", "import signal, time\nfor s in (1, 2, 15): "
+                      "signal.signal(s, signal.SIG_IGN)\ntime.sleep(40)"])
+    while True: os.write(1, b"x" * 80); time.sleep(0.002)
 while "\x03" not in keys(): pass
 '''
+
+
+END_ONE_SESSION = r'''
+import os, pty, select, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import live
+session = live.Session(None, "a-model", Path(sys.argv[2]), {}, 0.1)
+session.pid, fd = pty.fork()
+if session.pid == 0:
+    os.execv(sys.executable, [sys.executable, "-c", sys.argv[3]])
+session.screen = live.two_turn.Screen(fd, sys.argv[2] + "/screen.txt")
+session.until(lambda: "ready" in session.screen.text, 10)
+while sys.argv[4:] and select.select([], [fd], [], 0.2)[1]:
+    os.write(fd, b"a")  # fill the input that the session does not read
+print(session.end())
+'''
+# `HOLD` is a second process on the same terminal, as a session's own child is. It lives longer than the
+# limit of the test, because a wait with no limit can return when it goes.
+SESSION_HEAD = "import os, signal, subprocess, sys, time, tty\ntty.setraw(0)\n"
+HOLD = ("subprocess.Popen([sys.executable, '-c', 'import signal, time\\nfor s in (1, 2, 15): "
+        "signal.signal(s, signal.SIG_IGN)\\ntime.sleep(40)'])\n")
+IGNORE_TERM = "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+PRINT = "os.write(1, b'ready')\nwhile True: os.write(1, b'x' * 4096)\n"
+QUIET = "os.write(1, b'ready')\nwhile True: time.sleep(0.05)\n"
+
+
+class TestTheEndOfASession(unittest.TestCase):
+    """`Session.end()` returns in bounded time. A process that leaves output unread on a terminal that a
+    second process holds open stays in its exit: no signal ends it, and a wait for it has no end."""
+
+    def end(self, *parts, full=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run([sys.executable, "-c", END_ONE_SESSION, str(LIVE.parent), tmp, "".join((SESSION_HEAD, *parts)), *full],
+                                  capture_output=True, text=True, timeout=35)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "True"), done.stderr)
+
+    def test_a_session_that_never_stops_printing(self):
+        self.end(HOLD, PRINT)
+
+    def test_a_session_that_ignores_sigterm(self):
+        self.end(IGNORE_TERM, QUIET)
+
+    def test_a_session_that_reads_no_input(self):
+        self.end(QUIET, full=("full",))
+
+    def test_a_session_that_ignores_sigterm_and_never_stops_printing(self):
+        self.end(HOLD, IGNORE_TERM, PRINT)
+
+    def test_a_session_that_has_exited(self):
+        self.end("os.write(1, b'ready')\n")
+
+    def test_a_process_that_stays_gives_a_void_entry(self):
+        live = load(LIVE)
+        case = live.Case("a case", lambda session: (Path(), "a prompt"), lambda session, question: [question],
+                         lambda session, questions: {"a_check": True})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+                live.Session, start=mock.DEFAULT, next_question=mock.DEFAULT, wait=mock.DEFAULT, end=mock.DEFAULT,
+                other_copy=mock.DEFAULT) as session:
+            session["next_question"].return_value = {"header": "Commit", "options": []}
+            session["other_copy"].return_value = ""
+            session["end"].return_value = False
+            entry = live.play("L1", case, mock.Mock(), "a-model", Path(tmp) / "one", {}, 0.1)
+            session["end"].side_effect = OSError("no space")
+            broken = live.play("L1", case, mock.Mock(), "a-model", Path(tmp) / "two", {}, 0.1)
+        self.assertEqual((entry["state"], entry["checks"], entry["ended"]), ("void", {}, False))
+        self.assertIn("did not end", entry["why"])
+        self.assertEqual((broken["state"], broken["ended"]), ("void", False))
+        self.assertIn("its end broke off: OSError: no space", broken["why"])
+
+    def end_with(self, waitpid):
+        """(what `end()` returns, the signals) for a process whose state WAITPID tells."""
+        live = load(LIVE)
+        session = live.Session(None, "a-model", Path(), {}, 0.1)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, slave)
+        session.pid, session.screen = 1, mock.Mock(fd=master)
+        with mock.patch.object(live.os, "waitpid", side_effect=lambda *_: waitpid(master)), \
+                mock.patch.object(live.os, "kill") as kill, mock.patch.object(live, "END_SECONDS", 0.2):
+            return session.end(), [call.args[1].name for call in kill.call_args_list]
+
+    def test_the_wait_for_a_process_that_stays_is_bounded(self):
+        self.assertEqual(self.end_with(lambda master: (0, 0)), (False, ["SIGTERM", "SIGKILL"]))
+
+    def test_a_process_that_goes_when_the_pty_closes_has_ended(self):
+        def waitpid(master):
+            try:
+                os.fstat(master)
+            except OSError:
+                return 1, 0
+            return 0, 0
+        self.assertEqual(self.end_with(waitpid), (True, ["SIGTERM", "SIGKILL"]))
+
+    def test_a_process_that_somebody_else_waited_for_has_ended(self):
+        self.assertEqual(self.end_with(mock.Mock(side_effect=ChildProcessError)), (True, ["SIGTERM"]))
 
 
 class TestTheLiveHalf(unittest.TestCase):
@@ -722,6 +823,8 @@ class TestTheLiveHalf(unittest.TestCase):
         "dies": (("L1", "L3"), {"FAKE_MODE": "dies"}, ()),
         "other-model": (("L1",), {"FAKE_MODE": "other-model"}, ()),
         "logged-out": (("L1",), {"FAKE_MODE": "logged-out"}, ()),
+        "stays": (("L1", "L1"), {"FAKE_MODE": "stays"}, ()),
+        "early-stays": (("R2", "L1"), {"FAKE_MODE": "early"}, ("--cases", "{cases}")),
     }
 
     @classmethod
@@ -744,7 +847,10 @@ class TestTheLiveHalf(unittest.TestCase):
             sessions = [word for case in cases for word in ("--session", f"{case}@claude-opus-5-6")]
             cases_file = box.case_file(
                 "from live import CASES, Case\n_l1 = CASES['L1']\n"
-                "LIVE = {'R1': Case('broken', _l1.fixture, _l1.drive, lambda session, questions: {}['gone'])}\n"
+                "def _stays(session, question):\n"
+                "    end = session.end\n    session.end = lambda: end() and False\n    return [question]\n"
+                "LIVE = {'R1': Case('broken', _l1.fixture, _l1.drive, lambda session, questions: {}['gone']),\n"
+                "        'R2': Case('its process stays', _l1.fixture, _stays, _l1.checks)}\n"
                 "def run(rc): return []\n")
             more = [word.format(old=box.old, cases=cases_file) for word in more]
             return box.script(LIVE, "run", "--new", box.new, "--config-dir", box.tmp / "config", "--work", box.tmp / "work",
@@ -761,6 +867,15 @@ class TestTheLiveHalf(unittest.TestCase):
     def starts(self, name):
         path = self.boxes[name].tmp / "starts"
         return path.read_text().splitlines() if path.exists() else []
+
+    def test_a_session_that_does_not_stop_gets_its_entry_and_the_next_one_runs(self):
+        sessions = self.sessions("stays", 0)
+        self.assertEqual([(s["case"], s["state"], s["ended"]) for s in sessions], [("L1", "pass", True)] * 2)
+        self.assertLess(max(s["seconds"] for s in sessions), 35, "it waited for the second process of the terminal, which lives 40 s")
+
+    def test_a_process_that_did_not_end_stops_the_run_also_after_a_failure(self):
+        self.assertEqual([(s["case"], s["state"], s["ended"]) for s in self.sessions("early-stays", 2)], [("R2", "fail", False)])
+        self.assertIn("stopped by a session that did not end, not run: L1", self.runs["early-stays"].stdout)
 
     def test_the_four_cases_pass_on_a_session_that_follows_the_flow(self):
         sessions = self.sessions("good", 0) + self.sessions("good-2", 0)

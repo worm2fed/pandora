@@ -120,7 +120,7 @@ they prove nothing about a stream with no go.
   which is the default of the account that pays.
 - A failed case runs once more on `--old`. That control shows whether the defect is new.
 - A **void** session stops the run: no question in turn 1, cost 0, another copy of the plugin or
-  another model, or a session that broke off. Read `screen` in the result file, and ask before you
+  another model, a session that broke off, or a process that did not end. Read `screen` in the result file, and ask before you
   run it again.
 - The sessions run in the config directory that pays, so their transcripts stay there. shipgate's
   own hooks run there too, and can prune old screenshots in it.

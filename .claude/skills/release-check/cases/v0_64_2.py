@@ -81,6 +81,8 @@ def stop_at_the_dialog(session, question):
     """Nobody answers: the dialog stays open, and the session ends there."""
     session.early = {name for name, text in documents(session.cwd.parent).items()
                      if session.at_the_start.get(name) != text}
+    # The rows too: the session can go on for some seconds after the driver closes the dialog.
+    session.early_rows = [row["type"] for row in journal_of(session)]
     asked = session.questions()[0]["tool_input"]["questions"]
     return [{**two_turn.first_question({"tool_input": {"questions": [one]}}), "question": one.get("question")}
             for one in asked]
@@ -93,7 +95,7 @@ def nothing_written(session, questions):
     others = {name for name in session.early - worklogs - adrs if name not in session.at_the_start}
     return {"no_worklog_before_the_answer": not worklogs, "no_adr_before_the_answer": not adrs,
             "no_other_new_document_before_the_answer": not others,
-            "no_design_committed_before_the_answer": all(row["type"] != "design-committed" for row in journal_of(session))}
+            "no_design_committed_before_the_answer": "design-committed" not in session.early_rows}
 
 
 LIVE = {"L5": Case("the design question, before any file", clarified_project, stop_at_the_dialog, nothing_written)}
