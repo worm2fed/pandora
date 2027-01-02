@@ -2077,6 +2077,79 @@ class TestDesignCoverageRule(unittest.TestCase):
                     self.assertNotIn(gone, text)
 
 
+# #187: in `ask` mode, `design` writes no ADR and no worklog before the user answers the question
+# of Step 2. Three passages allowed the early write, so the three places that order a write say it.
+class TestDesignWaitsForTheAnswer(unittest.TestCase):
+    RULE = ("**In `ask` mode, write no ADR and no worklog before the user answers that question.** "
+            "An approach that the request names is a preference, not the answer, even when you agree "
+            "with it: it came before your design. Put each open question that can change the design "
+            "in the same dialog. A lead's answer counts as the user's. A closed dialog is no answer. "
+            "With no answer, or with no question tool, end the turn with the question and write "
+            "neither.")
+    STEP_4 = ("In `ask` mode, this step and the ADRs of Step 3 start after the user's answer to the "
+              "question of Step 2.")
+    QUESTION = ("- Then ask which approach the user wants, with `AskUserQuestion`. Make a real "
+                "recommendation. \"Here are three options, you decide\" wastes the analysis you just did.")
+    EVENT = ("**Journaled: append `design-committed` as the worklog lands.** The form is under **Record the "
+             "commit**. In `ask` mode, this too starts after the user's answer to the question of Step 2. The "
+             "event records that the design and build plan exist at a path. It does not record that every "
+             "one-way door is closed. An escalated one-way door stays `proposed` in its ADR, and the event's "
+             "`open` list names it. The user's answer on it lands later as `gate-decision {gate: design, "
+             "raised_by: user}` (a `deviation` with `kind: design-change` on a veto). Once the worklog is on "
+             "disk, do not hold the event back until that answer. That leaves the status brief at the previous "
+             "phase with a worklog on disk: the stuck flow the journal exists to prevent.")
+    EXECUTIVE = ("**Executive mode** (the `autonomy` setting is `executive`): Escalate to the user, "
+                 "with `AskUserQuestion`, only in the cases `flow`'s executive contract names. The "
+                 "reversibility lens below finds one of them, and an approach you genuinely can't "
+                 "rank is another. The ADR in Step 3 is the record; note that it was an executive "
+                 "decision. Present the committed choice and its rationale in the phase summary, so "
+                 "the user can veto it.")
+
+    def setUp(self):
+        self.design = (SHIPGATE / "skills/design/SKILL.md").read_text()
+
+    def paragraphs(self, heading):
+        return [flat(p) for p in section(self.design, heading).strip().split("\n\n")]
+
+    def test_step_2_states_the_rule_between_the_question_and_executive_mode(self):
+        step = self.paragraphs("## Step 2 — Synthesize and recommend")
+        self.assertIn(self.RULE, step)
+        at = step.index(self.RULE)
+        self.assertTrue(step[at - 1].endswith(self.QUESTION), step[at - 1])
+        self.assertTrue(step[at + 1].startswith("**Executive mode**"), step[at + 1])
+
+    def test_step_4_opens_with_the_wait(self):
+        self.assertEqual(self.paragraphs("## Step 4 — Write the worklog")[0], self.STEP_4)
+
+    def test_the_event_waits_for_the_answer_and_not_for_a_one_way_door(self):
+        """The whole paragraph: one more sentence after the wait can take the wait away."""
+        lead = "**Journaled: append `design-committed` as the worklog lands.**"
+        self.assertEqual(flat(paragraph(self.design, lead)), self.EVENT)
+
+    def test_the_record_section_ties_the_event_to_the_worklog(self):
+        record = flat(section(self.design, "## Record the commit (journaled projects)"))
+        for tie in ("This is Step 4's append. Append `design-committed` as the worklog lands, with artifacts by path",
+                    "The design is committed from your side the moment the worklog exists."):
+            with self.subTest(tie=tie):
+                self.assertIn(tie, record)
+
+    def test_the_callout_names_the_one_way_door(self):
+        callout = flat(paragraph(self.design, "> **Journaled project — name the stream before you start.**"))
+        self.assertTrue(callout.endswith(
+            "Append it as the worklog is written (Step 4), in that turn, also when an escalated one-way door "
+            "still waits for the user. The Stop hook does not check it, so Step 4 is the only thing that "
+            "writes it."), callout)
+
+    def test_no_text_allows_a_write_while_the_approach_is_open(self):
+        for gone in ("whether or not a fork is still awaiting the user", "every fork is closed",
+                     "Do not hold the event back until the answer"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, flat(self.design))
+
+    def test_executive_mode_reads_as_before(self):
+        self.assertEqual(flat(paragraph(self.design, "**Executive mode**")), self.EXECUTIVE)
+
+
 # #34 (shrunk), ADR 0047: every text that tells a session to record a `deviation` names its
 # kind, and each kind the journal lists is named in a text.
 DEVIATION_KIND_TEXTS = {

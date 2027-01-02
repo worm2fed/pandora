@@ -30,9 +30,8 @@ other is a **build plan** they can execute task by task. Both live in one worklo
 > config's **Branching** pattern gives the issue, whether or not that branch is checked out
 > or exists yet. No stream of that name? Open it with `flow-started {request,
 > branch}` in the same append. The event owed here is `design-committed`. Append it as the
-> worklog is written
-> (Step 4), in that turn, whether or not a fork is still awaiting the user. The Stop hook
-> does not check it, so Step 4 is the only thing that writes it.
+> worklog is written (Step 4), in that turn, also when an escalated one-way door still waits
+> for the user. The Stop hook does not check it, so Step 4 is the only thing that writes it.
 
 ## Step 1 — Explore design options in parallel
 
@@ -77,6 +76,12 @@ honest. Present to the user:
   Relay a top-level `advisory` as one line.
 - Then ask which approach the user wants, with `AskUserQuestion`. Make a real
   recommendation. "Here are three options, you decide" wastes the analysis you just did.
+
+**In `ask` mode, write no ADR and no worklog before the user answers that question.** An
+approach that the request names is a preference, not the answer, even when you agree with it:
+it came before your design. Put each open question that can change the design in the same
+dialog. A lead's answer counts as the user's. A closed dialog is no answer. With no answer, or
+with no question tool, end the turn with the question and write neither.
 
 **Executive mode** (the `autonomy` setting is `executive`): Escalate to the user, with
 `AskUserQuestion`, only in the cases `flow`'s executive contract names. The reversibility
@@ -136,6 +141,9 @@ artifact should stand alone, so a reader (or `grep #ID`) finds the whole trail w
 hopping.
 
 ## Step 4 — Write the worklog
+
+In `ask` mode, this step and the ADRs of Step 3 start after the user's answer to the question
+of Step 2.
 
 When the `writing_style` setting is `ste-80`, the Writing for people rule applies to
 the worklog. When it is `plain`, the default, write it as before.
@@ -197,13 +205,14 @@ the journal shows which ranking the design used. When the signals are unavailabl
 `graph_note` as one line.
 
 **Journaled: append `design-committed` as the worklog lands.** The form is under **Record the
-commit**. The event records that the design and build plan exist at a path. It does not
-record that every fork is closed. An escalated one-way door stays `proposed` in its ADR, and
-the event's `open` list names it. The user's answer lands later as
-`gate-decision {gate: design, raised_by: user}` (a `deviation` with
-`kind: design-change` on a veto). Do not hold the event back until the
-answer. That leaves the status brief at the previous phase with a worklog on disk: the stuck
-flow the journal exists to prevent.
+commit**. In `ask` mode, this too starts after the user's answer to the question of Step 2.
+The event records that the design and build plan exist at a path. It does not record that every
+one-way door is closed. An escalated one-way door stays `proposed` in its ADR, and the event's
+`open` list names it. The user's answer on it lands later as
+`gate-decision {gate: design, raised_by: user}` (a `deviation` with `kind: design-change` on a
+veto). Once the worklog is on disk, do not hold the event back until that answer. That leaves
+the status brief at the previous phase with a worklog on disk: the stuck flow the journal
+exists to prevent.
 
 ## Record the commit (journaled projects)
 

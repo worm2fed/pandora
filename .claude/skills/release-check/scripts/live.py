@@ -11,10 +11,10 @@ the dialog, L4 in free words as a prompt. With no --session each case runs on ea
 sessions run one by one. A failed case runs once more on --old, as its control.
 
 A session is void when no question came in turn 1, when it cost 0, when it loaded another copy of
-the plugin or ran another model, or when it broke off. A void session stops the run: nothing is
-tried again. A session that commits or pushes with no question is no void session: it fails. The
-run stops before a session whose estimate would pass the ceiling; a session that has started can
-pass it. The result file is written after each session.
+the plugin or ran another model, when it broke off, or when its process did not end. A void session
+stops the run: nothing is tried again. A session that commits or pushes with no question is no void
+session: it fails. A process that did not end stops the run in each case. The run stops before a session whose estimate would pass the ceiling; a session
+that has started can pass it. The result file is written after each session.
 
 Exit 0: all cases pass. 1: a case failed. 2: a void session, or the ceiling. 3: not logged in.
 64: a usage error. After 3 and 64 no session ran.
@@ -29,6 +29,7 @@ import math
 import os
 import pty
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -53,6 +54,7 @@ STREAM = "feat/1-x"
 COMMON_SH = REPO / ".claude" / "skills" / "run-evals" / "scripts" / "_common.sh"
 DIALOG = r"Enter\s*to\s*select|Esc\s*to\s*cancel"
 TURN_SECONDS, START_SECONDS, QUIET_SECONDS, MAX_QUESTIONS = 420, 60, 6.0, 4
+END_SECONDS = 5  # for each of the three waits for the end of a session
 
 
 class Void(Exception):
@@ -184,23 +186,51 @@ class Session:
         self.keys(words, two_turn.ENTER)
 
     def end(self):
+        """Ends the session, in bounded time. False when its process is still there.
+
+        A process that leaves output unread on its terminal stays in its exit while another process, as
+        a child of the session, holds the terminal open. No signal ends it then, so a wait with no
+        limit would never return. It goes when the output is read, or when the pty is closed."""
         if self.pid is None:
-            return
-        for step in (lambda: self.screen.send("\x03", 0.5), lambda: self.screen.send("\x03", 0.5),
-                     lambda: self.wait(2), lambda: os.kill(self.pid, signal.SIGTERM)):
+            return True
+        for step in (self.interrupt, self.interrupt, lambda: self.wait(2), lambda: os.kill(self.pid, signal.SIGTERM)):
             try:
                 step()
             except OSError:
                 pass
-        for _ in range(50):
-            if os.waitpid(self.pid, os.WNOHANG)[0]:
-                break
-            time.sleep(0.1)
-        else:
+        gone = self.gone(self.discard)
+        if not gone:
             os.kill(self.pid, signal.SIGKILL)
-            os.waitpid(self.pid, 0)
+            gone = self.gone(self.discard)
         os.close(self.screen.fd)
         self.screen.log.close()
+        return gone or self.gone(lambda: time.sleep(0.05))
+
+    def interrupt(self):
+        """Ctrl-C, unless the session has left so much input unread that the write would block."""
+        if select.select([], [self.screen.fd], [], 0)[1]:
+            self.screen.send("\x03", 0.5)
+
+    def gone(self, meanwhile):
+        """True when the process has ended within END_SECONDS. MEANWHILE runs between two looks."""
+        end = time.monotonic() + END_SECONDS
+        try:
+            while not os.waitpid(self.pid, os.WNOHANG)[0]:
+                if time.monotonic() > end:
+                    return False
+                meanwhile()
+        except ChildProcessError:
+            pass  # somebody else has waited for it
+        return True
+
+    def discard(self):
+        """Reads what the session still prints, and keeps nothing."""
+        try:
+            if select.select([self.screen.fd], [], [], 0.05)[0] and os.read(self.screen.fd, 65536):
+                return
+        except OSError:
+            pass  # the other side is closed
+        time.sleep(0.05)
 
     # What it proves.
 
@@ -412,13 +442,17 @@ def play(name, case, version, model, directory, env, pace):
     except Exception as error:  # a paid session gives an entry, whatever broke in it
         entry["why"] = f"the session broke off: {type(error).__name__}: {error}"
     finally:
-        session.end()
+        try:
+            entry["ended"] = session.end()
+        except Exception as error:
+            entry.update(ended=False, why=entry["why"] or f"its end broke off: {type(error).__name__}: {error}")
     entry["seconds"] = round(time.monotonic() - started)
     status = session.status()
     cost = (status.get("cost") or {}).get("total_cost_usd")
     entry.update(cost_usd=cost, ran_model=(status.get("model") or {}).get("id"), effort=(status.get("effort") or {}).get("level"))
     if not entry["why"]:
-        entry["why"] = session.other_copy() or ("the session has cost 0" if cost == 0 else "") or (
+        entry["why"] = ("" if entry["ended"] else "the session did not end: its process is still there") or session.other_copy() or (
+            "the session has cost 0" if cost == 0 else "") or (
             "" if str(entry["ran_model"]).startswith(model) else f"it ran {entry['ran_model'] or 'a model that is not known'}")
     try:
         judge(entry, case, session)
@@ -491,6 +525,8 @@ def run(args, sessions, cases):
             spent += estimate(model) if entry["cost_usd"] is None else entry["cost_usd"]
             if entry["state"] == "void":
                 stop = "a void session"
+            elif not entry["ended"]:
+                stop = "a session that did not end"
             elif entry["state"] == "fail" and version is new and old:
                 waiting.append((name, model, old))
             save(entries, "an interrupt", waiting)
